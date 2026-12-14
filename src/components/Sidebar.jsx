@@ -110,9 +110,13 @@ export default function Sidebar({
               backgroundColor: `${project.color || '#10b981'}22`,
               borderColor: `${project.color || '#10b981'}55`,
             }}
-            className="w-10 h-10 rounded-full border flex items-center justify-center text-lg shrink-0"
+            className="w-10 h-10 rounded-full border flex items-center justify-center text-lg shrink-0 overflow-hidden"
           >
-            {project.icon || '📁'}
+            {!project.icon || project.icon === '📁' ? (
+              <img src="/icon.svg" alt={project.name} className="w-full h-full object-cover" />
+            ) : (
+              project.icon
+            )}
           </div>
 
           <div className="flex-1 min-w-0">
@@ -231,9 +235,11 @@ export default function Sidebar({
       {/* Top Personal App Bar */}
       <div className="px-3.5 py-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-emerald-500 text-slate-950 font-black flex items-center justify-center shadow-sm text-lg shrink-0">
-            ✓
-          </div>
+          <img
+            src="/icon.svg"
+            alt="TaskChat"
+            className="w-9 h-9 rounded-xl shadow-sm shrink-0"
+          />
           <div className="min-w-0">
             <h1 className="text-sm font-bold text-[var(--text-primary)] leading-tight truncate">
               TaskChat

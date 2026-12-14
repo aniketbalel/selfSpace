@@ -104,7 +104,11 @@ export default function ChatPane({
     return (
       <div className="flex-1 h-full flex items-center justify-center chat-wallpaper p-6 text-center">
         <div className="max-w-sm space-y-2">
-          <div className="text-4xl">💬</div>
+          <img
+            src="/icon.svg"
+            alt="TaskChat"
+            className="w-14 h-14 rounded-2xl shadow-md mx-auto"
+          />
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">
             Select or create a project
           </h2>
@@ -134,9 +138,13 @@ export default function ChatPane({
               backgroundColor: `${project.color || '#10b981'}22`,
               borderColor: `${project.color || '#10b981'}55`,
             }}
-            className="w-10 h-10 rounded-full border flex items-center justify-center text-xl shrink-0"
+            className="w-10 h-10 rounded-full border flex items-center justify-center text-xl shrink-0 overflow-hidden"
           >
-            {project.icon || '📁'}
+            {!project.icon || project.icon === '📁' ? (
+              <img src="/icon.svg" alt={project.name} className="w-full h-full object-cover" />
+            ) : (
+              project.icon
+            )}
           </div>
 
           <div className="min-w-0">

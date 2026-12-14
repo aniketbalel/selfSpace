@@ -36,9 +36,11 @@ export default function LoginLockScreen({
         className="w-full max-w-sm rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-6 space-y-5"
       >
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto">
-            <Lock className="w-7 h-7" />
-          </div>
+          <img
+            src="/icon.svg"
+            alt="TaskChat"
+            className="w-14 h-14 rounded-2xl shadow-md mx-auto"
+          />
           <h1 className="text-lg font-bold text-[var(--text-primary)]">TaskChat Locked</h1>
           <p className="text-xs text-[var(--text-secondary)]">
             Sign in with your database password to access your projects &amp; voice notes
