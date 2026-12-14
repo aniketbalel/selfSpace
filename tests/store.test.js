@@ -1,0 +1,339 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  BUILTIN_STICKERS,
+  buildStorageReport,
+  computeProjectStats,
+  computeSmartViewMessages,
+  decodeConnectHash,
+  encodeConnectHash,
+  filterProjectMessages,
+  findDueReminders,
+  formatBytes,
+  shouldShowDailyCloudPrompt,
+} from '../src/lib/helpers.js';
+import {
+  computeSessionFingerprint,
+  decryptBlobRecord,
+  decryptJsonValue,
+  deriveEncryptionKey,
+  deriveFallbackHash,
+  encryptBlobRecord,
+  encryptJsonValue,
+  generateHexSalt,
+  hashPassword,
+  verifyPassword,
+} from '../src/lib/passwordCrypto.js';
+import { PERSONAL_SUPABASE_SQL } from '../src/lib/supabaseSchema.js';
+import { transliterateToRoman } from '../src/lib/transliterate.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+test('1. Personal Supabase SQL matches schema file and defines all 5 tables + voice bucket', () => {
+  const sqlFile = fs.readFileSync(
+    path.resolve(__dirname, '..', 'supabase', 'personal-schema.sql'),
+    'utf8'
+  );
+  assert.equal(PERSONAL_SUPABASE_SQL.trim(), sqlFile.trim());
+  for (const table of [
+    'app_auth',
+    'categories',
+    'projects',
+    'stickers',
+    'messages',
+    'message_reactions',
+  ]) {
+    assert.ok(PERSONAL_SUPABASE_SQL.includes(`CREATE TABLE IF NOT EXISTS ${table}`));
+  }
+  assert.ok(PERSONAL_SUPABASE_SQL.includes("'taskchat-media'"));
+  assert.ok(PERSONAL_SUPABASE_SQL.includes('taskchat_media_all'));
+  assert.equal(BUILTIN_STICKERS.length, 9);
+});
+
+test('2. computeProjectStats aggregates active, done, due, voice counts and last_message', () => {
+  const projects = [
+    { id: 'p1', name: 'Project A', is_pinned: false, sort_order: 1, updated_at: '2026-12-14T10:00:00Z' },
+    { id: 'p2', name: 'Quick Inbox', is_pinned: true, sort_order: 0, updated_at: '2026-12-14T09:00:00Z' },
+  ];
+  const messages = [
+    { id: 'm1', project_id: 'p1', type: 'text', content: 'Task 1', status: 'done', created_at: '2026-12-14T08:00:00Z' },
+    { id: 'm2', project_id: 'p1', type: 'voice', content: 'Voice 1', duration_ms: 3500, status: 'due', created_at: '2026-12-14T09:00:00Z' },
+    { id: 'm3', project_id: 'p1', type: 'text', content: 'Just a note', status: 'note', created_at: '2026-12-14T09:30:00Z' },
+  ];
+
+  const stats = computeProjectStats(projects, messages, '2026-12-14');
+  // Pinned project comes first
+  assert.equal(stats[0].id, 'p2');
+  const p1 = stats.find((p) => p.id === 'p1');
+  assert.equal(p1.total_tasks, 2); // note excluded
+  assert.equal(p1.done_count, 1);
+  assert.equal(p1.pending_count, 1);
+  assert.equal(p1.due_count, 1);
+  assert.equal(p1.voice_count, 1);
+  assert.equal(p1.last_message.id, 'm3');
+});
+
+test('3. filterProjectMessages & computeSmartViewMessages handle status, voice, reminders, and search', () => {
+  const projects = [
+    { id: 'p1', name: 'Alpha', icon: '🚀', is_archived: false },
+    { id: 'p2', name: 'Old', icon: '📁', is_archived: true },
+  ];
+  const messages = [
+    {
+      id: 'm1',
+      project_id: 'p1',
+      type: 'text',
+      content: 'Call supplier',
+      status: 'pending',
+      remind_at: '2026-12-15T09:00:00.000Z',
+      reactions: [{ id: 'priority', label: 'Priority' }],
+      created_at: '2026-12-14T08:00:00Z',
+    },
+    {
+      id: 'm2',
+      project_id: 'p1',
+      type: 'voice',
+      content: 'Design review',
+      status: 'done',
+      is_pinned: true,
+      reactions: [],
+      created_at: '2026-12-14T09:00:00Z',
+    },
+    {
+      id: 'm3',
+      project_id: 'p2',
+      type: 'text',
+      content: 'Archived item',
+      status: 'pending',
+      remind_at: '2026-12-15T09:00:00.000Z',
+      created_at: '2026-12-14T10:00:00Z',
+    },
+  ];
+
+  assert.equal(filterProjectMessages(messages, { status: 'active' }).length, 2);
+  assert.equal(filterProjectMessages(messages, { type: 'voice' }).length, 1);
+  assert.equal(filterProjectMessages(messages, { q: 'priority' }).length, 1);
+
+  const smartPending = computeSmartViewMessages('pending', projects, messages);
+  assert.equal(smartPending.length, 1);
+  assert.equal(smartPending[0].id, 'm1');
+
+  const smartReminders = computeSmartViewMessages('reminders', projects, messages);
+  assert.equal(smartReminders.length, 1);
+  assert.equal(smartReminders[0].id, 'm1');
+
+  const smartVoice = computeSmartViewMessages('voice', projects, messages);
+  assert.equal(smartVoice.length, 1);
+  assert.equal(smartVoice[0].id, 'm2');
+
+  const smartSearch = computeSmartViewMessages('search', projects, messages, 'supplier');
+  assert.equal(smartSearch.length, 1);
+});
+
+test('4. QR pairing hash encodes and decodes safely and rejects invalid hashes', () => {
+  const hash = encodeConnectHash({
+    url: 'https://abcdefg.supabase.co/',
+    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+    bucket: 'taskchat-media',
+  });
+  assert.ok(hash.startsWith('#connect='));
+  const decoded = decodeConnectHash(hash);
+  assert.deepEqual(decoded, {
+    url: 'https://abcdefg.supabase.co',
+    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+    bucket: 'taskchat-media',
+  });
+
+  assert.equal(decodeConnectHash('#connect=not-valid'), null);
+  assert.equal(decodeConnectHash('#other=123'), null);
+});
+
+test('5. First-time & daily cloud prompt logic behaves accurately', () => {
+  assert.equal(
+    shouldShowDailyCloudPrompt({ connected: false, seenWelcome: false, lastPromptDate: '', todayStr: '2026-12-14' }),
+    'welcome'
+  );
+  assert.equal(
+    shouldShowDailyCloudPrompt({ connected: false, seenWelcome: true, lastPromptDate: '2026-12-14', todayStr: '2026-12-14' }),
+    null
+  );
+  assert.equal(
+    shouldShowDailyCloudPrompt({ connected: false, seenWelcome: true, lastPromptDate: '2026-12-13', todayStr: '2026-12-14' }),
+    'daily'
+  );
+  assert.equal(
+    shouldShowDailyCloudPrompt({ connected: true, seenWelcome: false, lastPromptDate: '', todayStr: '2026-12-14' }),
+    null
+  );
+});
+
+test('6. findDueReminders triggers only active, un-dismissed due reminders', () => {
+  const now = new Date('2026-12-14T18:00:00.000Z').getTime();
+  const list = [
+    { id: 'due1', status: 'pending', remind_at: '2026-12-14T17:55:00.000Z', reminded_at: null },
+    { id: 'done1', status: 'done', remind_at: '2026-12-14T17:50:00.000Z', reminded_at: null },
+    { id: 'dismissed1', status: 'pending', remind_at: '2026-12-14T17:50:00.000Z', reminded_at: '2026-12-14T17:52:00.000Z' },
+    { id: 'future1', status: 'pending', remind_at: '2026-12-14T19:00:00.000Z', reminded_at: null },
+  ];
+  const due = findDueReminders(list, now);
+  assert.equal(due.length, 1);
+  assert.equal(due[0].id, 'due1');
+});
+
+test('7. Prisma base schema defines all 6 PostgreSQL models mapped to exact tables', () => {
+  const prismaPath = path.resolve(__dirname, '..', 'prisma', 'schema.prisma');
+  const prismaSchema = fs.readFileSync(prismaPath, 'utf8');
+
+  for (const [model, table] of [
+    ['AppAuth', 'app_auth'],
+    ['Category', 'categories'],
+    ['Project', 'projects'],
+    ['Sticker', 'stickers'],
+    ['Message', 'messages'],
+    ['MessageReaction', 'message_reactions'],
+  ]) {
+    assert.ok(prismaSchema.includes(`model ${model}`), `Missing model ${model}`);
+    assert.ok(prismaSchema.includes(`@@map("${table}")`), `Missing @@map("${table}")`);
+  }
+});
+
+test('8. Password hashing & verification (PBKDF2-SHA256 and pure-JS fallback) work securely', async () => {
+  const hash1 = await hashPassword('OldPass123');
+  const hash2 = await hashPassword('OldPass123');
+  assert.ok(hash1.startsWith('pbkdf2_sha256$120000$'));
+  assert.notEqual(hash1, hash2); // unique random salt per hash
+
+  assert.equal(await verifyPassword('OldPass123', hash1), true);
+  assert.equal(await verifyPassword('WrongPass', hash1), false);
+  assert.equal(await verifyPassword('OldPass123', 'malformed'), false);
+
+  // Pure-JS fallback path for non-HTTPS LAN browsers
+  const fb = deriveFallbackHash('MySecret', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), 500);
+  assert.ok(fb.startsWith('sha256_iter$500$'));
+  assert.equal(await verifyPassword('MySecret', fb), true);
+  assert.equal(await verifyPassword('Other', fb), false);
+
+  // Changing password changes session fingerprint
+  const fp1 = await computeSessionFingerprint(hash1);
+  const fp2 = await computeSessionFingerprint(hash2);
+  assert.notEqual(fp1, fp2);
+});
+
+test('9. transliterateToRoman converts Hindi (Devanagari) & Bengali to readable English letters', () => {
+  const hi = transliterateToRoman('कल काम करना है 10 बजे');
+  assert.equal(hi, 'kal kaam karanaa hai 10 baje');
+
+  const bn = transliterateToRoman('আমি কাল কাজ করব');
+  assert.ok(/^[a-z\s]+$/i.test(bn), `Expected pure Latin letters, got: ${bn}`);
+
+  // Preserves English text untouched
+  assert.equal(transliterateToRoman('Call client at 5 PM'), 'Call client at 5 PM');
+});
+
+test('10. AES-256-GCM local encryption protects records and blobs with password key', async () => {
+  const salt = generateHexSalt(16);
+  const key = await deriveEncryptionKey('SecretPass123', salt);
+  const wrongKey = await deriveEncryptionKey('WrongPass999', salt);
+
+  const plainTask = { id: 'm1', content: 'Private salary note', status: 'pending' };
+  const sealed = await encryptJsonValue(key, plainTask);
+  assert.equal(sealed.__enc, true);
+  assert.equal(sealed.id, 'm1');
+  assert.equal(sealed.content, undefined);
+
+  const decrypted = await decryptJsonValue(key, sealed);
+  assert.deepEqual(decrypted, plainTask);
+
+  await assert.rejects(() => decryptJsonValue(wrongKey, sealed));
+
+  const blobRec = { id: 'audio/1', mime: 'audio/webm', blob: new Blob(['hello-audio'], { type: 'audio/webm' }) };
+  const sealedBlob = await encryptBlobRecord(key, blobRec);
+  assert.equal(sealedBlob.__enc, true);
+  const decBlob = await decryptBlobRecord(key, sealedBlob);
+  assert.equal(await decBlob.blob.text(), 'hello-audio');
+  await assert.rejects(() => decryptBlobRecord(wrongKey, sealedBlob));
+});
+
+test('11. formatBytes and buildStorageReport group media by category, project, and size', () => {
+  assert.equal(formatBytes(0), '0 B');
+  assert.equal(formatBytes(512), '512 B');
+  assert.equal(formatBytes(1536), '1.5 KB');
+  assert.equal(formatBytes(2 * 1024 * 1024), '2.00 MB');
+
+  const categories = [
+    { id: 'c1', name: 'Work', icon: '💼', color: '#10b981' },
+    { id: 'c2', name: 'Personal', icon: '🏠', color: '#38bdf8' },
+  ];
+  const projects = [
+    { id: 'p1', name: 'Alpha', icon: '🚀', color: '#10b981', category_id: 'c1' },
+    { id: 'p2', name: 'Home', icon: '🏡', color: '#38bdf8', category_id: 'c2' },
+  ];
+  const messages = [
+    {
+      id: 'm1',
+      project_id: 'p1',
+      type: 'voice',
+      content: 'Voice 1',
+      audio_storage_key: 'audio/p1/1.webm',
+      duration_ms: 4000,
+      status: 'done',
+      created_at: '2026-01-01T10:00:00Z',
+    },
+    {
+      id: 'm2',
+      project_id: 'p1',
+      type: 'file',
+      content: 'Spec PDF',
+      attachment_storage_key: 'files/p1/spec.pdf',
+      attachment_name: 'spec.pdf',
+      attachment_mime: 'application/pdf',
+      status: 'pending',
+      created_at: '2026-01-01T11:00:00Z',
+    },
+    {
+      id: 'm3',
+      project_id: 'p2',
+      type: 'voice',
+      content: 'Groceries',
+      audio_storage_key: 'audio/p2/2.webm',
+      duration_ms: 2000,
+      status: 'done',
+      created_at: '2026-01-01T12:00:00Z',
+    },
+    {
+      id: 'm4',
+      project_id: 'p2',
+      type: 'text',
+      content: 'Text only task (ignored in media report)',
+      status: 'pending',
+      created_at: '2026-01-01T13:00:00Z',
+    },
+  ];
+  const sizeByKey = new Map([
+    ['audio/p1/1.webm', 12000],
+    ['files/p1/spec.pdf', 50000],
+    ['audio/p2/2.webm', 5000],
+  ]);
+
+  const report = buildStorageReport(categories, projects, messages, sizeByKey);
+  assert.equal(report.totalBytes, 67000);
+  assert.equal(report.voiceBytes, 17000);
+  assert.equal(report.fileBytes, 50000);
+  assert.equal(report.voiceCount, 2);
+  assert.equal(report.fileCount, 1);
+
+  assert.equal(report.items.length, 3);
+  assert.equal(report.items[0].messageId, 'm2');
+  assert.equal(report.items[1].messageId, 'm1');
+  assert.equal(report.items[2].messageId, 'm3');
+
+  assert.equal(report.byProject[0].id, 'p1');
+  assert.equal(report.byProject[0].totalBytes, 62000);
+  assert.equal(report.byProject[0].doneMediaCount, 1);
+  assert.equal(report.byCategory[0].id, 'c1');
+  assert.equal(report.byCategory[0].totalBytes, 62000);
+});

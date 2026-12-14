@@ -1,0 +1,33 @@
+{
+  "name": "taskchat",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vercel-ready personal WhatsApp-style task chat, voice notes, reminders, and optional BYO Supabase sync",
+  "scripts": {
+    "dev": "vite --host --port 4050",
+    "build": "vite build",
+    "preview": "vite preview --host --port 4050",
+    "test": "node --test tests/store.test.js",
+    "db:validate": "prisma validate",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "lucide-react": "^0.511.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "prisma": "^6.8.2",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,982 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  Cloud,
+  Download,
+  HardDrive,
+  KeyRound,
+  Lock,
+  Moon,
+  Search,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  Unlock,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORY_ICONS,
+  PROJECT_COLORS,
+  PROJECT_ICONS,
+  STATUS_MAP,
+  formatDurationMs,
+} from '../lib/constants.js';
+import { requestNotificationPermission } from '../lib/reminders.js';
+import { DICTATION_LANGS } from '../lib/transliterate.js';
+
+export function CategoryModal({ category, onSave, onClose }) {
+  const [name, setName] = useState(category?.name || '');
+  const [icon, setIcon] = useState(category?.icon || '📂');
+  const [color, setColor] = useState(category?.color || '#10b981');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave({ name: name.trim(), icon, color });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-[var(--text-primary)]">
+            {category ? 'Edit Category' : 'Create Category'}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              Category Name
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Client Work, Study, Office, Personal"
+              autoFocus
+              required
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              Icon
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {CATEGORY_ICONS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setIcon(em)}
+                  className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border cursor-pointer ${
+                    icon === em
+                      ? 'border-emerald-400 bg-emerald-500/20'
+                      : 'border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              Color
+            </label>
+            <div className="flex items-center gap-2">
+              {PROJECT_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setColor(c)}
+                  style={{ backgroundColor: c }}
+                  className={`w-7 h-7 rounded-full cursor-pointer transition ${
+                    color === c ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--bg-modal)]' : ''
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!name.trim() || saving}
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 cursor-pointer"
+          >
+            {saving ? 'Saving...' : category ? 'Save Category' : 'Create Category'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function ProjectModal({
+  project,
+  categories = [],
+  defaultCategoryId = null,
+  onSave,
+  onClose,
+}) {
+  const [name, setName] = useState(project?.name || '');
+  const [description, setDescription] = useState(project?.description || '');
+  const [categoryId, setCategoryId] = useState(
+    project?.category_id ?? defaultCategoryId ?? ''
+  );
+  const [icon, setIcon] = useState(project?.icon || '🚀');
+  const [color, setColor] = useState(project?.color || '#10b981');
+  const [isPinned, setIsPinned] = useState(Boolean(project?.is_pinned));
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave({
+        name: name.trim(),
+        description: description.trim(),
+        category_id: categoryId === '' ? null : categoryId,
+        icon,
+        color,
+        is_pinned: isPinned,
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-[var(--text-primary)]">
+            {project ? 'Edit Project' : 'Create New Project'}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              Project Name
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Project A, Website Redesign, Client Follow-ups"
+              autoFocus
+              required
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              Category
+            </label>
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+            >
+              <option value="">General (No Category)</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.icon} {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              Short Note / Description (optional)
+            </label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="What tasks belong in this group?"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              Icon
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {PROJECT_ICONS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setIcon(em)}
+                  className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border cursor-pointer ${
+                    icon === em
+                      ? 'border-emerald-400 bg-emerald-500/20'
+                      : 'border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              Accent Color
+            </label>
+            <div className="flex items-center gap-2">
+              {PROJECT_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setColor(c)}
+                  style={{ backgroundColor: c }}
+                  className={`w-7 h-7 rounded-full cursor-pointer transition ${
+                    color === c ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--bg-modal)]' : ''
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={isPinned}
+              onChange={(e) => setIsPinned(e.target.checked)}
+              className="accent-emerald-500"
+            />
+            Pin this project at top of sidebar
+          </label>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!name.trim() || saving}
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 cursor-pointer"
+          >
+            {saving ? 'Saving...' : project ? 'Save Changes' : 'Create Project'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function GlobalSearchModal({ onSearch, onJumpToProject, onClose }) {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (!q.trim()) {
+        setResults([]);
+        return;
+      }
+      setLoading(true);
+      try {
+        const list = await onSearch(q.trim());
+        setResults(list || []);
+      } finally {
+        setLoading(false);
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [q, onSearch]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-3 pt-12 sm:pt-20"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-subtle)]">
+          <Search className="w-4 h-4 text-emerald-400 shrink-0" />
+          <input
+            type="text"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search tasks, voice captions, projects, or sticker labels..."
+            autoFocus
+            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[60vh] overflow-y-auto divide-y divide-[var(--border-subtle)]">
+          {loading ? (
+            <div className="p-6 text-center text-xs text-[var(--text-secondary)]">Searching...</div>
+          ) : !q.trim() ? (
+            <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
+              Type a keyword to search across every project folder.
+            </div>
+          ) : results.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
+              No matching tasks found for &quot;{q}&quot;.
+            </div>
+          ) : (
+            results.map((m) => {
+              const st = STATUS_MAP[m.status] || STATUS_MAP.pending;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    onJumpToProject(m.project_id, m.id);
+                    onClose();
+                  }}
+                  className="w-full text-left px-4 py-3 hover:bg-[var(--bg-hover)] transition flex items-start justify-between gap-3 cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                      <span>{m.project_icon || '📁'}</span>
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {m.project_name}
+                      </span>
+                      <span>·</span>
+                      <span>
+                        {st.emoji} {st.shortLabel}
+                      </span>
+                    </div>
+                    <div className="text-sm text-[var(--text-primary)] line-clamp-2">
+                      {m.type === 'voice'
+                        ? `🎤 Voice (${formatDurationMs(m.duration_ms)})${m.content ? ` — ${m.content}` : ''}`
+                        : m.content || m.attachment_name || 'Attachment'}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SettingsModal({
+  isCloudConnected,
+  authRecord,
+  theme,
+  dictationLangId = 'hi-roman',
+  onChangeDictationLang,
+  onToggleTheme,
+  stickers = [],
+  onDeleteSticker,
+  onOpenStorage,
+  onOpenCloud,
+  onSetPassword,
+  onChangePassword,
+  onRemovePassword,
+  onLockNow,
+  onExportBackup,
+  onImportBackup,
+  onResetLocalData,
+  onClose,
+}) {
+  const [notifState, setNotifState] = useState(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+  const [backupMsg, setBackupMsg] = useState('');
+  const importRef = useRef(null);
+
+  // Database Login & Password state
+  const hasPassword = Boolean(authRecord?.password_hash);
+  const [authTab, setAuthTab] = useState('change'); // 'change' | 'remove'
+  const [usernameInput, setUsernameInput] = useState(authRecord?.username || 'owner');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [hintInput, setHintInput] = useState(authRecord?.hint || '');
+  const [authMsg, setAuthMsg] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const customStickers = stickers.filter((s) => !s.is_builtin);
+
+  const handleEnableNotifications = async () => {
+    const res = await requestNotificationPermission();
+    setNotifState(res);
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text);
+      await onImportBackup(json);
+      setBackupMsg('Backup imported successfully!');
+    } catch (err) {
+      setBackupMsg(err.message || 'Invalid backup file');
+    }
+  };
+
+  const handleEnablePasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (authBusy) return;
+    setAuthError('');
+    setAuthMsg('');
+    if (newPassword.length < 4) {
+      setAuthError('Password must be at least 4 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await onSetPassword({
+        username: usernameInput.trim() || 'owner',
+        password: newPassword,
+        hint: hintInput.trim(),
+      });
+      setNewPassword('');
+      setConfirmPassword('');
+      setAuthMsg('Login password saved to database!');
+    } catch (err) {
+      setAuthError(err.message || 'Could not save password');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleChangePasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (authBusy) return;
+    setAuthError('');
+    setAuthMsg('');
+    if (newPassword.length < 4) {
+      setAuthError('New password must be at least 4 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setAuthError('New passwords do not match.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await onChangePassword({
+        currentPassword,
+        username: usernameInput.trim() || 'owner',
+        newPassword,
+        hint: hintInput.trim(),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setAuthMsg('Database password updated! Other devices will require the new password.');
+    } catch (err) {
+      setAuthError(err.message || 'Could not change password');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRemovePasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (authBusy) return;
+    setAuthError('');
+    setAuthMsg('');
+    setAuthBusy(true);
+    try {
+      await onRemovePassword({ currentPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setAuthMsg('Password lock removed from database.');
+    } catch (err) {
+      setAuthError(err.message || 'Incorrect current password');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-[var(--text-primary)]">Settings &amp; Backup</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Theme */}
+        <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50">
+          <div>
+            <div className="text-sm font-medium text-[var(--text-primary)]">Appearance</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              Switch between WhatsApp Dark &amp; Light modes
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-active)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+        </div>
+
+        {/* Voice Dictation Language */}
+        <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2">
+          <div>
+            <div className="text-sm font-medium text-[var(--text-primary)]">
+              Voice Dictation Language (✨)
+            </div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              Speech-to-text language used by the ✨ Dictate button (direct 🎤 voice recording works in any language)
+            </div>
+          </div>
+          <select
+            value={dictationLangId}
+            onChange={(e) => onChangeDictationLang?.(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500 cursor-pointer"
+          >
+            {DICTATION_LANGS.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.fullLabel}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Browser Notifications for Reminders */}
+        <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50">
+          <div>
+            <div className="text-sm font-medium text-[var(--text-primary)]">Reminder Alerts</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              {notifState === 'granted'
+                ? 'Desktop/mobile browser notifications enabled'
+                : notifState === 'denied'
+                  ? 'Blocked in browser settings (in-app banner still works)'
+                  : 'Enable OS alerts when task reminders fire'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleEnableNotifications}
+            disabled={notifState === 'granted' || notifState === 'unsupported'}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>{notifState === 'granted' ? 'Enabled' : 'Enable'}</span>
+          </button>
+        </div>
+
+        {/* Storage Analyzer shortcut */}
+        <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50">
+          <div>
+            <div className="text-sm font-medium text-[var(--text-primary)]">Storage Analyzer</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              Inspect &amp; clean voice notes and attachments by project or category
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenStorage?.();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold cursor-pointer"
+          >
+            <HardDrive className="w-4 h-4" />
+            Manage
+          </button>
+        </div>
+
+        {/* Personal Cloud Setup shortcut */}
+        <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50">
+          <div>
+            <div className="text-sm font-medium text-[var(--text-primary)]">Personal Supabase Cloud</div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              {isCloudConnected
+                ? 'Connected — open QR code or dashboard links'
+                : 'Using Local IndexedDB — connect free cloud sync'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenCloud();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-semibold cursor-pointer"
+          >
+            <Cloud className="w-4 h-4" />
+            {isCloudConnected ? 'Manage' : 'Connect'}
+          </button>
+        </div>
+
+        {/* Database Login & Change Password */}
+        <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {hasPassword ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <KeyRound className="w-4 h-4 text-sky-400" />
+              )}
+              <div>
+                <div className="text-sm font-medium text-[var(--text-primary)]">
+                  Database Login &amp; Password
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {hasPassword
+                    ? `Protected (@${authRecord.username}) in ${isCloudConnected ? 'Supabase app_auth' : 'Local DB app_auth'}`
+                    : 'Set a login password stored inside your database'}
+                </div>
+              </div>
+            </div>
+
+            {hasPassword && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onLockNow?.();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-semibold cursor-pointer"
+              >
+                <Lock className="w-3 h-3" />
+                Lock Now
+              </button>
+            )}
+          </div>
+
+          {!hasPassword ? (
+            <form onSubmit={handleEnablePasswordSubmit} className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={usernameInput}
+                  onChange={(e) => setUsernameInput(e.target.value)}
+                  placeholder="Username (e.g. aniket)"
+                  required
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  value={hintInput}
+                  onChange={(e) => setHintInput(e.target.value)}
+                  placeholder="Password hint (optional)"
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (min 4 chars)"
+                  required
+                  minLength={4}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm password"
+                  required
+                  minLength={4}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {authBusy ? 'Saving...' : 'Enable Login Password'}
+              </button>
+            </form>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('change');
+                    setAuthError('');
+                    setAuthMsg('');
+                  }}
+                  className={`py-1 rounded-md font-semibold cursor-pointer ${
+                    authTab === 'change'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Change Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('remove');
+                    setAuthError('');
+                    setAuthMsg('');
+                  }}
+                  className={`py-1 rounded-md font-semibold cursor-pointer ${
+                    authTab === 'remove'
+                      ? 'bg-rose-500/80 text-white'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Remove Lock
+                </button>
+              </div>
+
+              {authTab === 'change' ? (
+                <form onSubmit={handleChangePasswordSubmit} className="space-y-2">
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Current password"
+                    required
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={usernameInput}
+                      onChange={(e) => setUsernameInput(e.target.value)}
+                      placeholder="Username"
+                      required
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      type="text"
+                      value={hintInput}
+                      onChange={(e) => setHintInput(e.target.value)}
+                      placeholder="Hint (optional)"
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password"
+                      required
+                      minLength={4}
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Confirm new password"
+                      required
+                      minLength={4}
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {authBusy ? 'Updating...' : 'Update Password in Database'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleRemovePasswordSubmit} className="space-y-2">
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter current password to remove lock"
+                    required
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-rose-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full py-1.5 rounded-lg bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>{authBusy ? 'Removing...' : 'Remove Password Lock'}</span>
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
+          {authError && <div className="text-xs text-rose-300">{authError}</div>}
+          {authMsg && <div className="text-xs text-emerald-300">{authMsg}</div>}
+        </div>
+
+        {/* Custom Stickers */}
+        <div className="space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Your Custom Stickers ({customStickers.length})
+          </div>
+          {customStickers.length === 0 ? (
+            <div className="text-xs text-[var(--text-muted)]">
+              Create custom stickers right from any card&apos;s + reaction picker.
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {customStickers.map((st) => (
+                <div
+                  key={st.id}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-xs"
+                >
+                  <span>{st.emoji}</span>
+                  <span>{st.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSticker(st.id)}
+                    className="text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
+                    aria-label={`Delete sticker ${st.label}`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Backup Export & Import */}
+        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs text-[var(--text-secondary)]">
+              Full JSON Backup (tasks, voice notes &amp; stickers)
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={handleImportFile}
+              />
+              {!isCloudConnected && (
+                <button
+                  type="button"
+                  onClick={() => importRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-sky-500/20 text-xs font-semibold text-sky-300 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onExportBackup}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-emerald-500/20 text-xs font-semibold text-emerald-300 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export
+              </button>
+            </div>
+          </div>
+          {backupMsg && <div className="text-xs text-emerald-300">{backupMsg}</div>}
+          {!isCloudConnected && onResetLocalData && (
+            <div className="pt-2 flex items-center justify-between border-t border-[var(--border-subtle)]">
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Start fresh in this browser
+              </span>
+              <button
+                type="button"
+                onClick={onResetLocalData}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Reset Local Data
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

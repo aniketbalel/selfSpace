@@ -1,0 +1,111 @@
+// TaskChat Prisma ORM Base Schema (PostgreSQL / Supabase)
+// Used for database-level schema validation, `prisma db push`, and `prisma studio`.
+// Vercel static deployment does not require running Prisma at runtime.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model AppAuth {
+  id           String   @id @default("default")
+  username     String   @default("owner")
+  passwordHash String   @map("password_hash")
+  hint         String   @default("")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("app_auth")
+}
+
+model Category {
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String
+  icon      String    @default("📂")
+  color     String    @default("#10b981")
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  projects  Project[]
+
+  @@map("categories")
+}
+
+model Project {
+  id          String    @id @default(uuid()) @db.Uuid
+  categoryId  String?   @map("category_id") @db.Uuid
+  name        String
+  description String    @default("")
+  icon        String    @default("📁")
+  color       String    @default("#10b981")
+  isPinned    Boolean   @default(false) @map("is_pinned")
+  isArchived  Boolean   @default(false) @map("is_archived")
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  messages    Message[]
+
+  @@index([categoryId, sortOrder], map: "idx_tc_projects_cat")
+  @@map("projects")
+}
+
+model Sticker {
+  id        String            @id
+  emoji     String
+  label     String
+  color     String            @default("#64748b")
+  isBuiltin Boolean           @default(false) @map("is_builtin")
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  reactions MessageReaction[]
+
+  @@map("stickers")
+}
+
+model Message {
+  id                   String            @id @default(uuid()) @db.Uuid
+  projectId            String            @map("project_id") @db.Uuid
+  type                 String            @default("text")
+  content              String            @default("")
+  audioStorageKey      String?           @map("audio_storage_key")
+  audioMime            String?           @map("audio_mime")
+  durationMs           Int               @default(0) @map("duration_ms")
+  waveformJson         String            @default("[]") @map("waveform_json")
+  attachmentStorageKey String?           @map("attachment_storage_key")
+  attachmentName       String?           @map("attachment_name")
+  attachmentMime       String?           @map("attachment_mime")
+  status               String            @default("pending")
+  dueAt                String?           @map("due_at")
+  remindAt             DateTime?         @map("remind_at") @db.Timestamptz
+  remindedAt           DateTime?         @map("reminded_at") @db.Timestamptz
+  isPinned             Boolean           @default(false) @map("is_pinned")
+  isStarred            Boolean           @default(false) @map("is_starred")
+  replyToId            String?           @map("reply_to_id") @db.Uuid
+  checklistJson        String            @default("[]") @map("checklist_json")
+  editedAt             DateTime?         @map("edited_at") @db.Timestamptz
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  project              Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  replyTo              Message?          @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies              Message[]         @relation("MessageReplies")
+  reactions            MessageReaction[]
+
+  @@index([projectId, createdAt], map: "idx_tc_messages_proj")
+  @@index([status], map: "idx_tc_messages_status")
+  @@index([remindAt], map: "idx_tc_messages_remind")
+  @@map("messages")
+}
+
+model MessageReaction {
+  messageId String   @map("message_id") @db.Uuid
+  stickerId String   @map("sticker_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  sticker   Sticker  @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, stickerId])
+  @@map("message_reactions")
+}

@@ -1,0 +1,17 @@
+{
+  "name": "TaskChat — Project Task & Voice Notes",
+  "short_name": "TaskChat",
+  "description": "WhatsApp-style multi-project task manager with voice notes and sticker reactions",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b141a",
+  "theme_color": "#0b141a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

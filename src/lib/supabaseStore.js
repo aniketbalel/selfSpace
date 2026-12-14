@@ -1,0 +1,742 @@
+import { createClient } from '@supabase/supabase-js';
+import {
+  BUILTIN_STICKERS,
+  VALID_STATUSES,
+  buildStorageReport,
+  computeProjectStats,
+  computeSmartViewMessages,
+  filterProjectMessages,
+  safeJsonArray,
+} from './helpers.js';
+
+function uuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function getExtFromMime(mime, fallbackName, fallbackExt) {
+  if (fallbackName && fallbackName.includes('.')) {
+    const ext = fallbackName.slice(fallbackName.lastIndexOf('.')).toLowerCase();
+    if (ext.length <= 8) return ext;
+  }
+  const map = {
+    'audio/mp4': '.m4a',
+    'audio/x-m4a': '.m4a',
+    'audio/webm': '.webm',
+    'audio/ogg': '.ogg',
+    'audio/wav': '.wav',
+    'audio/mpeg': '.mp3',
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/webp': '.webp',
+    'application/pdf': '.pdf',
+  };
+  const clean = String(mime || '').split(';')[0].trim().toLowerCase();
+  return map[clean] || fallbackExt;
+}
+
+export async function testSupabaseConnection({ url, anonKey, bucket = 'taskchat-media' }) {
+  const cleanUrl = String(url || '').trim().replace(/\/+$/, '');
+  const cleanKey = String(anonKey || '').trim();
+  const cleanBucket = String(bucket || 'taskchat-media').trim() || 'taskchat-media';
+
+  if (!cleanUrl.startsWith('https://') || !cleanKey) {
+    throw new Error('Enter a valid Supabase Project URL (https://...) and Anon Key.');
+  }
+
+  const client = createClient(cleanUrl, cleanKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { error: tableErr } = await client.from('categories').select('id').limit(1);
+  if (tableErr) {
+    if (
+      String(tableErr.message || '').includes('does not exist') ||
+      tableErr.code === '42P01' ||
+      tableErr.code === 'PGRST205'
+    ) {
+      throw new Error(
+        'Tables not found yet — copy Step 2 SQL and run it in your Supabase SQL Editor first!'
+      );
+    }
+    throw new Error(`Supabase database check failed: ${tableErr.message}`);
+  }
+
+  const { error: storageErr } = await client.storage.from(cleanBucket).list('', { limit: 1 });
+  if (storageErr) {
+    throw new Error(
+      `Storage bucket "${cleanBucket}" not accessible (${storageErr.message}). Run Step 2 SQL in Supabase SQL Editor first.`
+    );
+  }
+
+  return { ok: true };
+}
+
+export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' }) {
+  const cleanUrl = String(url || '').trim().replace(/\/+$/, '');
+  const cleanBucket = String(bucket || 'taskchat-media').trim() || 'taskchat-media';
+  const client = createClient(cleanUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  let seededChecked = false;
+  let seedingPromise = null;
+
+  async function runSeedOnce() {
+    if (seededChecked) return;
+    const { data: cats } = await client.from('categories').select('id').limit(1);
+    const { data: projs } = await client.from('projects').select('id').limit(1);
+
+    if ((!cats || cats.length === 0) && (!projs || projs.length === 0)) {
+      const workId = '00000000-0000-4000-8000-000000000001';
+      const personalId = '00000000-0000-4000-8000-000000000002';
+      const inboxId = '00000000-0000-4000-8000-000000000003';
+      await client.from('categories').upsert(
+        [
+          { id: workId, name: 'Work & Projects', icon: '💼', color: '#10b981', sort_order: 0 },
+          { id: personalId, name: 'Personal', icon: '🏠', color: '#0ea5e9', sort_order: 1 },
+        ],
+        { onConflict: 'id' }
+      );
+      await client.from('projects').upsert(
+        [
+          {
+            id: inboxId,
+            category_id: workId,
+            name: 'Quick Inbox',
+            description: 'Drop quick voice & text tasks here from anywhere',
+            icon: '📥',
+            color: '#10b981',
+            is_pinned: true,
+            sort_order: 0,
+          },
+        ],
+        { onConflict: 'id' }
+      );
+    }
+    seededChecked = true;
+  }
+
+  async function ensureSeeded() {
+    if (seededChecked) return;
+    if (!seedingPromise) {
+      seedingPromise = runSeedOnce().finally(() => {
+        seedingPromise = null;
+      });
+    }
+    return seedingPromise;
+  }
+
+  function mediaPublicUrl(key) {
+    if (!key) return null;
+    const { data } = client.storage.from(cleanBucket).getPublicUrl(key);
+    return data?.publicUrl || null;
+  }
+
+  function hydrateMessages(rawMessages, reactionsRows, stickers, projects = []) {
+    const stickerMap = new Map(stickers.map((s) => [s.id, s]));
+    const msgMap = new Map(rawMessages.map((m) => [m.id, m]));
+    const projMap = new Map(projects.map((p) => [p.id, p]));
+
+    const reactionsByMsg = new Map();
+    for (const r of reactionsRows || []) {
+      if (!reactionsByMsg.has(r.message_id)) reactionsByMsg.set(r.message_id, []);
+      const st = stickerMap.get(r.sticker_id);
+      if (st) {
+        reactionsByMsg.get(r.message_id).push({
+          id: st.id,
+          emoji: st.emoji,
+          label: st.label,
+          color: st.color,
+          is_builtin: Boolean(st.is_builtin),
+        });
+      }
+    }
+
+    return rawMessages.map((m) => {
+      const replyTarget = m.reply_to_id ? msgMap.get(m.reply_to_id) : null;
+      const proj = projMap.get(m.project_id);
+      return {
+        ...m,
+        audio_url: mediaPublicUrl(m.audio_storage_key),
+        attachment_url: mediaPublicUrl(m.attachment_storage_key),
+        waveform: safeJsonArray(m.waveform_json),
+        checklist: safeJsonArray(m.checklist_json),
+        reactions: reactionsByMsg.get(m.id) || [],
+        project_name: proj?.name || '',
+        project_icon: proj?.icon || '📁',
+        project_color: proj?.color || '#10b981',
+        reply_to: replyTarget
+          ? {
+              id: replyTarget.id,
+              project_id: replyTarget.project_id,
+              type: replyTarget.type,
+              content: replyTarget.content,
+              duration_ms: replyTarget.duration_ms || 0,
+              status: replyTarget.status,
+              attachment_name: replyTarget.attachment_name || null,
+            }
+          : null,
+      };
+    });
+  }
+
+  async function fetchAllData() {
+    await ensureSeeded();
+    const [catsRes, projsRes, msgsRes, reactRes, stickRes] = await Promise.all([
+      client.from('categories').select('*').order('sort_order', { ascending: true }),
+      client.from('projects').select('*'),
+      client.from('messages').select('*').order('created_at', { ascending: true }),
+      client.from('message_reactions').select('*'),
+      client.from('stickers').select('*'),
+    ]);
+    if (catsRes.error) throw new Error(catsRes.error.message);
+    if (projsRes.error) throw new Error(projsRes.error.message);
+    if (msgsRes.error) throw new Error(msgsRes.error.message);
+    if (reactRes.error) throw new Error(reactRes.error.message);
+    if (stickRes.error) throw new Error(stickRes.error.message);
+
+    return {
+      categories: catsRes.data || [],
+      projects: projsRes.data || [],
+      messages: msgsRes.data || [],
+      reactions: reactRes.data || [],
+      stickers: stickRes.data || BUILTIN_STICKERS,
+    };
+  }
+
+  return {
+    mode: 'supabase',
+    supabaseUrl: cleanUrl,
+    bucket: cleanBucket,
+
+    async getCategories() {
+      await ensureSeeded();
+      const { data, error } = await client
+        .from('categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true });
+      if (error) throw new Error(error.message);
+      return data || [];
+    },
+
+    async createCategory({ name, icon = '📂', color = '#10b981' }) {
+      const cats = await this.getCategories();
+      const { data, error } = await client
+        .from('categories')
+        .insert({
+          id: uuid(),
+          name: String(name || '').trim(),
+          icon: icon || '📂',
+          color: color || '#10b981',
+          sort_order: cats.length,
+        })
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+
+    async updateCategory(id, patch) {
+      const { data, error } = await client
+        .from('categories')
+        .update(patch)
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+
+    async deleteCategory(id) {
+      const { error } = await client.from('categories').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+    },
+
+    async getProjects(includeArchived = false) {
+      const { projects, messages } = await fetchAllData();
+      const enriched = computeProjectStats(projects, messages);
+      return includeArchived ? enriched : enriched.filter((p) => !p.is_archived);
+    },
+
+    async createProject({
+      name,
+      description = '',
+      category_id = null,
+      icon = '📁',
+      color = '#10b981',
+      is_pinned = false,
+    }) {
+      const { data, error } = await client
+        .from('projects')
+        .insert({
+          id: uuid(),
+          category_id: category_id || null,
+          name: String(name || '').trim(),
+          description: String(description || '').trim(),
+          icon: icon || '📁',
+          color: color || '#10b981',
+          is_pinned: Boolean(is_pinned),
+          is_archived: false,
+          sort_order: 10,
+        })
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      const all = await this.getProjects(true);
+      return all.find((p) => p.id === data.id);
+    },
+
+    async updateProject(id, patch) {
+      const { error } = await client
+        .from('projects')
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw new Error(error.message);
+      const all = await this.getProjects(true);
+      return all.find((p) => p.id === id);
+    },
+
+    async deleteProject(id) {
+      const { data: msgs } = await client
+        .from('messages')
+        .select('audio_storage_key, attachment_storage_key')
+        .eq('project_id', id);
+      const keys = [];
+      for (const m of msgs || []) {
+        if (m.audio_storage_key) keys.push(m.audio_storage_key);
+        if (m.attachment_storage_key) keys.push(m.attachment_storage_key);
+      }
+      if (keys.length > 0) {
+        await client.storage.from(cleanBucket).remove(keys).catch(() => {});
+      }
+      const { error } = await client.from('projects').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+    },
+
+    async getProjectMessages(projectId, filters = {}) {
+      const { projects, messages, reactions, stickers } = await fetchAllData();
+      const projMsgs = messages.filter((m) => m.project_id === projectId);
+      const hydrated = hydrateMessages(projMsgs, reactions, stickers, projects);
+      return filterProjectMessages(hydrated, filters);
+    },
+
+    async getSmartMessages(view, q = '') {
+      const { projects, messages, reactions, stickers } = await fetchAllData();
+      const hydrated = hydrateMessages(messages, reactions, stickers, projects);
+      return computeSmartViewMessages(view, projects, hydrated, q);
+    },
+
+    async getAllMessages() {
+      const { projects, messages, reactions, stickers } = await fetchAllData();
+      return hydrateMessages(messages, reactions, stickers, projects);
+    },
+
+    async createMessage(projectId, payload) {
+      const msgId = uuid();
+      const now = new Date().toISOString();
+
+      let audioKey = null;
+      let audioMime = null;
+      if (payload.audioBlob) {
+        const ext = getExtFromMime(payload.audioBlob.type, payload.audioBlob.name, '.webm');
+        audioKey = `audio/p_${projectId}/${uuid()}${ext}`;
+        audioMime = payload.audioBlob.type || 'audio/webm';
+        const { error: upErr } = await client.storage
+          .from(cleanBucket)
+          .upload(audioKey, payload.audioBlob, { contentType: audioMime, upsert: true });
+        if (upErr) throw new Error(`Voice upload failed: ${upErr.message}`);
+      }
+
+      let attachKey = null;
+      let attachName = null;
+      let attachMime = null;
+      if (payload.attachmentFile) {
+        const ext = getExtFromMime(
+          payload.attachmentFile.type,
+          payload.attachmentFile.name,
+          '.bin'
+        );
+        attachKey = `files/p_${projectId}/${uuid()}${ext}`;
+        attachName = payload.attachmentFile.name || `file${ext}`;
+        attachMime = payload.attachmentFile.type || 'application/octet-stream';
+        const { error: upErr } = await client.storage
+          .from(cleanBucket)
+          .upload(attachKey, payload.attachmentFile, { contentType: attachMime, upsert: true });
+        if (upErr) throw new Error(`File upload failed: ${upErr.message}`);
+      }
+
+      const type = payload.audioBlob ? 'voice' : payload.attachmentFile ? 'file' : 'text';
+      const status = VALID_STATUSES.has(payload.status) ? payload.status : 'pending';
+
+      const { error } = await client.from('messages').insert({
+        id: msgId,
+        project_id: projectId,
+        type,
+        content: String(payload.content || '').trim(),
+        audio_storage_key: audioKey,
+        audio_mime: audioMime,
+        duration_ms: Math.max(0, Number(payload.duration_ms || 0) || 0),
+        waveform_json: JSON.stringify(Array.isArray(payload.waveform) ? payload.waveform : []),
+        attachment_storage_key: attachKey,
+        attachment_name: attachName,
+        attachment_mime: attachMime,
+        status,
+        due_at: payload.due_at || null,
+        remind_at: payload.remind_at || null,
+        reminded_at: null,
+        is_pinned: false,
+        is_starred: false,
+        reply_to_id: payload.reply_to_id || null,
+        checklist_json: JSON.stringify(Array.isArray(payload.checklist) ? payload.checklist : []),
+        created_at: now,
+        updated_at: now,
+      });
+      if (error) throw new Error(error.message);
+
+      await client.from('projects').update({ updated_at: now }).eq('id', projectId);
+
+      const { projects, messages, reactions, stickers } = await fetchAllData();
+      const hydrated = hydrateMessages(
+        messages.filter((m) => m.id === msgId),
+        reactions,
+        stickers,
+        projects
+      );
+      return hydrated[0];
+    },
+
+    async updateMessage(id, patch) {
+      const { data: existing, error: fetchErr } = await client
+        .from('messages')
+        .select('*')
+        .eq('id', id)
+        .single();
+      if (fetchErr || !existing) throw new Error('Message not found');
+
+      const now = new Date().toISOString();
+      const next = { ...patch, updated_at: now };
+      if (patch.content !== undefined) {
+        const trimmed = String(patch.content).trim();
+        next.content = trimmed;
+        if (trimmed !== existing.content) next.edited_at = now;
+      }
+      if (patch.checklist !== undefined) {
+        next.checklist_json = JSON.stringify(patch.checklist);
+        delete next.checklist;
+      }
+      delete next.reactions;
+      delete next.reply_to;
+
+      const { error } = await client.from('messages').update(next).eq('id', id);
+      if (error) throw new Error(error.message);
+
+      const { projects, messages, reactions, stickers } = await fetchAllData();
+      const hydrated = hydrateMessages(
+        messages.filter((m) => m.id === id),
+        reactions,
+        stickers,
+        projects
+      );
+      return hydrated[0];
+    },
+
+    async toggleReaction(id, stickerId) {
+      const { data: existing } = await client
+        .from('message_reactions')
+        .select('message_id')
+        .eq('message_id', id)
+        .eq('sticker_id', stickerId)
+        .maybeSingle();
+
+      if (existing) {
+        await client
+          .from('message_reactions')
+          .delete()
+          .eq('message_id', id)
+          .eq('sticker_id', stickerId);
+      } else {
+        await client
+          .from('message_reactions')
+          .insert({ message_id: id, sticker_id: stickerId });
+      }
+
+      const { projects, messages, reactions, stickers } = await fetchAllData();
+      const hydrated = hydrateMessages(
+        messages.filter((m) => m.id === id),
+        reactions,
+        stickers,
+        projects
+      );
+      return hydrated[0];
+    },
+
+    async moveMessage(id, targetProjectId) {
+      const { data: existing } = await client
+        .from('messages')
+        .select('project_id')
+        .eq('id', id)
+        .single();
+      const now = new Date().toISOString();
+      const { error } = await client
+        .from('messages')
+        .update({ project_id: targetProjectId, updated_at: now })
+        .eq('id', id);
+      if (error) throw new Error(error.message);
+
+      if (existing?.project_id) {
+        await client.from('projects').update({ updated_at: now }).eq('id', existing.project_id);
+      }
+      await client.from('projects').update({ updated_at: now }).eq('id', targetProjectId);
+    },
+
+    async deleteMessage(id) {
+      const { data: existing } = await client
+        .from('messages')
+        .select('audio_storage_key, attachment_storage_key')
+        .eq('id', id)
+        .maybeSingle();
+      const keys = [];
+      if (existing?.audio_storage_key) keys.push(existing.audio_storage_key);
+      if (existing?.attachment_storage_key) keys.push(existing.attachment_storage_key);
+      if (keys.length > 0) {
+        await client.storage.from(cleanBucket).remove(keys).catch(() => {});
+      }
+      await client.from('messages').delete().eq('id', id);
+    },
+
+    async getStickers() {
+      const { data, error } = await client
+        .from('stickers')
+        .select('*')
+        .order('is_builtin', { ascending: false })
+        .order('created_at', { ascending: true });
+      if (error) throw new Error(error.message);
+      return data || BUILTIN_STICKERS;
+    },
+
+    async createSticker({ emoji, label, color = '#64748b' }) {
+      const slug = String(label || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 24);
+      const id = `custom-${slug || 'tag'}-${Math.random().toString(36).slice(2, 7)}`;
+      const { data, error } = await client
+        .from('stickers')
+        .insert({ id, emoji, label, color, is_builtin: false })
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+
+    async deleteSticker(id) {
+      const { error } = await client.from('stickers').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+    },
+
+    async getAuthRecord() {
+      const { data, error } = await client
+        .from('app_auth')
+        .select('*')
+        .eq('id', 'default')
+        .maybeSingle();
+      if (error) {
+        if (
+          String(error.message || '').includes('does not exist') ||
+          error.code === '42P01' ||
+          error.code === 'PGRST205'
+        ) {
+          return null;
+        }
+        throw new Error(error.message);
+      }
+      return data || null;
+    },
+
+    async setAuthRecord({ username = 'owner', password_hash, hint = '' }) {
+      const now = new Date().toISOString();
+      const { data, error } = await client
+        .from('app_auth')
+        .upsert(
+          {
+            id: 'default',
+            username: String(username || 'owner').trim() || 'owner',
+            password_hash,
+            hint: String(hint || '').trim(),
+            updated_at: now,
+          },
+          { onConflict: 'id' }
+        )
+        .select()
+        .single();
+      if (error) {
+        if (
+          String(error.message || '').includes('does not exist') ||
+          error.code === '42P01' ||
+          error.code === 'PGRST205'
+        ) {
+          throw new Error(
+            'Table "app_auth" not found in Supabase. Run the updated Setup SQL in Supabase SQL Editor.'
+          );
+        }
+        throw new Error(error.message);
+      }
+      return data;
+    },
+
+    async clearAuthRecord() {
+      const { error } = await client.from('app_auth').delete().eq('id', 'default');
+      if (error && !String(error.message || '').includes('does not exist')) {
+        throw new Error(error.message);
+      }
+    },
+
+    async getRawExportData() {
+      const data = await fetchAllData();
+      const authRec = await this.getAuthRecord();
+      return {
+        exportedAt: new Date().toISOString(),
+        version: 3,
+        mode: 'supabase',
+        app_auth: authRec ? [authRec] : [],
+        ...data,
+      };
+    },
+
+    async getStorageReport() {
+      const { categories, projects, messages, reactions, stickers } = await fetchAllData();
+      const hydrated = hydrateMessages(messages, reactions, stickers, projects);
+      const sizeByKey = new Map();
+
+      const projectIds = [...new Set(messages.map((m) => m.project_id).filter(Boolean))];
+      await Promise.all(
+        projectIds.flatMap((pid) =>
+          ['audio', 'files'].map(async (folder) => {
+            const prefix = `${folder}/p_${pid}`;
+            const { data } = await client.storage
+              .from(cleanBucket)
+              .list(prefix, { limit: 1000 })
+              .catch(() => ({ data: [] }));
+            for (const item of data || []) {
+              if (item?.name && item.metadata?.size !== undefined) {
+                sizeByKey.set(`${prefix}/${item.name}`, Number(item.metadata.size) || 0);
+              }
+            }
+          })
+        )
+      );
+
+      return buildStorageReport(categories, projects, hydrated, sizeByKey);
+    },
+
+    async deleteMessagesBulk(ids = []) {
+      const validIds = [...new Set(ids.filter(Boolean))];
+      if (validIds.length === 0) return;
+
+      const { data: rows } = await client
+        .from('messages')
+        .select('id, audio_storage_key, attachment_storage_key')
+        .in('id', validIds);
+
+      const keys = [];
+      for (const r of rows || []) {
+        if (r.audio_storage_key) keys.push(r.audio_storage_key);
+        if (r.attachment_storage_key) keys.push(r.attachment_storage_key);
+      }
+      if (keys.length > 0) {
+        await client.storage.from(cleanBucket).remove(keys).catch(() => {});
+      }
+      const { error } = await client.from('messages').delete().in('id', validIds);
+      if (error) throw new Error(error.message);
+    },
+
+    async migrateLocalToCloud(localStore) {
+      const raw = await localStore.getRawExportData();
+      const blobsMap = await localStore.getRawBlobsMap();
+
+      if (Array.isArray(raw.app_auth) && raw.app_auth.length > 0) {
+        const { enc_salt: _ignored, ...cloudAuthRow } = raw.app_auth[0];
+        await client.from('app_auth').upsert(cloudAuthRow, { onConflict: 'id' }).catch(() => {});
+      }
+
+      const customStickers = (raw.stickers || []).filter((s) => !s.is_builtin);
+      if (customStickers.length > 0) {
+        await client.from('stickers').upsert(customStickers, { onConflict: 'id' });
+      }
+      if ((raw.categories || []).length > 0) {
+        await client.from('categories').upsert(raw.categories, { onConflict: 'id' });
+      }
+      if ((raw.projects || []).length > 0) {
+        await client.from('projects').upsert(raw.projects, { onConflict: 'id' });
+      }
+
+      const keyRemap = new Map();
+      for (const [oldKey, rec] of blobsMap.entries()) {
+        if (!rec?.blob) continue;
+        const ext = getExtFromMime(rec.mime, '', oldKey.startsWith('audio/') ? '.webm' : '.bin');
+        const cloudKey = `${oldKey}${ext}`;
+        const { error: upErr } = await client.storage
+          .from(cleanBucket)
+          .upload(cloudKey, rec.blob, { contentType: rec.mime || 'application/octet-stream', upsert: true });
+        if (!upErr) keyRemap.set(oldKey, cloudKey);
+      }
+
+      const msgRows = [];
+      const reactionRows = [];
+      for (const m of raw.messages || []) {
+        const { reaction_ids, ...rest } = m;
+        msgRows.push({
+          ...rest,
+          audio_storage_key: m.audio_storage_key
+            ? keyRemap.get(m.audio_storage_key) || m.audio_storage_key
+            : null,
+          attachment_storage_key: m.attachment_storage_key
+            ? keyRemap.get(m.attachment_storage_key) || m.attachment_storage_key
+            : null,
+        });
+        for (const sid of reaction_ids || []) {
+          reactionRows.push({ message_id: m.id, sticker_id: sid });
+        }
+      }
+
+      if (msgRows.length > 0) {
+        await client.from('messages').upsert(msgRows, { onConflict: 'id' });
+      }
+      if (reactionRows.length > 0) {
+        await client
+          .from('message_reactions')
+          .upsert(reactionRows, { onConflict: 'message_id,sticker_id' });
+      }
+      seededChecked = true;
+    },
+
+    subscribeRealtime(onChange) {
+      const channel = client
+        .channel('taskchat-personal-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'app_auth' }, onChange)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, onChange)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, onChange)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onChange)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'stickers' }, onChange)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'message_reactions' },
+          onChange
+        )
+        .subscribe();
+
+      return () => {
+        client.removeChannel(channel);
+      };
+    },
+  };
+}

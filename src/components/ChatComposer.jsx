@@ -1,0 +1,953 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  AudioLines,
+  Bell,
+  Check,
+  Mic,
+  Paperclip,
+  Pause,
+  Play,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  STATUS_STICKERS,
+  formatDurationMs,
+  formatRemindAt,
+  reminderPresetIso,
+  toLocalDateTimeInputValue,
+} from '../lib/constants.js';
+import { DICTATION_LANGS, transliterateToRoman } from '../lib/transliterate.js';
+
+const DICTATION_HINT_KEY = 'taskchat_hide_dictation_hint_v1';
+const MAX_COMPOSER_HEIGHT = 160;
+const RECORD_BAR_COUNT = 40;
+const SARVAM_BAR_COUNT = 48;
+
+function pickSupportedAudioMime() {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return '';
+  }
+  const candidates = [
+    'audio/mp4;codecs=mp4a.40.2',
+    'audio/mp4',
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+  ];
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function downsampleBars(samples, count = 36) {
+  if (!samples || samples.length === 0) {
+    return Array.from({ length: count }, () => 28);
+  }
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const start = Math.floor((i * samples.length) / count);
+    const end = Math.max(start + 1, Math.floor(((i + 1) * samples.length) / count));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j];
+    const avg = sum / (end - start);
+    out.push(Math.max(14, Math.min(100, Math.round(avg))));
+  }
+  return out;
+}
+
+// Compute Sarvam-AI style center-weighted symmetrical waveform from an energy level (0..100)
+function computeSarvamWave(level, tick, count = SARVAM_BAR_COUNT) {
+  const center = (count - 1) / 2;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const dist = Math.abs(i - center) / center; // 0 at center, 1 at edges
+    const envelope = Math.exp(-Math.pow(dist * 2.55, 2)); // tight center bell curve
+    const ripple = 0.72 + 0.28 * Math.sin(tick * 0.35 + i * 0.65);
+    const h = Math.round(8 + envelope * level * ripple * 0.92);
+    out.push(Math.max(8, Math.min(100, h)));
+  }
+  return out;
+}
+
+export default function ChatComposer({
+  projectName,
+  replyTo,
+  dictationLangId = 'hi-roman',
+  onChangeDictationLang,
+  onOpenSettings,
+  onClearReply,
+  onSendMessage,
+}) {
+  const [text, setText] = useState('');
+  const [initialStatus, setInitialStatus] = useState('pending');
+  const [remindAt, setRemindAt] = useState(null);
+  const [showRemindPopover, setShowRemindPopover] = useState(false);
+  const [attachmentFile, setAttachmentFile] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [micError, setMicError] = useState('');
+
+  // Live voice recording state (WhatsApp Web style)
+  const [recording, setRecording] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [recordMs, setRecordMs] = useState(0);
+  const [liveBars, setLiveBars] = useState(() => Array.from({ length: RECORD_BAR_COUNT }, () => 8));
+
+  // Live voice dictation state (Sarvam AI style)
+  const [dictating, setDictating] = useState(false);
+  const [sarvamBars, setSarvamBars] = useState(() => computeSarvamWave(20, 0));
+  const [showDictationHint, setShowDictationHint] = useState(
+    () => localStorage.getItem(DICTATION_HINT_KEY) !== '1'
+  );
+
+  const fileInputRef = useRef(null);
+  const nativeAudioInputRef = useRef(null);
+  const textareaRef = useRef(null);
+  const captionTextareaRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const samplesRef = useRef([]);
+  const audioCtxRef = useRef(null);
+  const rafRef = useRef(null);
+  const timerRef = useRef(null);
+  const startTsRef = useRef(0);
+  const accumulatedMsRef = useRef(0);
+
+  const speechRef = useRef(null);
+  const speechBeforeTextRef = useRef('');
+  const speechPulseRef = useRef(18);
+  const sarvamAnimRef = useRef(null);
+  const sarvamStreamRef = useRef(null);
+  const sarvamCtxRef = useRef(null);
+
+  // WhatsApp-style auto-growing textarea: scales cleanly up to MAX_COMPOSER_HEIGHT, then scrolls
+  useLayoutEffect(() => {
+    const targets = [textareaRef.current, captionTextareaRef.current];
+    for (const el of targets) {
+      if (!el) continue;
+      el.style.height = 'auto';
+      const nextHeight = Math.min(el.scrollHeight, MAX_COMPOSER_HEIGHT);
+      el.style.height = `${nextHeight}px`;
+      el.style.overflowY = el.scrollHeight > MAX_COMPOSER_HEIGHT ? 'auto' : 'hidden';
+    }
+  }, [text, recording, dictating]);
+
+  useEffect(() => {
+    return () => {
+      cleanupRecorder(true);
+    };
+  }, []);
+
+  const stopSpeechVisuals = () => {
+    if (sarvamAnimRef.current) {
+      cancelAnimationFrame(sarvamAnimRef.current);
+      sarvamAnimRef.current = null;
+    }
+    if (sarvamStreamRef.current) {
+      sarvamStreamRef.current.getTracks().forEach((t) => t.stop());
+      sarvamStreamRef.current = null;
+    }
+    if (sarvamCtxRef.current) {
+      sarvamCtxRef.current.close().catch(() => {});
+      sarvamCtxRef.current = null;
+    }
+  };
+
+  const stopSpeech = (discardDraft = false) => {
+    const rec = speechRef.current;
+    speechRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.abort();
+      } catch {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+    }
+    stopSpeechVisuals();
+    if (discardDraft) {
+      setText(speechBeforeTextRef.current.trim());
+    }
+    setDictating(false);
+  };
+
+  const cleanupRecorder = (discard = false) => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    if (timerRef.current) clearInterval(timerRef.current);
+    stopSpeech(false);
+
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (discard) {
+      setRecording(false);
+      setPaused(false);
+      setRecordMs(0);
+      setLiveBars(Array.from({ length: RECORD_BAR_COUNT }, () => 8));
+    }
+  };
+
+  const startLiveRecording = async () => {
+    setMicError('');
+    stopSpeech(false);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setMicError(
+        window.isSecureContext
+          ? 'Browser microphone is unavailable. Use the Audio Capture button.'
+          : 'Live mic requires HTTPS on mobile. Deploy to Vercel for HTTPS or tap "Record via Phone".'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      chunksRef.current = [];
+      samplesRef.current = [];
+
+      const mimeType = pickSupportedAudioMime();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      };
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        audioCtxRef.current = ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        let lastSampleTs = 0;
+        const tickWave = (ts) => {
+          if (mediaRecorderRef.current?.state === 'recording' && ts - lastSampleTs >= 75) {
+            lastSampleTs = ts;
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) sum += data[i];
+            const raw = Math.round((sum / data.length / 255) * 200);
+            const level = raw < 12 ? 8 : Math.min(100, raw);
+            samplesRef.current.push(Math.max(14, level));
+            setLiveBars((prev) => [...prev.slice(1), level]);
+          }
+          rafRef.current = requestAnimationFrame(tickWave);
+        };
+        rafRef.current = requestAnimationFrame(tickWave);
+      }
+
+      accumulatedMsRef.current = 0;
+      startTsRef.current = Date.now();
+      setRecordMs(0);
+      setPaused(false);
+      setLiveBars(Array.from({ length: RECORD_BAR_COUNT }, () => 8));
+      setRecording(true);
+
+      timerRef.current = setInterval(() => {
+        if (mediaRecorderRef.current?.state === 'recording') {
+          setRecordMs(accumulatedMsRef.current + (Date.now() - startTsRef.current));
+        }
+      }, 200);
+
+      recorder.start(250);
+    } catch (err) {
+      setMicError(
+        err?.name === 'NotAllowedError'
+          ? 'Microphone permission denied. Allow mic access or use Audio Capture.'
+          : 'Could not start microphone. You can still attach/record audio with the audio button.'
+      );
+      cleanupRecorder(true);
+    }
+  };
+
+  const togglePauseRecording = () => {
+    const rec = mediaRecorderRef.current;
+    if (!rec) return;
+    if (rec.state === 'recording') {
+      accumulatedMsRef.current += Date.now() - startTsRef.current;
+      rec.pause();
+      setPaused(true);
+    } else if (rec.state === 'paused') {
+      startTsRef.current = Date.now();
+      rec.resume();
+      setPaused(false);
+    }
+  };
+
+  const startSarvamVisuals = async () => {
+    stopSpeechVisuals();
+    let analyser = null;
+    let freqData = null;
+
+    // Try tapping mic level for authentic live wave; silently fallback to speech-event pulse if unavailable
+    if (navigator.mediaDevices?.getUserMedia && !recording) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!speechRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        sarvamStreamRef.current = stream;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          sarvamCtxRef.current = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+          freqData = new Uint8Array(analyser.frequencyBinCount);
+        }
+      } catch {
+        // Fallback pulse will still animate cleanly
+      }
+    }
+
+    let tick = 0;
+    const step = () => {
+      if (!speechRef.current) return;
+      tick += 1;
+      let level = speechPulseRef.current;
+      if (analyser && freqData) {
+        analyser.getByteFrequencyData(freqData);
+        let sum = 0;
+        for (let i = 0; i < freqData.length; i++) sum += freqData[i];
+        level = Math.max(18, Math.min(100, Math.round((sum / freqData.length / 255) * 240)));
+      } else {
+        speechPulseRef.current = Math.max(18, speechPulseRef.current * 0.94);
+      }
+      setSarvamBars(computeSarvamWave(level, tick));
+      sarvamAnimRef.current = requestAnimationFrame(step);
+    };
+    sarvamAnimRef.current = requestAnimationFrame(step);
+  };
+
+  const toggleDictation = (overrideLangId) => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    if ((dictating || speechRef.current) && !overrideLangId) {
+      stopSpeech(false);
+      return;
+    }
+    if (speechRef.current) {
+      stopSpeech(false);
+    }
+    const langMeta =
+      DICTATION_LANGS.find((l) => l.id === (overrideLangId || dictationLangId)) ||
+      DICTATION_LANGS[0];
+
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = langMeta.speechLang;
+    const baseText = text ? `${text.trim()} ` : '';
+    speechBeforeTextRef.current = baseText;
+    speechPulseRef.current = 35;
+    speechRef.current = rec;
+
+    rec.onresult = (e) => {
+      if (speechRef.current !== rec) return;
+      speechPulseRef.current = 92;
+      let transcript = '';
+      for (let i = 0; i < e.results.length; i++) {
+        transcript += e.results[i][0].transcript;
+      }
+      const formatted = langMeta.romanize ? transliterateToRoman(transcript) : transcript;
+      setText(`${baseText}${formatted}`.trim());
+    };
+    rec.onerror = () => {
+      if (speechRef.current === rec) stopSpeech(false);
+    };
+    rec.onend = () => {
+      if (speechRef.current === rec) stopSpeech(false);
+    };
+    rec.start();
+    setDictating(true);
+    startSarvamVisuals();
+  };
+
+  const sendVoiceRecording = async () => {
+    const rec = mediaRecorderRef.current;
+    if (!rec || sending) return;
+    setSending(true);
+    stopSpeech(false);
+
+    const finalMs =
+      rec.state === 'recording'
+        ? accumulatedMsRef.current + (Date.now() - startTsRef.current)
+        : accumulatedMsRef.current;
+
+    const blob = await new Promise((resolve) => {
+      rec.onstop = () => {
+        const mime = rec.mimeType || 'audio/webm';
+        resolve(new Blob(chunksRef.current, { type: mime }));
+      };
+      if (rec.state !== 'inactive') {
+        rec.stop();
+      } else {
+        resolve(new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' }));
+      }
+    });
+
+    const capturedWaveform = downsampleBars(samplesRef.current, 36);
+    const capturedStatus = initialStatus;
+    const capturedText = text.trim();
+    const capturedRemindAt = remindAt;
+    const capturedReply = replyTo;
+
+    cleanupRecorder(true);
+    setText('');
+    setRemindAt(null);
+    setShowRemindPopover(false);
+    onClearReply?.();
+    setSending(false);
+
+    if (blob.size > 0) {
+      onSendMessage({
+        audioBlob: blob,
+        duration_ms: Math.max(500, Math.round(finalMs)),
+        waveform: capturedWaveform,
+        status: capturedStatus,
+        content: capturedText,
+        remind_at: capturedRemindAt,
+        reply_to_id: capturedReply?.id || null,
+        reply_to_preview: capturedReply || null,
+      });
+    }
+  };
+
+  const handleNativeAudioSelected = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || sending) return;
+
+    const capturedStatus = initialStatus;
+    const capturedText = text.trim();
+    const capturedRemindAt = remindAt;
+    const capturedReply = replyTo;
+
+    setText('');
+    setRemindAt(null);
+    setShowRemindPopover(false);
+    onClearReply?.();
+
+    onSendMessage({
+      audioBlob: file,
+      duration_ms: 0,
+      waveform: [],
+      status: capturedStatus,
+      content: capturedText,
+      remind_at: capturedRemindAt,
+      reply_to_id: capturedReply?.id || null,
+      reply_to_preview: capturedReply || null,
+    });
+  };
+
+  const handleSendTextOrFile = async (e) => {
+    e?.preventDefault();
+    if (sending) return;
+    if (!text.trim() && !attachmentFile) return;
+    stopSpeech(false);
+
+    const capturedText = text.trim();
+    const capturedFile = attachmentFile || null;
+    const capturedStatus = initialStatus;
+    const capturedRemindAt = remindAt;
+    const capturedReply = replyTo;
+
+    // Clear composer immediately (WhatsApp-style instant send)
+    setAttachmentFile(null);
+    setText('');
+    setRemindAt(null);
+    setShowRemindPopover(false);
+    onClearReply?.();
+
+    onSendMessage({
+      content: capturedText,
+      status: capturedStatus,
+      remind_at: capturedRemindAt,
+      reply_to_id: capturedReply?.id || null,
+      reply_to_preview: capturedReply || null,
+      attachmentFile: capturedFile,
+    });
+  };
+
+  const handlePaste = (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.kind === 'file') {
+        const file = item.getAsFile();
+        if (file) {
+          setAttachmentFile(file);
+          break;
+        }
+      }
+    }
+  };
+
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  const activeLangMeta =
+    DICTATION_LANGS.find((l) => l.id === dictationLangId) || DICTATION_LANGS[0];
+
+  const dismissDictationHint = () => {
+    setShowDictationHint(false);
+    localStorage.setItem(DICTATION_HINT_KEY, '1');
+  };
+
+  return (
+    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 sm:px-3 py-2 sm:py-2.5 space-y-2">
+      {/* Beginner Dictation Tip */}
+      {speechSupported && !dictating && showDictationHint && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-[var(--text-secondary)]">
+          <span>
+            ✨ Voice dictation is set to <strong className="text-emerald-300">{activeLangMeta.fullLabel}</strong>. Change anytime in{' '}
+            <button
+              type="button"
+              onClick={() => onOpenSettings?.()}
+              className="underline text-emerald-300 hover:text-emerald-200 font-medium cursor-pointer"
+            >
+              Settings
+            </button>{' '}
+            or the selector below. (🎤 Direct voice note works in any language.)
+          </span>
+          <button
+            type="button"
+            onClick={dismissDictationHint}
+            aria-label="Hide tip"
+            className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Reply Preview Strip */}
+      {replyTo && (
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-black/20 border-l-3 border-emerald-400 text-xs">
+          <div className="min-w-0">
+            <div className="font-semibold text-emerald-400">
+              Replying to {replyTo.type === 'voice' ? 'Voice Note' : 'Task Card'}
+            </div>
+            <div className="truncate text-[var(--text-secondary)]">
+              {replyTo.content || replyTo.attachment_name || formatDurationMs(replyTo.duration_ms)}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClearReply}
+            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Pending Attachment Preview */}
+      {attachmentFile && (
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs">
+          <span className="truncate text-emerald-300 font-medium">
+            📎 {attachmentFile.name} ({Math.max(1, Math.round(attachmentFile.size / 1024))} KB)
+          </span>
+          <button
+            type="button"
+            onClick={() => setAttachmentFile(null)}
+            className="p-1 text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Mic Error Banner */}
+      {micError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200">
+          <span>{micError}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => nativeAudioInputRef.current?.click()}
+              className="px-2 py-1 rounded-md bg-amber-400 text-slate-950 font-semibold cursor-pointer"
+            >
+              Record via Phone
+            </button>
+            <button type="button" onClick={() => setMicError('')} className="p-0.5 cursor-pointer">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reminder Preset Row */}
+      {showRemindPopover && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-xl bg-black/20 border border-amber-500/30 text-xs">
+          <span className="text-amber-300 font-medium inline-flex items-center gap-1">
+            <Bell className="w-3.5 h-3.5" /> Remind:
+          </span>
+          {[
+            { id: '15m', label: 'In 15m' },
+            { id: '1h', label: 'In 1h' },
+            { id: 'today6pm', label: 'Today 6 PM' },
+            { id: 'tomorrow9am', label: 'Tomorrow 9 AM' },
+          ].map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => {
+                setRemindAt(reminderPresetIso(preset.id));
+                setShowRemindPopover(false);
+              }}
+              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          ))}
+          <input
+            type="datetime-local"
+            value={toLocalDateTimeInputValue(remindAt)}
+            onChange={(e) => {
+              if (!e.target.value) {
+                setRemindAt(null);
+              } else {
+                setRemindAt(new Date(e.target.value).toISOString());
+              }
+            }}
+            className="px-2 py-1 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+          />
+          {remindAt && (
+            <button
+              type="button"
+              onClick={() => {
+                setRemindAt(null);
+                setShowRemindPopover(false);
+              }}
+              className="px-2 py-1 rounded-lg bg-black/25 text-[var(--text-secondary)] cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Quick Status, Dictation Lang & Reminder Preset Row */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px]">
+        <span className="text-[var(--text-muted)] shrink-0">Tag:</span>
+        {STATUS_STICKERS.filter((s) => ['pending', 'due', 'working', 'note'].includes(s.id)).map(
+          (s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setInitialStatus(s.id)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                initialStatus === s.id
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 font-medium'
+                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <span>{s.emoji}</span>
+              <span>{s.label}</span>
+            </button>
+          )
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          {speechSupported && (
+            <select
+              value={dictationLangId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                onChangeDictationLang?.(nextId);
+                if (dictating) toggleDictation(nextId);
+              }}
+              title="Voice dictation language (Hindi & Bengali auto-convert to English letters)"
+              aria-label="Dictation language"
+              className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input-field)] text-[11px] text-[var(--text-primary)] outline-none cursor-pointer"
+            >
+              {DICTATION_LANGS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  🗣️ {l.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowRemindPopover((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border transition cursor-pointer ${
+              remindAt
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-medium'
+                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-amber-300'
+            }`}
+          >
+            <Bell className="w-3 h-3" />
+            <span>{remindAt ? formatRemindAt(remindAt) : 'Remind'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* MODE 1: WhatsApp Web Voice Recording Pill */}
+      {recording ? (
+        <div className="space-y-2">
+          <textarea
+            ref={captionTextareaRef}
+            rows={1}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Optional quick caption or dictated note..."
+            className="w-full min-h-[38px] resize-none rounded-xl px-3 py-2 bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500 leading-relaxed"
+          />
+
+          <div className="flex items-center justify-end sm:justify-between gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[var(--bg-input-field)] border border-[var(--border-subtle)] shadow-sm">
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={() => toggleDictation()}
+                title="Live speech-to-text caption"
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] cursor-pointer shrink-0 ${
+                  dictating
+                    ? 'bg-emerald-500/25 text-emerald-300'
+                    : 'text-[var(--text-secondary)] hover:bg-black/15'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{dictating ? 'Listening' : 'Caption'}</span>
+              </button>
+            )}
+
+            <div className="flex-1 flex items-center justify-end gap-2 sm:gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => cleanupRecorder(true)}
+                title="Discard voice note"
+                aria-label="Discard voice note"
+                className="p-2 rounded-full text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/15 transition cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full bg-rose-400 ${
+                    paused ? 'opacity-50' : 'animate-pulse'
+                  }`}
+                />
+                <span className="text-xs sm:text-sm font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                  {formatDurationMs(recordMs)}
+                </span>
+              </div>
+
+              {/* WhatsApp-style scrolling dotted-to-bar waveform */}
+              <div className="flex-1 max-w-[260px] flex items-center gap-[2px] h-7 overflow-hidden">
+                {liveBars.map((h, i) => (
+                  <span
+                    key={i}
+                    style={{ height: `${h}%` }}
+                    className="flex-1 min-h-[2px] bg-[var(--text-primary)]/75 rounded-full transition-all duration-75"
+                  />
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={togglePauseRecording}
+                title={paused ? 'Resume' : 'Pause'}
+                aria-label={paused ? 'Resume recording' : 'Pause recording'}
+                className="p-2 rounded-full text-rose-400 hover:bg-rose-500/15 transition cursor-pointer shrink-0"
+              >
+                {paused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4 fill-current" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={sendVoiceRecording}
+                disabled={sending}
+                title="Send Voice Note"
+                aria-label="Send Voice Note"
+                className="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow transition cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Send className="w-4 h-4 fill-current ml-0.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : dictating ? (
+        /* MODE 2: Sarvam AI Style Voice Dictation Card */
+        <div className="rounded-2xl bg-[var(--bg-input-field)] border border-emerald-500/45 px-3 py-2.5 space-y-2 shadow-sm">
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendTextOrFile();
+              }
+            }}
+            rows={1}
+            placeholder={`Listening in ${activeLangMeta.fullLabel}...`}
+            className="w-full min-h-[28px] resize-none bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none leading-relaxed"
+          />
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+              {activeLangMeta.label}
+            </span>
+
+            {/* Sarvam AI symmetrical center-weighted sound wave */}
+            <div className="flex-1 flex items-center justify-center gap-[2px] h-7 overflow-hidden">
+              {sarvamBars.map((h, i) => (
+                <span
+                  key={i}
+                  style={{ height: `${h}%` }}
+                  className={`w-[2px] min-h-[2px] rounded-full transition-all duration-75 ${
+                    h > 18
+                      ? 'bg-[var(--text-primary)]/90'
+                      : 'bg-[var(--text-secondary)]/45'
+                  }`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => stopSpeech(true)}
+              title="Cancel dictation"
+              aria-label="Cancel dictation"
+              className="p-2 rounded-full text-[var(--text-secondary)] hover:text-rose-400 hover:bg-black/20 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => stopSpeech(false)}
+              title="Done dictating (keep text)"
+              aria-label="Finish dictation"
+              className="w-9 h-9 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow transition cursor-pointer shrink-0"
+            >
+              <Check className="w-4 h-4 stroke-[2.8]" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* MODE 3: Standard Auto-Growing WhatsApp Chat Input */
+        <div className="flex items-end gap-1.5 sm:gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) setAttachmentFile(f);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={nativeAudioInputRef}
+            type="file"
+            accept="audio/*"
+            capture="microphone"
+            className="hidden"
+            onChange={handleNativeAudioSelected}
+          />
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach image or file (or paste screenshot)"
+            className="p-2 sm:p-2.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+          >
+            <Paperclip className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => nativeAudioInputRef.current?.click()}
+            title="Upload or capture audio file"
+            className="p-2 sm:p-2.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0 sm:hidden"
+          >
+            <AudioLines className="w-5 h-5" />
+          </button>
+
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={handlePaste}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendTextOrFile();
+              }
+            }}
+            rows={1}
+            placeholder={`Add a task to ${projectName || 'project'}...`}
+            className="flex-1 min-w-0 min-h-[40px] resize-none rounded-2xl px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-emerald-500 leading-relaxed"
+          />
+
+          {speechSupported && (
+            <button
+              type="button"
+              onClick={() => toggleDictation()}
+              title="Dictate text task (EN / Hinglish / Banglish)"
+              aria-label="Dictate text task"
+              className="p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-emerald-300 transition cursor-pointer shrink-0"
+            >
+              <Sparkles className="w-5 h-5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={startLiveRecording}
+            title="Record voice note"
+            aria-label="Record voice note"
+            className="p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] hover:bg-emerald-500/25 text-emerald-400 border border-[var(--border-subtle)] transition cursor-pointer shrink-0"
+          >
+            <Mic className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSendTextOrFile}
+            disabled={sending || (!text.trim() && !attachmentFile)}
+            title="Send task"
+            aria-label="Send task"
+            className="p-2 sm:p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+          >
+            <Send className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

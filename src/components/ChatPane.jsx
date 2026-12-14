@@ -1,0 +1,342 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Edit2,
+  Pin,
+  Search,
+  X,
+} from 'lucide-react';
+import { formatDateDivider, getDateKey } from '../lib/constants.js';
+import ChatComposer from './ChatComposer.jsx';
+import MessageCard from './MessageCard.jsx';
+
+const FILTER_CHIPS = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: '⏳ Active' },
+  { id: 'due', label: '⏰ Due' },
+  { id: 'done', label: '✅ Done' },
+  { id: 'not_happened', label: '❌ Not Happened' },
+  { id: 'voice', label: '🎤 Voice' },
+  { id: 'pinned', label: '📌 Pinned' },
+];
+
+export default function ChatPane({
+  project,
+  projects = [],
+  categories = [],
+  messages = [],
+  loading = false,
+  stickers = [],
+  theme = 'dark',
+  dictationLangId = 'hi-roman',
+  onChangeDictationLang,
+  onOpenSettings,
+  filter,
+  searchQuery,
+  highlightMessageId,
+  onChangeFilter,
+  onChangeSearch,
+  onBackMobile,
+  onEditProject,
+  onSendMessage,
+  onUpdateMessage,
+  onToggleReaction,
+  onCreateSticker,
+  onMoveMessage,
+  onDeleteMessage,
+  onRetrySend,
+}) {
+  const [replyTo, setReplyTo] = useState(null);
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [pinsExpanded, setPinsExpanded] = useState(false);
+
+  const listEndRef = useRef(null);
+  const prevLenRef = useRef(0);
+  const prevProjectIdRef = useRef(null);
+
+  const pinnedMessages = useMemo(() => messages.filter((m) => m.is_pinned), [messages]);
+  const projectCategory = useMemo(
+    () => categories.find((c) => c.id === project?.category_id) || null,
+    [categories, project?.category_id]
+  );
+
+  useEffect(() => {
+    setReplyTo(null);
+  }, [project?.id]);
+
+  useEffect(() => {
+    if (highlightMessageId) {
+      const el = document.getElementById(`msg-${highlightMessageId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('flash-card');
+        const t = setTimeout(() => el.classList.remove('flash-card'), 1500);
+        return () => clearTimeout(t);
+      }
+    }
+  }, [highlightMessageId, messages]);
+
+  useEffect(() => {
+    if (!project) return;
+    const projectChanged = prevProjectIdRef.current !== project.id;
+    const added = messages.length > prevLenRef.current;
+    prevProjectIdRef.current = project.id;
+    prevLenRef.current = messages.length;
+
+    if ((projectChanged || added) && !highlightMessageId) {
+      listEndRef.current?.scrollIntoView({ behavior: projectChanged ? 'auto' : 'smooth' });
+    }
+  }, [project, messages.length, highlightMessageId]);
+
+  const jumpToMessage = (id) => {
+    const el = document.getElementById(`msg-${id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('flash-card');
+      setTimeout(() => el.classList.remove('flash-card'), 1500);
+    }
+  };
+
+  if (!project) {
+    return (
+      <div className="flex-1 h-full flex items-center justify-center chat-wallpaper p-6 text-center">
+        <div className="max-w-sm space-y-2">
+          <div className="text-4xl">💬</div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+            Select or create a project
+          </h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Organize your projects inside Categories with WhatsApp-style task chats, voice notes, reminders, and sticker reactions.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section className="flex-1 h-full flex flex-col min-w-0 bg-[var(--bg-chat)]">
+      <header className="px-3 sm:px-4 py-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onBackMobile}
+            aria-label="Back to projects"
+            className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/15 text-[var(--text-primary)] cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+
+          <div
+            style={{
+              backgroundColor: `${project.color || '#10b981'}22`,
+              borderColor: `${project.color || '#10b981'}55`,
+            }}
+            className="w-10 h-10 rounded-full border flex items-center justify-center text-xl shrink-0"
+          >
+            {project.icon || '📁'}
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-bold text-sm sm:text-base text-[var(--text-primary)] truncate">
+                {project.name}
+              </h2>
+              {projectCategory && (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/20 text-[11px] text-[var(--text-secondary)]">
+                  <span>{projectCategory.icon}</span>
+                  <span>{projectCategory.name}</span>
+                </span>
+              )}
+              {project.total_tasks > 0 && (
+                <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold tabular-nums">
+                  {project.done_count}/{project.total_tasks} Done
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] truncate">
+              {project.description ||
+                `${project.pending_count || 0} active tasks · ${project.voice_count || 0} voice notes`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowSearchBar((v) => !v)}
+            title="Filter messages in this project"
+            className={`p-2 rounded-full transition cursor-pointer ${
+              showSearchBar || searchQuery
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'text-[var(--text-secondary)] hover:bg-black/15 hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEditProject(project)}
+            title="Edit project details & category"
+            className="p-2 rounded-full text-[var(--text-secondary)] hover:bg-black/15 hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Edit2 className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Filter Chips & Optional In-Chat Search */}
+      <div className="px-3 py-2 bg-[var(--bg-header)]/65 border-b border-[var(--border-subtle)] space-y-2">
+        {showSearchBar && (
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)]">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onChangeSearch(e.target.value)}
+              placeholder="Search tasks, notes, or sticker labels in this project..."
+              autoFocus
+              className="flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onChangeSearch('')}
+                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {FILTER_CHIPS.map((chip) => {
+            const active = filter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => onChangeFilter(chip.id)}
+                className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+                  active
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Collapsible Pinned Banner */}
+      {pinnedMessages.length > 0 && (
+        <div className="px-3 py-1.5 bg-emerald-500/10 border-b border-emerald-500/20 text-xs">
+          <button
+            type="button"
+            onClick={() =>
+              pinnedMessages.length === 1
+                ? jumpToMessage(pinnedMessages[0].id)
+                : setPinsExpanded((v) => !v)
+            }
+            className="w-full flex items-center justify-between gap-2 text-emerald-300 font-medium cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <Pin className="w-3.5 h-3.5 fill-current shrink-0" />
+              <span className="truncate">
+                {pinnedMessages.length === 1
+                  ? `Pinned: ${pinnedMessages[0].content || 'Voice task'}`
+                  : `${pinnedMessages.length} Pinned Tasks`}
+              </span>
+            </span>
+            {pinnedMessages.length > 1 &&
+              (pinsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />)}
+          </button>
+
+          {pinsExpanded && pinnedMessages.length > 1 && (
+            <div className="mt-1.5 space-y-1 pl-5">
+              {pinnedMessages.map((pm) => (
+                <button
+                  key={pm.id}
+                  type="button"
+                  onClick={() => jumpToMessage(pm.id)}
+                  className="block w-full text-left truncate text-[var(--text-primary)] hover:text-emerald-300 cursor-pointer"
+                >
+                  • {pm.content || '🎤 Voice note'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* WhatsApp-Style Chat Stream */}
+      <div className="flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4 space-y-3">
+        {loading && messages.length === 0 ? (
+          <div className="py-16 text-center text-xs text-[var(--text-secondary)]">
+            Loading project tasks...
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="max-w-md mx-auto my-12 p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/90 text-center space-y-2 shadow-sm">
+            <div className="text-3xl">{project.icon || '📁'}</div>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              {filter !== 'all' || searchQuery
+                ? 'No matching tasks for this filter'
+                : `Start adding tasks to ${project.name}`}
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Type a task, press the Mic button to drop a voice note, or attach a 🔔 reminder. React with stickers right beside every card!
+            </p>
+          </div>
+        ) : (
+          messages.map((msg, index) => {
+            const prev = index > 0 ? messages[index - 1] : null;
+            const showDivider = !prev || getDateKey(prev.created_at) !== getDateKey(msg.created_at);
+
+            return (
+              <div key={msg.id} className="space-y-3">
+                {showDivider && (
+                  <div className="flex justify-center my-2">
+                    <span className="px-3 py-1 rounded-full text-[11px] font-medium bg-[var(--bg-header)]/90 border border-[var(--border-subtle)] text-[var(--text-secondary)] shadow-sm">
+                      {formatDateDivider(msg.created_at)}
+                    </span>
+                  </div>
+                )}
+
+                <MessageCard
+                  message={msg}
+                  projects={projects}
+                  stickers={stickers}
+                  theme={theme}
+                  onJumpToMessage={jumpToMessage}
+                  onReply={(m) => setReplyTo(m)}
+                  onUpdate={onUpdateMessage}
+                  onToggleReaction={onToggleReaction}
+                  onCreateSticker={onCreateSticker}
+                  onMove={onMoveMessage}
+                  onDelete={onDeleteMessage}
+                  onRetrySend={onRetrySend}
+                />
+              </div>
+            );
+          })
+        )}
+        <div ref={listEndRef} />
+      </div>
+
+      {/* Chat & Voice Composer */}
+      <ChatComposer
+        projectName={project.name}
+        replyTo={replyTo}
+        dictationLangId={dictationLangId}
+        onChangeDictationLang={onChangeDictationLang}
+        onOpenSettings={onOpenSettings}
+        onClearReply={() => setReplyTo(null)}
+        onSendMessage={onSendMessage}
+      />
+    </section>
+  );
+}

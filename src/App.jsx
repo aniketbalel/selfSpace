@@ -1,0 +1,811 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ChatPane from './components/ChatPane.jsx';
+import CloudSyncModal from './components/CloudSyncModal.jsx';
+import LoginLockScreen from './components/LoginLockScreen.jsx';
+import {
+  CategoryModal,
+  GlobalSearchModal,
+  ProjectModal,
+  SettingsModal,
+} from './components/Modals.jsx';
+import ReminderBanner from './components/ReminderBanner.jsx';
+import Sidebar from './components/Sidebar.jsx';
+import SmartViewPane from './components/SmartViewPane.jsx';
+import StorageAnalyzerModal from './components/StorageAnalyzerModal.jsx';
+import { findDueReminders } from './lib/helpers.js';
+import {
+  deriveEncryptionKey,
+  generateHexSalt,
+  hashPassword,
+  isWebCryptoEncryptionAvailable,
+  verifyPassword,
+} from './lib/passwordCrypto.js';
+import { playReminderChime, sendBrowserNotification } from './lib/reminders.js';
+import {
+  clearSessionUnlock,
+  createAppStoreManager,
+  getInitialCloudPromptMode,
+  isSessionUnlocked,
+  markCloudPromptHandled,
+  markSessionUnlocked,
+} from './lib/store.js';
+
+export default function App() {
+  const managerRef = useRef(null);
+  if (!managerRef.current) {
+    managerRef.current = createAppStoreManager();
+  }
+  const manager = managerRef.current;
+
+  const [theme, setTheme] = useState(() => localStorage.getItem('taskchat_theme') || 'dark');
+  const [dictationLangId, setDictationLangId] = useState(
+    () => localStorage.getItem('taskchat_dictation_lang_v1') || 'hi-roman'
+  );
+  const [isCloudConnected, setIsCloudConnected] = useState(() => manager.isConnectedToCloud());
+  const [cloudConfig, setCloudConfig] = useState(() => manager.getCloudConfig());
+  const [cloudModal, setCloudModal] = useState({ open: false, promptMode: 'setup' });
+
+  const [categories, setCategories] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [stickers, setStickers] = useState([]);
+  const [allMessagesForMeta, setAllMessagesForMeta] = useState([]);
+  const [activeView, setActiveView] = useState({ kind: 'project', projectId: null });
+  const [mobileShowChat, setMobileShowChat] = useState(false);
+
+  const [messages, setMessages] = useState([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [highlightMessageId, setHighlightMessageId] = useState(null);
+
+  const [dueReminders, setDueReminders] = useState([]);
+  const notifiedIdsRef = useRef(new Set());
+
+  const [categoryModal, setCategoryModal] = useState({ open: false, category: null });
+  const [projectModal, setProjectModal] = useState({
+    open: false,
+    project: null,
+    defaultCategoryId: null,
+  });
+  const [showSearchModal, setShowSearchModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showStorageModal, setShowStorageModal] = useState(false);
+  const [authRecord, setAuthRecord] = useState(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const [bootReady, setBootReady] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('taskchat_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem('taskchat_dictation_lang_v1', dictationLangId);
+  }, [dictationLangId]);
+
+  const refreshSidebar = useCallback(async () => {
+    const store = manager.getStore();
+    const [cats, projs, stickList, allMsgs] = await Promise.all([
+      store.getCategories(),
+      store.getProjects(true),
+      store.getStickers(),
+      store.getAllMessages(),
+    ]);
+    setCategories(cats);
+    setProjects(projs);
+    setStickers(stickList);
+    setAllMessagesForMeta(allMsgs);
+    return projs;
+  }, [manager]);
+
+  const refreshMessages = useCallback(async () => {
+    const store = manager.getStore();
+    if (activeView.kind === 'project' && activeView.projectId) {
+      setLoadingMessages(true);
+      try {
+        const params = {};
+        if (filter === 'voice') {
+          params.type = 'voice';
+        } else if (filter === 'pinned') {
+          params.pinned = true;
+        } else if (filter !== 'all') {
+          params.status = filter;
+        }
+        if (searchQuery.trim()) params.q = searchQuery.trim();
+        const list = await store.getProjectMessages(activeView.projectId, params);
+        setMessages((prev) => {
+          const pending = prev.filter(
+            (m) =>
+              (m.__pending || m.__failed) &&
+              m.project_id === activeView.projectId &&
+              !list.some((x) => x.id === m.id)
+          );
+          return [...list, ...pending];
+        });
+      } finally {
+        setLoadingMessages(false);
+      }
+    } else if (activeView.kind === 'smart') {
+      setLoadingMessages(true);
+      try {
+        const list = await store.getSmartMessages(activeView.view);
+        setMessages(list);
+      } finally {
+        setLoadingMessages(false);
+      }
+    }
+  }, [manager, activeView, filter, searchQuery]);
+
+  const loadWorkspace = useCallback(async () => {
+    const projs = await refreshSidebar();
+    setActiveView((prev) => {
+      if (prev.kind === 'project' && prev.projectId && projs.some((p) => p.id === prev.projectId)) {
+        return prev;
+      }
+      const firstActive = projs.find((p) => !p.is_archived) || projs[0];
+      return firstActive
+        ? { kind: 'project', projectId: firstActive.id }
+        : { kind: 'smart', view: 'pending' };
+    });
+  }, [refreshSidebar]);
+
+  const syncAuthAndWorkspace = useCallback(
+    async (showCloudPromptIfNeeded = false) => {
+      const store = manager.getStore();
+      const cloudMode = manager.isConnectedToCloud();
+      const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
+      setAuthRecord(rec);
+      const ok = await isSessionUnlocked(rec, cloudMode, manager.getLocalStore());
+      setUnlocked(ok);
+      if (ok) {
+        await loadWorkspace();
+        if (showCloudPromptIfNeeded) {
+          const promptMode = getInitialCloudPromptMode(cloudMode);
+          if (promptMode) {
+            setCloudModal({ open: true, promptMode });
+          }
+        }
+      }
+    },
+    [loadWorkspace, manager]
+  );
+
+  // Initial startup + DB password check + first-time / daily cloud sync prompt
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await syncAuthAndWorkspace(true);
+      } catch {
+        // If saved Supabase credentials fail, safely fall back to local IndexedDB
+        if (manager.isConnectedToCloud()) {
+          manager.disconnectCloud();
+          setIsCloudConnected(false);
+          setCloudConfig(null);
+          await syncAuthAndWorkspace(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setBootReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [manager, syncAuthAndWorkspace]);
+
+  useEffect(() => {
+    if (!bootReady || !unlocked) return;
+    refreshMessages();
+  }, [bootReady, unlocked, refreshMessages]);
+
+  // Supabase Realtime sync when connected (including remote app_auth password changes!)
+  useEffect(() => {
+    const store = manager.getStore();
+    if (!isCloudConnected || typeof store.subscribeRealtime !== 'function') return;
+    const unsub = store.subscribeRealtime(async () => {
+      const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
+      setAuthRecord(rec);
+      const ok = await isSessionUnlocked(rec, true, manager.getLocalStore());
+      setUnlocked(ok);
+      if (ok) {
+        refreshSidebar();
+        refreshMessages();
+      }
+    });
+    return unsub;
+  }, [isCloudConnected, manager, refreshSidebar, refreshMessages]);
+
+  // Background Reminder checker (every 15s + on data change)
+  useEffect(() => {
+    const checkReminders = () => {
+      const due = findDueReminders(allMessagesForMeta, Date.now());
+      setDueReminders(due);
+      for (const item of due) {
+        if (!notifiedIdsRef.current.has(item.id)) {
+          notifiedIdsRef.current.add(item.id);
+          playReminderChime();
+          sendBrowserNotification(
+            `TaskChat Reminder${item.project_name ? ` — ${item.project_name}` : ''}`,
+            item.content || (item.type === 'voice' ? '🎤 Voice task due now' : 'Scheduled task')
+          );
+        }
+      }
+    };
+    checkReminders();
+    const timer = setInterval(checkReminders, 15000);
+    return () => clearInterval(timer);
+  }, [allMessagesForMeta]);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowSearchModal((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const activeProjects = useMemo(() => projects.filter((p) => !p.is_archived), [projects]);
+  const archivedProjects = useMemo(() => projects.filter((p) => p.is_archived), [projects]);
+  const currentProject = useMemo(
+    () =>
+      activeView.kind === 'project'
+        ? projects.find((p) => p.id === activeView.projectId) || null
+        : null,
+    [projects, activeView]
+  );
+
+  const smartCounts = useMemo(() => {
+    const activeIds = new Set(activeProjects.map((p) => p.id));
+    const remCount = allMessagesForMeta.filter(
+      (m) =>
+        activeIds.has(m.project_id) &&
+        Boolean(m.remind_at) &&
+        m.status !== 'done' &&
+        m.status !== 'not_happened'
+    ).length;
+    return {
+      pending: activeProjects.reduce((acc, p) => acc + (p.pending_count || 0), 0),
+      voice: activeProjects.reduce((acc, p) => acc + (p.voice_count || 0), 0),
+      reminders: remCount,
+    };
+  }, [activeProjects, allMessagesForMeta]);
+
+  const handleSelectProject = (projectId, targetMessageId = null) => {
+    setActiveView({ kind: 'project', projectId });
+    setFilter('all');
+    setSearchQuery('');
+    setHighlightMessageId(targetMessageId);
+    setMobileShowChat(true);
+  };
+
+  const handleSelectSmartView = (view) => {
+    setActiveView({ kind: 'smart', view });
+    setHighlightMessageId(null);
+    setMobileShowChat(true);
+  };
+
+  const handleSaveCategory = async (payload) => {
+    const store = manager.getStore();
+    if (categoryModal.category) {
+      await store.updateCategory(categoryModal.category.id, payload);
+    } else {
+      await store.createCategory(payload);
+    }
+    await refreshSidebar();
+  };
+
+  const handleDeleteCategory = async (cat) => {
+    if (!window.confirm(`Delete category "${cat.name}"? Projects inside will move to General.`)) return;
+    await manager.getStore().deleteCategory(cat.id);
+    await refreshSidebar();
+  };
+
+  const handleSaveProject = async (payload) => {
+    const store = manager.getStore();
+    if (projectModal.project) {
+      await store.updateProject(projectModal.project.id, payload);
+      await refreshSidebar();
+    } else {
+      const created = await store.createProject(payload);
+      await refreshSidebar();
+      if (created?.id) handleSelectProject(created.id);
+    }
+  };
+
+  const handleUpdateProject = async (id, payload) => {
+    await manager.getStore().updateProject(id, payload);
+    await refreshSidebar();
+  };
+
+  const handleDeleteProject = async (project) => {
+    if (!window.confirm(`Delete "${project.name}" and all its tasks & voice notes?`)) return;
+    if (activeView.kind === 'project' && activeView.projectId === project.id) {
+      const remaining = projects.filter((p) => p.id !== project.id);
+      const next = remaining.find((p) => !p.is_archived) || remaining[0];
+      setMessages([]);
+      setActiveView(next ? { kind: 'project', projectId: next.id } : { kind: 'smart', view: 'pending' });
+      setMobileShowChat(false);
+    }
+    await manager.getStore().deleteProject(project.id);
+    await refreshSidebar();
+  };
+
+  const handleSendMessage = async (payload) => {
+    if (!currentProject) return;
+    const targetProjectId = currentProject.id;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tempAudioUrl = payload.audioBlob ? URL.createObjectURL(payload.audioBlob) : null;
+    const tempAttachUrl = payload.attachmentFile
+      ? URL.createObjectURL(payload.attachmentFile)
+      : null;
+
+    const pendingLabel = isCloudConnected
+      ? payload.audioBlob
+        ? 'Uploading voice...'
+        : 'Saving to Cloud...'
+      : 'Saving...';
+
+    const optimisticMsg = {
+      id: tempId,
+      project_id: targetProjectId,
+      type: payload.audioBlob ? 'voice' : payload.attachmentFile ? 'file' : 'text',
+      content: String(payload.content || '').trim(),
+      audio_url: tempAudioUrl,
+      duration_ms: payload.duration_ms || 0,
+      waveform: Array.isArray(payload.waveform) ? payload.waveform : [],
+      attachment_url: tempAttachUrl,
+      attachment_name: payload.attachmentFile?.name || null,
+      attachment_mime: payload.attachmentFile?.type || null,
+      status: payload.status || 'pending',
+      remind_at: payload.remind_at || null,
+      checklist: [],
+      reactions: [],
+      reply_to: payload.reply_to_preview || null,
+      created_at: new Date().toISOString(),
+      __pending: true,
+      __pendingLabel: pendingLabel,
+      __payload: payload,
+    };
+
+    setHighlightMessageId(null);
+    setMessages((prev) => [...prev, optimisticMsg]);
+
+    try {
+      const saved = await manager.getStore().createMessage(targetProjectId, payload);
+      if (tempAudioUrl) URL.revokeObjectURL(tempAudioUrl);
+      if (tempAttachUrl) URL.revokeObjectURL(tempAttachUrl);
+
+      if (saved) {
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.id !== tempId);
+          return withoutTemp.some((m) => m.id === saved.id)
+            ? withoutTemp.map((m) => (m.id === saved.id ? saved : m))
+            : [...withoutTemp, saved];
+        });
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      }
+      refreshSidebar();
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === tempId
+            ? { ...m, __pending: false, __failed: true, __error: err?.message || 'Send failed' }
+            : m
+        )
+      );
+    }
+  };
+
+  const handleRetrySend = async (failedMsg) => {
+    const payload = failedMsg?.__payload;
+    if (!payload) return;
+    setMessages((prev) => prev.filter((m) => m.id !== failedMsg.id));
+    await handleSendMessage(payload);
+  };
+
+  const handleUpdateMessage = async (id, payload) => {
+    const msg = await manager.getStore().updateMessage(id, payload);
+    if (msg) {
+      setMessages((prev) => prev.map((m) => (m.id === id ? msg : m)));
+    }
+    refreshSidebar();
+  };
+
+  const handleToggleReaction = async (id, stickerId) => {
+    const msg = await manager.getStore().toggleReaction(id, stickerId);
+    if (msg) {
+      setMessages((prev) => prev.map((m) => (m.id === id ? msg : m)));
+    }
+  };
+
+  const handleCreateSticker = async (payload) => {
+    const st = await manager.getStore().createSticker(payload);
+    if (st) {
+      setStickers((prev) => [...prev, st]);
+      return st;
+    }
+    return null;
+  };
+
+  const handleDeleteSticker = async (id) => {
+    await manager.getStore().deleteSticker(id);
+    setStickers((prev) => prev.filter((s) => s.id !== id));
+    refreshMessages();
+  };
+
+  const handleMoveMessage = async (id, targetProjectId) => {
+    await manager.getStore().moveMessage(id, targetProjectId);
+    setMessages((prev) => prev.filter((m) => m.id !== id));
+    refreshSidebar();
+  };
+
+  const handleDeleteMessage = async (id) => {
+    if (String(id).startsWith('temp-')) {
+      setMessages((prev) => prev.filter((m) => m.id !== id));
+      return;
+    }
+    await manager.getStore().deleteMessage(id);
+    setMessages((prev) => prev.filter((m) => m.id !== id));
+    refreshSidebar();
+  };
+
+  const handleDeleteMediaMessages = async (ids) => {
+    if (!ids || ids.length === 0) return;
+    const idSet = new Set(ids);
+    const persistedIds = ids.filter((id) => !String(id).startsWith('temp-'));
+    if (persistedIds.length > 0) {
+      await manager.getStore().deleteMessagesBulk(persistedIds);
+    }
+    setMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
+    refreshSidebar();
+  };
+
+  const handleConnectCloud = async (cfg) => {
+    const saved = await manager.connectToCloud(cfg);
+    setIsCloudConnected(true);
+    setCloudConfig(saved);
+    setActiveView({ kind: 'project', projectId: null });
+    await syncAuthAndWorkspace(false);
+    await refreshMessages();
+  };
+
+  const handleDisconnectCloud = async () => {
+    manager.disconnectCloud();
+    setIsCloudConnected(false);
+    setCloudConfig(null);
+    setMessages([]);
+    setCategories([]);
+    setProjects([]);
+    setActiveView({ kind: 'project', projectId: null });
+    await syncAuthAndWorkspace(false);
+    if (unlocked) {
+      await refreshMessages();
+    }
+  };
+
+  const handleUnlock = async ({ username, password, rememberDevice }) => {
+    if (!authRecord?.password_hash) {
+      setUnlocked(true);
+      return;
+    }
+    const expectedUser = String(authRecord.username || 'owner').trim().toLowerCase();
+    const enteredUser = String(username || '').trim().toLowerCase();
+    if (expectedUser && enteredUser !== expectedUser) {
+      throw new Error('Incorrect username');
+    }
+    const valid = await verifyPassword(password, authRecord.password_hash);
+    if (!valid) {
+      throw new Error('Incorrect password');
+    }
+
+    if (!manager.isConnectedToCloud() && authRecord.enc_salt && isWebCryptoEncryptionAvailable()) {
+      const key = await deriveEncryptionKey(password, authRecord.enc_salt);
+      manager.getLocalStore().setEncryptionKey(key);
+    }
+
+    await markSessionUnlocked(authRecord, rememberDevice);
+    setUnlocked(true);
+    await loadWorkspace();
+    const promptMode = getInitialCloudPromptMode(manager.isConnectedToCloud());
+    if (promptMode) {
+      setCloudModal({ open: true, promptMode });
+    }
+  };
+
+  const handleSetPassword = async ({ username, password, hint }) => {
+    const password_hash = await hashPassword(password);
+    let enc_salt = '';
+    if (!manager.isConnectedToCloud() && isWebCryptoEncryptionAvailable()) {
+      enc_salt = generateHexSalt(16);
+      const key = await deriveEncryptionKey(password, enc_salt);
+      await manager.getLocalStore().rekeyAllLocalRecords(key);
+    }
+    const saved = await manager.getStore().setAuthRecord({ username, password_hash, hint, enc_salt });
+    setAuthRecord(saved);
+    await markSessionUnlocked(saved, false);
+    setUnlocked(true);
+  };
+
+  const handleChangePassword = async ({ currentPassword, username, newPassword, hint }) => {
+    if (!authRecord?.password_hash) {
+      return handleSetPassword({ username, password: newPassword, hint });
+    }
+    const valid = await verifyPassword(currentPassword, authRecord.password_hash);
+    if (!valid) {
+      throw new Error('Current password is incorrect');
+    }
+    const password_hash = await hashPassword(newPassword);
+    let enc_salt = authRecord.enc_salt || '';
+    if (!manager.isConnectedToCloud() && isWebCryptoEncryptionAvailable()) {
+      enc_salt = generateHexSalt(16);
+      const nextKey = await deriveEncryptionKey(newPassword, enc_salt);
+      await manager.getLocalStore().rekeyAllLocalRecords(nextKey);
+    }
+    const saved = await manager.getStore().setAuthRecord({ username, password_hash, hint, enc_salt });
+    setAuthRecord(saved);
+    await markSessionUnlocked(saved, false);
+  };
+
+  const handleRemovePassword = async ({ currentPassword }) => {
+    if (authRecord?.password_hash) {
+      const valid = await verifyPassword(currentPassword, authRecord.password_hash);
+      if (!valid) {
+        throw new Error('Current password is incorrect');
+      }
+    }
+    if (!manager.isConnectedToCloud() && manager.getLocalStore().hasEncryptionKey()) {
+      await manager.getLocalStore().rekeyAllLocalRecords(null);
+    }
+    await manager.getStore().clearAuthRecord();
+    clearSessionUnlock();
+    setAuthRecord(null);
+    setUnlocked(true);
+  };
+
+  const handleLockNow = () => {
+    clearSessionUnlock();
+    manager.getLocalStore().setEncryptionKey(null);
+    setMessages([]);
+    setCategories([]);
+    setProjects([]);
+    setUnlocked(false);
+    setShowSettingsModal(false);
+    setShowSearchModal(false);
+  };
+
+  const handleExportBackup = async () => {
+    const data = await manager.getStore().getRawExportData();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `taskchat-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleImportBackup = async (json) => {
+    await manager.getLocalStore().importRawBackup(json);
+    await loadWorkspace();
+    await refreshMessages();
+  };
+
+  const handleResetLocalData = async () => {
+    if (!window.confirm('Clear all local browser tasks, voice notes, and categories?')) return;
+    await manager.getLocalStore().clearAllLocalData();
+    clearSessionUnlock();
+    localStorage.removeItem('taskchat_seen_welcome_v1');
+    localStorage.removeItem('taskchat_cloud_prompt_date_v1');
+    setAuthRecord(null);
+    setUnlocked(true);
+    setMessages([]);
+    setActiveView({ kind: 'project', projectId: null });
+    setShowSettingsModal(false);
+    await loadWorkspace();
+    await refreshMessages();
+  };
+
+  const handleSnoozeReminder = async (item, minutes) => {
+    const nextIso = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+    notifiedIdsRef.current.delete(item.id);
+    await handleUpdateMessage(item.id, { remind_at: nextIso, reminded_at: null });
+  };
+
+  const handleDismissReminder = async (item) => {
+    await handleUpdateMessage(item.id, { reminded_at: new Date().toISOString() });
+  };
+
+  if (!bootReady) {
+    return (
+      <div className="h-[100dvh] flex items-center justify-center bg-[var(--bg-app)] text-sm text-[var(--text-secondary)]">
+        Loading TaskChat...
+      </div>
+    );
+  }
+
+  if (authRecord?.password_hash && !unlocked) {
+    return (
+      <LoginLockScreen
+        authRecord={authRecord}
+        isCloudConnected={isCloudConnected}
+        onUnlock={handleUnlock}
+      />
+    );
+  }
+
+  return (
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <ReminderBanner
+        reminders={dueReminders}
+        onOpenTask={(item) => handleSelectProject(item.project_id, item.id)}
+        onMarkDone={(item) => handleUpdateMessage(item.id, { status: 'done' })}
+        onSnooze={handleSnoozeReminder}
+        onDismiss={handleDismissReminder}
+      />
+
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className={`${mobileShowChat ? 'hidden md:flex' : 'flex'} w-full md:w-auto h-full`}>
+          <Sidebar
+            isCloudConnected={isCloudConnected}
+            hasPassword={Boolean(authRecord?.password_hash)}
+            categories={categories}
+            projects={activeProjects}
+            archivedProjects={archivedProjects}
+            activeView={activeView}
+            smartCounts={smartCounts}
+            onSelectProject={(id) => handleSelectProject(id)}
+            onSelectSmartView={handleSelectSmartView}
+            onNewCategory={() => setCategoryModal({ open: true, category: null })}
+            onEditCategory={(cat) => setCategoryModal({ open: true, category: cat })}
+            onDeleteCategory={handleDeleteCategory}
+            onNewProject={(catId) =>
+              setProjectModal({ open: true, project: null, defaultCategoryId: catId || null })
+            }
+            onEditProject={(p) =>
+              setProjectModal({ open: true, project: p, defaultCategoryId: p.category_id || null })
+            }
+            onUpdateProject={handleUpdateProject}
+            onDeleteProject={handleDeleteProject}
+            onOpenSearch={() => setShowSearchModal(true)}
+            onOpenCloud={() => setCloudModal({ open: true, promptMode: 'setup' })}
+            onOpenSettings={() => setShowSettingsModal(true)}
+            onLockNow={handleLockNow}
+          />
+        </div>
+
+        <main
+          className={`${
+            mobileShowChat ? 'flex' : 'hidden md:flex'
+          } flex-1 min-w-0 h-full flex-col`}
+        >
+          {activeView.kind === 'smart' ? (
+            <SmartViewPane
+              view={activeView.view}
+              messages={messages}
+              projects={activeProjects}
+              stickers={stickers}
+              loading={loadingMessages}
+              theme={theme}
+              onBackMobile={() => setMobileShowChat(false)}
+              onJumpToProject={(projectId, msgId) => handleSelectProject(projectId, msgId)}
+              onUpdateMessage={handleUpdateMessage}
+              onToggleReaction={handleToggleReaction}
+              onCreateSticker={handleCreateSticker}
+              onMoveMessage={handleMoveMessage}
+              onDeleteMessage={handleDeleteMessage}
+              onRetrySend={handleRetrySend}
+            />
+          ) : (
+            <ChatPane
+              project={currentProject}
+              projects={activeProjects}
+              categories={categories}
+              messages={messages}
+              loading={loadingMessages}
+              stickers={stickers}
+              theme={theme}
+              dictationLangId={dictationLangId}
+              onChangeDictationLang={setDictationLangId}
+              onOpenSettings={() => setShowSettingsModal(true)}
+              filter={filter}
+              searchQuery={searchQuery}
+              highlightMessageId={highlightMessageId}
+              onChangeFilter={setFilter}
+              onChangeSearch={setSearchQuery}
+              onBackMobile={() => setMobileShowChat(false)}
+              onEditProject={(p) =>
+                setProjectModal({ open: true, project: p, defaultCategoryId: p.category_id || null })
+              }
+              onSendMessage={handleSendMessage}
+              onUpdateMessage={handleUpdateMessage}
+              onToggleReaction={handleToggleReaction}
+              onCreateSticker={handleCreateSticker}
+              onMoveMessage={handleMoveMessage}
+              onDeleteMessage={handleDeleteMessage}
+              onRetrySend={handleRetrySend}
+            />
+          )}
+        </main>
+      </div>
+
+      {categoryModal.open && (
+        <CategoryModal
+          category={categoryModal.category}
+          onSave={handleSaveCategory}
+          onClose={() => setCategoryModal({ open: false, category: null })}
+        />
+      )}
+
+      {projectModal.open && (
+        <ProjectModal
+          project={projectModal.project}
+          categories={categories}
+          defaultCategoryId={projectModal.defaultCategoryId}
+          onSave={handleSaveProject}
+          onClose={() =>
+            setProjectModal({ open: false, project: null, defaultCategoryId: null })
+          }
+        />
+      )}
+
+      {showSearchModal && (
+        <GlobalSearchModal
+          onSearch={(q) => manager.getStore().getSmartMessages('search', q)}
+          onJumpToProject={(projectId, msgId) => handleSelectProject(projectId, msgId)}
+          onClose={() => setShowSearchModal(false)}
+        />
+      )}
+
+      {cloudModal.open && (
+        <CloudSyncModal
+          promptMode={cloudModal.promptMode}
+          isConnected={isCloudConnected}
+          cloudConfig={cloudConfig}
+          onConnect={handleConnectCloud}
+          onDisconnect={handleDisconnectCloud}
+          onDismissPrompt={markCloudPromptHandled}
+          onClose={() => setCloudModal({ open: false, promptMode: 'setup' })}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal
+          isCloudConnected={isCloudConnected}
+          authRecord={authRecord}
+          theme={theme}
+          dictationLangId={dictationLangId}
+          onChangeDictationLang={setDictationLangId}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          stickers={stickers}
+          onDeleteSticker={handleDeleteSticker}
+          onOpenStorage={() => setShowStorageModal(true)}
+          onOpenCloud={() => setCloudModal({ open: true, promptMode: 'setup' })}
+          onSetPassword={handleSetPassword}
+          onChangePassword={handleChangePassword}
+          onRemovePassword={handleRemovePassword}
+          onLockNow={handleLockNow}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
+          onResetLocalData={handleResetLocalData}
+          onClose={() => setShowSettingsModal(false)}
+        />
+      )}
+
+      {showStorageModal && (
+        <StorageAnalyzerModal
+          isCloudConnected={isCloudConnected}
+          getStorageReport={() => manager.getStore().getStorageReport()}
+          onDeleteMessages={handleDeleteMediaMessages}
+          onClose={() => setShowStorageModal(false)}
+        />
+      )}
+    </div>
+  );
+}
