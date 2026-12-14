@@ -355,6 +355,14 @@ export default function MessageCard({
                 <Clock className="w-3 h-3 animate-spin" />
                 <span>{message.__pendingLabel || 'Saving...'}</span>
               </span>
+            ) : message.__queuedOffline ? (
+              <span
+                title="Saved temporarily offline — will auto-sync to Cloud when internet returns"
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300"
+              >
+                <Clock className="w-3 h-3" />
+                <span>Offline · Auto-sync</span>
+              </span>
             ) : message.__failed ? (
               <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-rose-300">
                 <AlertCircle className="w-3 h-3" />

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  AudioLines,
   Bell,
   Check,
   Mic,
   Paperclip,
   Pause,
   Play,
+  Plus,
   Send,
   Sparkles,
   Trash2,
@@ -73,7 +73,7 @@ function computeSarvamWave(level, tick, count = SARVAM_BAR_COUNT) {
 export default function ChatComposer({
   projectName,
   replyTo,
-  dictationLangId = 'hi-roman',
+  dictationLangId = 'en-IN',
   onChangeDictationLang,
   onOpenSettings,
   onClearReply,
@@ -83,6 +83,7 @@ export default function ChatComposer({
   const [initialStatus, setInitialStatus] = useState('pending');
   const [remindAt, setRemindAt] = useState(null);
   const [showRemindPopover, setShowRemindPopover] = useState(false);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState(null);
   const [sending, setSending] = useState(false);
   const [micError, setMicError] = useState('');
@@ -102,6 +103,7 @@ export default function ChatComposer({
 
   const fileInputRef = useRef(null);
   const nativeAudioInputRef = useRef(null);
+  const attachMenuRef = useRef(null);
   const textareaRef = useRef(null);
   const captionTextareaRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -138,6 +140,17 @@ export default function ChatComposer({
       cleanupRecorder(true);
     };
   }, []);
+
+  useEffect(() => {
+    if (!showAttachMenu) return undefined;
+    const handleOutside = (e) => {
+      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target)) {
+        setShowAttachMenu(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [showAttachMenu]);
 
   const stopSpeechVisuals = () => {
     if (sarvamAnimRef.current) {
@@ -210,10 +223,14 @@ export default function ChatComposer({
     setMicError('');
     stopSpeech(false);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (nativeAudioInputRef.current) {
+        nativeAudioInputRef.current.click();
+        return;
+      }
       setMicError(
         window.isSecureContext
-          ? 'Browser microphone is unavailable. Use the Audio Capture button.'
-          : 'Live mic requires HTTPS on mobile. Deploy to Vercel for HTTPS or tap "Record via Phone".'
+          ? 'Browser microphone is unavailable.'
+          : 'Live mic requires HTTPS on mobile. Deploy to Vercel for HTTPS.'
       );
       return;
     }
@@ -880,23 +897,47 @@ export default function ChatComposer({
             onChange={handleNativeAudioSelected}
           />
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Attach image or file (or paste screenshot)"
-            className="p-2 sm:p-2.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
-          >
-            <Paperclip className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => nativeAudioInputRef.current?.click()}
-            title="Upload or capture audio file"
-            className="p-2 sm:p-2.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0 sm:hidden"
-          >
-            <AudioLines className="w-5 h-5" />
-          </button>
+          <div ref={attachMenuRef} className="relative shrink-0">
+            {showAttachMenu && (
+              <div className="absolute bottom-12 left-0 z-30 w-52 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-header)] shadow-xl p-1.5 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer text-left"
+                >
+                  <Paperclip className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>Attach Image or File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    nativeAudioInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer text-left"
+                >
+                  <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Phone Voice Recorder</span>
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAttachMenu((v) => !v)}
+              title="More options (Attach file or Phone voice recorder)"
+              aria-label="More options"
+              className={`p-2 sm:p-2.5 rounded-full transition cursor-pointer ${
+                showAttachMenu
+                  ? 'bg-emerald-500/20 text-emerald-300 rotate-45'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)]'
+              }`}
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
 
           <textarea
             ref={textareaRef}
@@ -926,26 +967,28 @@ export default function ChatComposer({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={startLiveRecording}
-            title="Record voice note"
-            aria-label="Record voice note"
-            className="p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] hover:bg-emerald-500/25 text-emerald-400 border border-[var(--border-subtle)] transition cursor-pointer shrink-0"
-          >
-            <Mic className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSendTextOrFile}
-            disabled={sending || (!text.trim() && !attachmentFile)}
-            title="Send task"
-            aria-label="Send task"
-            className="p-2 sm:p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-          >
-            <Send className="w-5 h-5" />
-          </button>
+          {text.trim() || attachmentFile ? (
+            <button
+              type="button"
+              onClick={handleSendTextOrFile}
+              disabled={sending}
+              title="Send task"
+              aria-label="Send task"
+              className="p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+            >
+              <Send className="w-5 h-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={startLiveRecording}
+              title="Record voice note"
+              aria-label="Record voice note"
+              className="p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer shrink-0"
+            >
+              <Mic className="w-5 h-5" />
+            </button>
+          )}
         </div>
       )}
     </div>

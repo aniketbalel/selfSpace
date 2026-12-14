@@ -13,6 +13,7 @@ import {
   filterProjectMessages,
   findDueReminders,
   formatBytes,
+  isOfflineOrNetworkError,
   shouldShowDailyCloudPrompt,
 } from '../src/lib/helpers.js';
 import {
@@ -336,4 +337,13 @@ test('11. formatBytes and buildStorageReport group media by category, project, a
   assert.equal(report.byProject[0].doneMediaCount, 1);
   assert.equal(report.byCategory[0].id, 'c1');
   assert.equal(report.byCategory[0].totalBytes, 62000);
+});
+
+test('12. isOfflineOrNetworkError detects offline/network failures without catching auth errors', () => {
+  assert.equal(isOfflineOrNetworkError(null, false), true);
+  assert.equal(isOfflineOrNetworkError(new TypeError('Failed to fetch'), true), true);
+  assert.equal(isOfflineOrNetworkError(new Error('NetworkError when attempting to fetch resource'), true), true);
+  assert.equal(isOfflineOrNetworkError(new Error('Request timed out'), true), true);
+  assert.equal(isOfflineOrNetworkError(new Error('401 Unauthorized: Invalid API key'), true), false);
+  assert.equal(isOfflineOrNetworkError(new Error('new row violates row-level security policy'), true), false);
 });

@@ -429,3 +429,31 @@ export function buildStorageReport(
     items,
   };
 }
+
+export function isOfflineOrNetworkError(err, isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true) {
+  if (!isOnline) return true;
+  if (!err) return false;
+  const msg = String(err.message || err).toLowerCase();
+  const name = String(err.name || '');
+  if (name === 'TypeError' || name === 'AbortError') {
+    if (
+      msg.includes('fetch') ||
+      msg.includes('network') ||
+      msg.includes('load failed') ||
+      msg.includes('abort') ||
+      msg.includes('timeout')
+    ) {
+      return true;
+    }
+  }
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('err_internet_disconnected') ||
+    msg.includes('err_network') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout')
+  );
+}

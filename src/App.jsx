@@ -12,7 +12,13 @@ import ReminderBanner from './components/ReminderBanner.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import SmartViewPane from './components/SmartViewPane.jsx';
 import StorageAnalyzerModal from './components/StorageAnalyzerModal.jsx';
-import { findDueReminders } from './lib/helpers.js';
+import { findDueReminders, isOfflineOrNetworkError } from './lib/helpers.js';
+import {
+  clearOutbox,
+  enqueueOutboxItem,
+  listOutboxItems,
+  removeOutboxItem,
+} from './lib/offlineOutbox.js';
 import {
   deriveEncryptionKey,
   generateHexSalt,
@@ -39,7 +45,7 @@ export default function App() {
 
   const [theme, setTheme] = useState(() => localStorage.getItem('taskchat_theme') || 'dark');
   const [dictationLangId, setDictationLangId] = useState(
-    () => localStorage.getItem('taskchat_dictation_lang_v1') || 'hi-roman'
+    () => localStorage.getItem('taskchat_dictation_lang_v1') || 'en-IN'
   );
   const [isCloudConnected, setIsCloudConnected] = useState(() => manager.isConnectedToCloud());
   const [cloudConfig, setCloudConfig] = useState(() => manager.getCloudConfig());
@@ -60,6 +66,7 @@ export default function App() {
 
   const [dueReminders, setDueReminders] = useState([]);
   const notifiedIdsRef = useRef(new Set());
+  const syncingOutboxRef = useRef(false);
 
   const [categoryModal, setCategoryModal] = useState({ open: false, category: null });
   const [projectModal, setProjectModal] = useState({
@@ -113,14 +120,37 @@ export default function App() {
         }
         if (searchQuery.trim()) params.q = searchQuery.trim();
         const list = await store.getProjectMessages(activeView.projectId, params);
+        const queuedRaw = manager.isConnectedToCloud()
+          ? await listOutboxItems(activeView.projectId)
+          : [];
+        const queuedMsgs = queuedRaw.map((q) => ({
+          id: q.id,
+          project_id: q.project_id,
+          type: q.type,
+          content: q.content,
+          audio_url: q.audioBlob ? URL.createObjectURL(q.audioBlob) : null,
+          duration_ms: q.duration_ms || 0,
+          waveform: q.waveform || [],
+          attachment_url: q.attachmentBlob ? URL.createObjectURL(q.attachmentBlob) : null,
+          attachment_name: q.attachmentName || null,
+          attachment_mime: q.attachmentMime || null,
+          status: q.status || 'pending',
+          remind_at: q.remind_at || null,
+          checklist: [],
+          reactions: [],
+          reply_to: q.reply_to_preview || null,
+          created_at: q.created_at,
+          __queuedOffline: true,
+        }));
         setMessages((prev) => {
           const pending = prev.filter(
             (m) =>
-              (m.__pending || m.__failed) &&
+              (m.__pending || m.__failed || m.__queuedOffline) &&
               m.project_id === activeView.projectId &&
-              !list.some((x) => x.id === m.id)
+              !list.some((x) => x.id === m.id) &&
+              !queuedMsgs.some((q) => q.id === m.id)
           );
-          return [...list, ...pending];
+          return [...list, ...queuedMsgs, ...pending];
         });
       } finally {
         setLoadingMessages(false);
@@ -176,13 +206,15 @@ export default function App() {
     (async () => {
       try {
         await syncAuthAndWorkspace(true);
-      } catch {
-        // If saved Supabase credentials fail, safely fall back to local IndexedDB
-        if (manager.isConnectedToCloud()) {
+      } catch (err) {
+        // Only fall back to local IndexedDB on auth/config errors, not when temporarily offline
+        if (manager.isConnectedToCloud() && !isOfflineOrNetworkError(err)) {
           manager.disconnectCloud();
           setIsCloudConnected(false);
           setCloudConfig(null);
           await syncAuthAndWorkspace(true);
+        } else if (manager.isConnectedToCloud()) {
+          setUnlocked(true);
         }
       } finally {
         if (!cancelled) {
@@ -199,6 +231,70 @@ export default function App() {
     if (!bootReady || !unlocked) return;
     refreshMessages();
   }, [bootReady, unlocked, refreshMessages]);
+
+  // Auto-sync temporary offline outbox to Supabase Cloud as soon as internet is back
+  const flushOfflineOutbox = useCallback(async () => {
+    if (!isCloudConnected || !unlocked || syncingOutboxRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const queued = await listOutboxItems();
+    if (!queued.length) return;
+
+    syncingOutboxRef.current = true;
+    try {
+      const store = manager.getStore();
+      for (const item of queued) {
+        try {
+          const payload = {
+            content: item.content,
+            status: item.status,
+            remind_at: item.remind_at,
+            reply_to_id: item.reply_to_id,
+            reply_to_preview: item.reply_to_preview,
+            duration_ms: item.duration_ms,
+            waveform: item.waveform,
+            audioBlob: item.audioBlob || null,
+            attachmentFile: item.attachmentBlob
+              ? new File([item.attachmentBlob], item.attachmentName || 'attachment', {
+                  type: item.attachmentMime || 'application/octet-stream',
+                })
+              : null,
+          };
+          const saved = await store.createMessage(item.project_id, payload);
+          await removeOutboxItem(item.id);
+          if (saved) {
+            setMessages((prev) => {
+              const withoutQueued = prev.filter((m) => m.id !== item.id);
+              return withoutQueued.some((m) => m.id === saved.id)
+                ? withoutQueued.map((m) => (m.id === saved.id ? saved : m))
+                : [...withoutQueued, saved];
+            });
+          }
+          refreshSidebar();
+        } catch (err) {
+          if (isOfflineOrNetworkError(err)) {
+            break; // Stop and wait for next online signal
+          }
+        }
+      }
+    } finally {
+      syncingOutboxRef.current = false;
+    }
+  }, [isCloudConnected, unlocked, manager, refreshSidebar]);
+
+  useEffect(() => {
+    if (!bootReady || !unlocked || !isCloudConnected) return;
+    flushOfflineOutbox();
+    const onOnline = () => {
+      flushOfflineOutbox();
+    };
+    window.addEventListener('online', onOnline);
+    const id = setInterval(flushOfflineOutbox, 15000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      clearInterval(id);
+    };
+  }, [bootReady, unlocked, isCloudConnected, flushOfflineOutbox]);
 
   // Supabase Realtime sync when connected (including remote app_auth password changes!)
   useEffect(() => {
@@ -376,6 +472,40 @@ export default function App() {
     setHighlightMessageId(null);
     setMessages((prev) => [...prev, optimisticMsg]);
 
+    const queueOfflineFallback = async () => {
+      const outboxId = `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      await enqueueOutboxItem({
+        id: outboxId,
+        project_id: targetProjectId,
+        type: optimisticMsg.type,
+        content: optimisticMsg.content,
+        status: optimisticMsg.status,
+        remind_at: optimisticMsg.remind_at,
+        reply_to_id: payload.reply_to_id || null,
+        reply_to_preview: payload.reply_to_preview || null,
+        duration_ms: optimisticMsg.duration_ms,
+        waveform: optimisticMsg.waveform,
+        audioBlob: payload.audioBlob || null,
+        audioMime: payload.audioBlob?.type || null,
+        attachmentBlob: payload.attachmentFile || null,
+        attachmentName: payload.attachmentFile?.name || null,
+        attachmentMime: payload.attachmentFile?.type || null,
+        created_at: optimisticMsg.created_at,
+      });
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === tempId
+            ? { ...m, id: outboxId, __pending: false, __failed: false, __queuedOffline: true }
+            : m
+        )
+      );
+    };
+
+    if (isCloudConnected && typeof navigator !== 'undefined' && !navigator.onLine) {
+      await queueOfflineFallback();
+      return;
+    }
+
     try {
       const saved = await manager.getStore().createMessage(targetProjectId, payload);
       if (tempAudioUrl) URL.revokeObjectURL(tempAudioUrl);
@@ -393,6 +523,10 @@ export default function App() {
       }
       refreshSidebar();
     } catch (err) {
+      if (isCloudConnected && isOfflineOrNetworkError(err)) {
+        await queueOfflineFallback();
+        return;
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === tempId
@@ -451,6 +585,11 @@ export default function App() {
       setMessages((prev) => prev.filter((m) => m.id !== id));
       return;
     }
+    if (String(id).startsWith('outbox-')) {
+      await removeOutboxItem(id);
+      setMessages((prev) => prev.filter((m) => m.id !== id));
+      return;
+    }
     await manager.getStore().deleteMessage(id);
     setMessages((prev) => prev.filter((m) => m.id !== id));
     refreshSidebar();
@@ -477,6 +616,7 @@ export default function App() {
   };
 
   const handleDisconnectCloud = async () => {
+    await clearOutbox();
     manager.disconnectCloud();
     setIsCloudConnected(false);
     setCloudConfig(null);

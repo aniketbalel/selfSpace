@@ -14,7 +14,8 @@ import MessageCard from './MessageCard.jsx';
 
 const FILTER_CHIPS = [
   { id: 'all', label: 'All' },
-  { id: 'active', label: '⏳ Active' },
+  { id: 'pending', label: '⏳ Pending' },
+  { id: 'working', label: '🔄 Working' },
   { id: 'due', label: '⏰ Due' },
   { id: 'done', label: '✅ Done' },
   { id: 'not_happened', label: '❌ Not Happened' },
@@ -30,7 +31,7 @@ export default function ChatPane({
   loading = false,
   stickers = [],
   theme = 'dark',
-  dictationLangId = 'hi-roman',
+  dictationLangId = 'en-IN',
   onChangeDictationLang,
   onOpenSettings,
   filter,

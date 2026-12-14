@@ -429,7 +429,7 @@ export function SettingsModal({
   isCloudConnected,
   authRecord,
   theme,
-  dictationLangId = 'hi-roman',
+  dictationLangId = 'en-IN',
   onChangeDictationLang,
   onToggleTheme,
   stickers = [],
