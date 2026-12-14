@@ -856,9 +856,9 @@ export function SettingsModal({
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="New password (min 4 chars)"
+                  placeholder="New password (min 6 chars)"
                   required
-                  minLength={4}
+                  minLength={6}
                   className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
                 />
                 <input
@@ -867,7 +867,7 @@ export function SettingsModal({
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Confirm password"
                   required
-                  minLength={4}
+                  minLength={6}
                   className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
                 />
               </div>
@@ -946,9 +946,9 @@ export function SettingsModal({
                       type="password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="New password"
+                      placeholder="New password (min 6 chars)"
                       required
-                      minLength={4}
+                      minLength={6}
                       className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
                     />
                     <input
@@ -957,7 +957,7 @@ export function SettingsModal({
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Confirm new password"
                       required
-                      minLength={4}
+                      minLength={6}
                       className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
                     />
                   </div>

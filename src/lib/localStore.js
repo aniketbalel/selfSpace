@@ -6,6 +6,8 @@ import {
   computeSmartViewMessages,
   filterProjectMessages,
   safeJsonArray,
+  sanitizeUploadContentType,
+  validateAttachmentFile,
 } from './helpers.js';
 import {
   decryptBlobRecord,
@@ -519,9 +521,13 @@ export function createLocalStore() {
       }
 
       if (payload.attachmentFile) {
+        const check = validateAttachmentFile(payload.attachmentFile);
+        if (!check.ok) throw new Error(check.error);
         attachKey = `files/${uuid()}`;
         attachName = payload.attachmentFile.name || 'attachment';
-        attachMime = payload.attachmentFile.type || 'application/octet-stream';
+        const dotIdx = attachName.lastIndexOf('.');
+        const ext = dotIdx !== -1 ? attachName.slice(dotIdx) : '';
+        attachMime = sanitizeUploadContentType(payload.attachmentFile.type, ext);
         const sealedBlob = await sealBlob({
           id: attachKey,
           blob: payload.attachmentFile,
@@ -844,6 +850,16 @@ export function createLocalStore() {
       for (const id of ids) {
         await this.deleteMessage(id);
       }
+    },
+
+    async updateMessagesStatusBulk(ids = [], status = 'done') {
+      if (!VALID_STATUSES.has(status)) return [];
+      const updated = [];
+      for (const id of ids) {
+        const res = await this.updateMessage(id, { status }).catch(() => null);
+        if (res) updated.push(res);
+      }
+      return updated;
     },
 
     async clearAllLocalData() {

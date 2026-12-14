@@ -30,10 +30,12 @@ import { playReminderChime, sendBrowserNotification } from './lib/reminders.js';
 import {
   clearSessionUnlock,
   createAppStoreManager,
+  getCachedCloudAuth,
   getInitialCloudPromptMode,
   isSessionUnlocked,
   markCloudPromptHandled,
   markSessionUnlocked,
+  saveCachedCloudAuth,
 } from './lib/store.js';
 
 export default function App() {
@@ -68,6 +70,16 @@ export default function App() {
   const notifiedIdsRef = useRef(new Set());
   const syncingOutboxRef = useRef(false);
   const refreshSeqRef = useRef(0);
+  const outboxObjectUrlsRef = useRef([]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of outboxObjectUrlsRef.current) {
+        URL.revokeObjectURL(u);
+      }
+      outboxObjectUrlsRef.current = [];
+    };
+  }, []);
 
   const [categoryModal, setCategoryModal] = useState({ open: false, category: null });
   const [projectModal, setProjectModal] = useState({
@@ -93,6 +105,14 @@ export default function App() {
 
   const refreshSidebar = useCallback(async () => {
     const store = manager.getStore();
+    if (typeof store.getWorkspaceSnapshot === 'function') {
+      const snap = await store.getWorkspaceSnapshot();
+      setCategories(snap.categories);
+      setProjects(snap.projects);
+      setStickers(snap.stickers);
+      setAllMessagesForMeta(snap.allMessages);
+      return snap.projects;
+    }
     const [cats, projs, stickList, allMsgs] = await Promise.all([
       store.getCategories(),
       store.getProjects(true),
@@ -127,25 +147,36 @@ export default function App() {
           ? await listOutboxItems(targetProjId)
           : [];
         if (seq !== refreshSeqRef.current) return;
-        const queuedMsgs = queuedRaw.map((q) => ({
-          id: q.id,
-          project_id: q.project_id,
-          type: q.type,
-          content: q.content,
-          audio_url: q.audioBlob ? URL.createObjectURL(q.audioBlob) : null,
-          duration_ms: q.duration_ms || 0,
-          waveform: q.waveform || [],
-          attachment_url: q.attachmentBlob ? URL.createObjectURL(q.attachmentBlob) : null,
-          attachment_name: q.attachmentName || null,
-          attachment_mime: q.attachmentMime || null,
-          status: q.status || 'pending',
-          remind_at: q.remind_at || null,
-          checklist: [],
-          reactions: [],
-          reply_to: q.reply_to_preview || null,
-          created_at: q.created_at,
-          __queuedOffline: true,
-        }));
+        for (const u of outboxObjectUrlsRef.current) {
+          URL.revokeObjectURL(u);
+        }
+        const createdUrls = [];
+        const queuedMsgs = queuedRaw.map((q) => {
+          const audioUrl = q.audioBlob ? URL.createObjectURL(q.audioBlob) : null;
+          const attachUrl = q.attachmentBlob ? URL.createObjectURL(q.attachmentBlob) : null;
+          if (audioUrl) createdUrls.push(audioUrl);
+          if (attachUrl) createdUrls.push(attachUrl);
+          return {
+            id: q.id,
+            project_id: q.project_id,
+            type: q.type,
+            content: q.content,
+            audio_url: audioUrl,
+            duration_ms: q.duration_ms || 0,
+            waveform: q.waveform || [],
+            attachment_url: attachUrl,
+            attachment_name: q.attachmentName || null,
+            attachment_mime: q.attachmentMime || null,
+            status: q.status || 'pending',
+            remind_at: q.remind_at || null,
+            checklist: [],
+            reactions: [],
+            reply_to: q.reply_to_preview || null,
+            created_at: q.created_at,
+            __queuedOffline: true,
+          };
+        });
+        outboxObjectUrlsRef.current = createdUrls;
         setMessages((prev) => {
           const pending = prev.filter(
             (m) =>
@@ -193,6 +224,9 @@ export default function App() {
       const store = manager.getStore();
       const cloudMode = manager.isConnectedToCloud();
       const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
+      if (cloudMode) {
+        saveCachedCloudAuth(rec);
+      }
       setAuthRecord(rec);
       const ok = await isSessionUnlocked(rec, cloudMode, manager.getLocalStore());
       setUnlocked(ok);
@@ -223,7 +257,10 @@ export default function App() {
           setCloudConfig(null);
           await syncAuthAndWorkspace(true);
         } else if (manager.isConnectedToCloud()) {
-          setUnlocked(true);
+          const cachedAuth = getCachedCloudAuth();
+          setAuthRecord(cachedAuth);
+          const ok = await isSessionUnlocked(cachedAuth, true, manager.getLocalStore());
+          setUnlocked(ok);
         }
       } finally {
         if (!cancelled) {
@@ -305,21 +342,33 @@ export default function App() {
     };
   }, [bootReady, unlocked, isCloudConnected, flushOfflineOutbox]);
 
-  // Supabase Realtime sync when connected (including remote app_auth password changes!)
+  // Supabase Realtime sync when connected (debounced to prevent burst refetch storms)
   useEffect(() => {
     const store = manager.getStore();
     if (!isCloudConnected || typeof store.subscribeRealtime !== 'function') return;
-    const unsub = store.subscribeRealtime(async () => {
-      const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
-      setAuthRecord(rec);
-      const ok = await isSessionUnlocked(rec, true, manager.getLocalStore());
-      setUnlocked(ok);
-      if (ok) {
-        refreshSidebar();
-        refreshMessages();
-      }
+    let debounceTimer = null;
+    const unsub = store.subscribeRealtime(() => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(async () => {
+        try {
+          const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
+          saveCachedCloudAuth(rec);
+          setAuthRecord(rec);
+          const ok = await isSessionUnlocked(rec, true, manager.getLocalStore());
+          setUnlocked(ok);
+          if (ok) {
+            refreshSidebar();
+            refreshMessages();
+          }
+        } catch {
+          // ignore transient realtime refresh errors
+        }
+      }, 400);
     });
-    return unsub;
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      unsub();
+    };
   }, [isCloudConnected, manager, refreshSidebar, refreshMessages]);
 
   // Background Reminder checker (every 15s + on data change)
@@ -530,10 +579,19 @@ export default function App() {
     const persistedIds = ids.filter(
       (id) => !String(id).startsWith('temp-') && !String(id).startsWith('outbox-')
     );
+    if (persistedIds.length === 0) return;
+
     const updatedMap = new Map();
-    for (const id of persistedIds) {
-      const updated = await store.updateMessage(id, { status: 'done' });
-      if (updated) updatedMap.set(id, updated);
+    if (typeof store.updateMessagesStatusBulk === 'function') {
+      const updatedRows = await store.updateMessagesStatusBulk(persistedIds, 'done');
+      for (const u of updatedRows || []) {
+        if (u?.id) updatedMap.set(u.id, u);
+      }
+    } else {
+      for (const id of persistedIds) {
+        const updated = await store.updateMessage(id, { status: 'done' });
+        if (updated) updatedMap.set(id, updated);
+      }
     }
     if (updatedMap.size > 0) {
       setMessages((prev) => prev.map((m) => updatedMap.get(m.id) || m));
@@ -707,13 +765,24 @@ export default function App() {
   const handleDeleteMediaMessages = async (ids) => {
     if (!ids || ids.length === 0) return;
     const idSet = new Set(ids);
-    const persistedIds = ids.filter((id) => !String(id).startsWith('temp-'));
+    const outboxIds = ids.filter((id) => String(id).startsWith('outbox-'));
+    const persistedIds = ids.filter(
+      (id) => !String(id).startsWith('temp-') && !String(id).startsWith('outbox-')
+    );
+    for (const oid of outboxIds) {
+      await removeOutboxItem(oid);
+    }
     if (persistedIds.length > 0) {
       await manager.getStore().deleteMessagesBulk(persistedIds);
     }
     setMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
     refreshSidebar();
   };
+
+  const handleGetStorageReport = useCallback(
+    () => manager.getStore().getStorageReport(),
+    [manager]
+  );
 
   const handleConnectCloud = async (cfg) => {
     const saved = await manager.connectToCloud(cfg);
@@ -1062,7 +1131,7 @@ export default function App() {
       {showStorageModal && (
         <StorageAnalyzerModal
           isCloudConnected={isCloudConnected}
-          getStorageReport={() => manager.getStore().getStorageReport()}
+          getStorageReport={handleGetStorageReport}
           onDeleteMessages={handleDeleteMediaMessages}
           onClose={() => setShowStorageModal(false)}
         />

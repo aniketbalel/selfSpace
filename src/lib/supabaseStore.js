@@ -6,7 +6,11 @@ import {
   computeProjectStats,
   computeSmartViewMessages,
   filterProjectMessages,
+  isValidSupabaseUrl,
   safeJsonArray,
+  sanitizeSafeExt,
+  sanitizeUploadContentType,
+  validateAttachmentFile,
 } from './helpers.js';
 
 function uuid() {
@@ -46,8 +50,8 @@ export async function testSupabaseConnection({ url, anonKey, bucket = 'taskchat-
   const cleanKey = String(anonKey || '').trim();
   const cleanBucket = String(bucket || 'taskchat-media').trim() || 'taskchat-media';
 
-  if (!cleanUrl.startsWith('https://') || !cleanKey) {
-    throw new Error('Enter a valid Supabase Project URL (https://...) and Anon Key.');
+  if (!isValidSupabaseUrl(cleanUrl) || !cleanKey) {
+    throw new Error('Enter a valid Supabase Project URL (https://<ref>.supabase.co) and Anon Key.');
   }
 
   const client = createClient(cleanUrl, cleanKey, {
@@ -187,28 +191,63 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
     });
   }
 
+  async function fetchAllRows(table, orderCol = null) {
+    const pageSize = 1000;
+    const all = [];
+    for (let from = 0; ; from += pageSize) {
+      let query = client.from(table).select('*').range(from, from + pageSize - 1);
+      if (orderCol) query = query.order(orderCol, { ascending: true });
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      const rows = data || [];
+      all.push(...rows);
+      if (rows.length < pageSize) break;
+    }
+    return all;
+  }
+
   async function fetchAllData() {
     await ensureSeeded();
-    const [catsRes, projsRes, msgsRes, reactRes, stickRes] = await Promise.all([
-      client.from('categories').select('*').order('sort_order', { ascending: true }),
-      client.from('projects').select('*'),
-      client.from('messages').select('*').order('created_at', { ascending: true }),
-      client.from('message_reactions').select('*'),
-      client.from('stickers').select('*'),
+    const [categories, projects, messages, reactions, stickers] = await Promise.all([
+      fetchAllRows('categories', 'sort_order'),
+      fetchAllRows('projects'),
+      fetchAllRows('messages', 'created_at'),
+      fetchAllRows('message_reactions'),
+      fetchAllRows('stickers'),
     ]);
-    if (catsRes.error) throw new Error(catsRes.error.message);
-    if (projsRes.error) throw new Error(projsRes.error.message);
-    if (msgsRes.error) throw new Error(msgsRes.error.message);
-    if (reactRes.error) throw new Error(reactRes.error.message);
-    if (stickRes.error) throw new Error(stickRes.error.message);
 
     return {
-      categories: catsRes.data || [],
-      projects: projsRes.data || [],
-      messages: msgsRes.data || [],
-      reactions: reactRes.data || [],
-      stickers: stickRes.data || BUILTIN_STICKERS,
+      categories,
+      projects,
+      messages,
+      reactions,
+      stickers: stickers.length > 0 ? stickers : BUILTIN_STICKERS,
     };
+  }
+
+  async function fetchSingleHydratedMessage(id) {
+    const [msgRes, reactRes, stickRes] = await Promise.all([
+      client.from('messages').select('*').eq('id', id).maybeSingle(),
+      client.from('message_reactions').select('*').eq('message_id', id),
+      client.from('stickers').select('*'),
+    ]);
+    if (msgRes.error || !msgRes.data) return null;
+    const row = msgRes.data;
+    const [projRes, replyRes] = await Promise.all([
+      client.from('projects').select('*').eq('id', row.project_id).maybeSingle(),
+      row.reply_to_id
+        ? client.from('messages').select('*').eq('id', row.reply_to_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const rows = replyRes?.data ? [row, replyRes.data] : [row];
+    const projs = projRes?.data ? [projRes.data] : [];
+    const hydrated = hydrateMessages(
+      rows,
+      reactRes.data || [],
+      stickRes.data || BUILTIN_STICKERS,
+      projs
+    );
+    return hydrated.find((m) => m.id === id) || null;
   }
 
   return {
@@ -346,9 +385,9 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       let audioKey = null;
       let audioMime = null;
       if (payload.audioBlob) {
-        const ext = getExtFromMime(payload.audioBlob.type, payload.audioBlob.name, '.webm');
+        const ext = sanitizeSafeExt(payload.audioBlob.name, payload.audioBlob.type, '.webm');
         audioKey = `audio/p_${projectId}/${uuid()}${ext}`;
-        audioMime = payload.audioBlob.type || 'audio/webm';
+        audioMime = sanitizeUploadContentType(payload.audioBlob.type || 'audio/webm', ext);
         const { error: upErr } = await client.storage
           .from(cleanBucket)
           .upload(audioKey, payload.audioBlob, { contentType: audioMime, upsert: true });
@@ -359,14 +398,16 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       let attachName = null;
       let attachMime = null;
       if (payload.attachmentFile) {
-        const ext = getExtFromMime(
-          payload.attachmentFile.type,
+        const check = validateAttachmentFile(payload.attachmentFile);
+        if (!check.ok) throw new Error(check.error);
+        const ext = sanitizeSafeExt(
           payload.attachmentFile.name,
+          payload.attachmentFile.type,
           '.bin'
         );
         attachKey = `files/p_${projectId}/${uuid()}${ext}`;
         attachName = payload.attachmentFile.name || `file${ext}`;
-        attachMime = payload.attachmentFile.type || 'application/octet-stream';
+        attachMime = sanitizeUploadContentType(payload.attachmentFile.type, ext);
         const { error: upErr } = await client.storage
           .from(cleanBucket)
           .upload(attachKey, payload.attachmentFile, { contentType: attachMime, upsert: true });
@@ -403,14 +444,7 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
 
       await client.from('projects').update({ updated_at: now }).eq('id', projectId);
 
-      const { projects, messages, reactions, stickers } = await fetchAllData();
-      const hydrated = hydrateMessages(
-        messages.filter((m) => m.id === msgId),
-        reactions,
-        stickers,
-        projects
-      );
-      return hydrated[0];
+      return fetchSingleHydratedMessage(msgId);
     },
 
     async updateMessage(id, patch) {
@@ -438,14 +472,7 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       const { error } = await client.from('messages').update(next).eq('id', id);
       if (error) throw new Error(error.message);
 
-      const { projects, messages, reactions, stickers } = await fetchAllData();
-      const hydrated = hydrateMessages(
-        messages.filter((m) => m.id === id),
-        reactions,
-        stickers,
-        projects
-      );
-      return hydrated[0];
+      return fetchSingleHydratedMessage(id);
     },
 
     async toggleReaction(id, stickerId) {
@@ -468,14 +495,7 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
           .insert({ message_id: id, sticker_id: stickerId });
       }
 
-      const { projects, messages, reactions, stickers } = await fetchAllData();
-      const hydrated = hydrateMessages(
-        messages.filter((m) => m.id === id),
-        reactions,
-        stickers,
-        projects
-      );
-      return hydrated[0];
+      return fetchSingleHydratedMessage(id);
     },
 
     async moveMessage(id, targetProjectId) {
@@ -612,6 +632,47 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       };
     },
 
+    async getWorkspaceSnapshot() {
+      const { categories, projects, messages, reactions, stickers } = await fetchAllData();
+      const sortedCats = [...categories].sort(
+        (a, b) => (a.sort_order || 0) - (b.sort_order || 0)
+      );
+      const enrichedProjects = computeProjectStats(projects, messages);
+      const sortedStickers = [...(stickers || BUILTIN_STICKERS)].sort(
+        (a, b) => Number(b.is_builtin) - Number(a.is_builtin)
+      );
+      const allMessages = hydrateMessages(messages, reactions, sortedStickers, projects);
+      return {
+        categories: sortedCats,
+        projects: enrichedProjects,
+        stickers: sortedStickers,
+        allMessages,
+      };
+    },
+
+    async updateMessagesStatusBulk(ids = [], status = 'done') {
+      const validIds = [...new Set(ids.filter(Boolean))];
+      if (validIds.length === 0 || !VALID_STATUSES.has(status)) return [];
+      const now = new Date().toISOString();
+      const { error } = await client
+        .from('messages')
+        .update({ status, updated_at: now })
+        .in('id', validIds);
+      if (error) throw new Error(error.message);
+      const { data: rows } = await client.from('messages').select('*').in('id', validIds);
+      const [reactRes, stickRes, projRes] = await Promise.all([
+        client.from('message_reactions').select('*').in('message_id', validIds),
+        client.from('stickers').select('*'),
+        client.from('projects').select('*'),
+      ]);
+      return hydrateMessages(
+        rows || [],
+        reactRes.data || [],
+        stickRes.data || BUILTIN_STICKERS,
+        projRes.data || []
+      );
+    },
+
     async getStorageReport() {
       const { categories, projects, messages, reactions, stickers } = await fetchAllData();
       const hydrated = hydrateMessages(messages, reactions, stickers, projects);
@@ -622,14 +683,18 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
         projectIds.flatMap((pid) =>
           ['audio', 'files'].map(async (folder) => {
             const prefix = `${folder}/p_${pid}`;
-            const { data } = await client.storage
-              .from(cleanBucket)
-              .list(prefix, { limit: 1000 })
-              .catch(() => ({ data: [] }));
-            for (const item of data || []) {
-              if (item?.name && item.metadata?.size !== undefined) {
-                sizeByKey.set(`${prefix}/${item.name}`, Number(item.metadata.size) || 0);
+            for (let offset = 0; ; offset += 1000) {
+              const { data } = await client.storage
+                .from(cleanBucket)
+                .list(prefix, { limit: 1000, offset })
+                .catch(() => ({ data: [] }));
+              const items = data || [];
+              for (const item of items) {
+                if (item?.name && item.metadata?.size !== undefined) {
+                  sizeByKey.set(`${prefix}/${item.name}`, Number(item.metadata.size) || 0);
+                }
               }
+              if (items.length < 1000) break;
             }
           })
         )

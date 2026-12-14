@@ -166,8 +166,15 @@ export default function MessageCard({
         {/* Image / File Attachment */}
         {message.attachment_url && (
           <div className="mt-1 mb-1.5">
-            {isImageAttachment ? (
-              <a href={message.attachment_url} target="_blank" rel="noreferrer" className="block">
+            {isImageAttachment &&
+            !String(message.attachment_mime || '').includes('svg') &&
+            !String(message.attachment_name || '').toLowerCase().endsWith('.svg') ? (
+              <a
+                href={message.attachment_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block"
+              >
                 <img
                   src={message.attachment_url}
                   alt={message.attachment_name || 'Attachment'}
@@ -178,6 +185,7 @@ export default function MessageCard({
               <a
                 href={message.attachment_url}
                 download={message.attachment_name || true}
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-black/20 hover:bg-black/30 border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
               >
                 <FileText className="w-4 h-4 text-emerald-400 shrink-0" />

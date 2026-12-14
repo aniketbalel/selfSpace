@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   BUILTIN_STICKERS,
+  MAX_ATTACHMENT_BYTES,
   buildStorageReport,
   computeProjectStats,
   computeSmartViewMessages,
@@ -14,7 +15,11 @@ import {
   findDueReminders,
   formatBytes,
   isOfflineOrNetworkError,
+  isValidSupabaseUrl,
+  sanitizeSafeExt,
+  sanitizeUploadContentType,
   shouldShowDailyCloudPrompt,
+  validateAttachmentFile,
 } from '../src/lib/helpers.js';
 import {
   computeSessionFingerprint,
@@ -346,4 +351,30 @@ test('12. isOfflineOrNetworkError detects offline/network failures without catch
   assert.equal(isOfflineOrNetworkError(new Error('Request timed out'), true), true);
   assert.equal(isOfflineOrNetworkError(new Error('401 Unauthorized: Invalid API key'), true), false);
   assert.equal(isOfflineOrNetworkError(new Error('new row violates row-level security policy'), true), false);
+});
+
+test('13. Upload sanitization blocks executable SVG/HTML MIME types and oversized files', () => {
+  assert.equal(sanitizeSafeExt('bad/path/logo.svg', 'image/svg+xml', '.bin'), '.svg');
+  assert.equal(sanitizeSafeExt('weird.ext<>?', 'application/pdf', '.bin'), '.pdf');
+  assert.equal(sanitizeSafeExt('weird.ext<>?', 'application/octet-stream', '.bin'), '.bin');
+  assert.equal(sanitizeUploadContentType('image/svg+xml', '.svg'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/html', '.html'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('image/png', '.png'), 'image/png');
+
+  assert.equal(validateAttachmentFile({ name: 'small.pdf', size: 1024 }).ok, true);
+  const big = validateAttachmentFile({ name: 'huge.zip', size: MAX_ATTACHMENT_BYTES + 1 });
+  assert.equal(big.ok, false);
+});
+
+test('14. Supabase URL and pairing hash reject non-Supabase or non-HTTPS hosts', () => {
+  assert.equal(isValidSupabaseUrl('https://abc123.supabase.co'), true);
+  assert.equal(isValidSupabaseUrl('http://abc123.supabase.co'), false);
+  assert.equal(isValidSupabaseUrl('https://evil.example.com'), false);
+
+  const evilHash = encodeConnectHash({
+    url: 'https://evil.example.com',
+    anonKey: 'fake-key',
+    bucket: 'taskchat-media',
+  });
+  assert.equal(decodeConnectHash(evilHash), null);
 });

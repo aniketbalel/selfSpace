@@ -9,9 +9,40 @@ import { computeSessionFingerprint } from './passwordCrypto.js';
 import { createSupabaseStore, testSupabaseConnection } from './supabaseStore.js';
 
 const CLOUD_CONFIG_KEY = 'taskchat_cloud_config_v1';
+const CLOUD_AUTH_CACHE_KEY = 'taskchat_cloud_auth_cache_v1';
 const SEEN_WELCOME_KEY = 'taskchat_seen_welcome_v1';
 const LAST_PROMPT_DATE_KEY = 'taskchat_cloud_prompt_date_v1';
 const SESSION_UNLOCK_KEY = 'taskchat_unlocked_fp_v1';
+
+export function getCachedCloudAuth() {
+  try {
+    const raw = localStorage.getItem(CLOUD_AUTH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.password_hash ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedCloudAuth(rec) {
+  try {
+    if (!rec?.password_hash) {
+      localStorage.removeItem(CLOUD_AUTH_CACHE_KEY);
+    } else {
+      localStorage.setItem(
+        CLOUD_AUTH_CACHE_KEY,
+        JSON.stringify({
+          username: rec.username || 'owner',
+          password_hash: rec.password_hash,
+          hint: rec.hint || '',
+        })
+      );
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
 
 export async function isSessionUnlocked(authRecord, isCloudMode = false, localStore = null) {
   if (!authRecord || !authRecord.password_hash) return true;
@@ -109,15 +140,21 @@ export function createAppStoreManager() {
   let cloudConfig = null;
   let activeStore = localStore;
 
-  // Auto-pair if opened via QR code hash (#connect=...)
+  // Auto-pair if opened via QR code hash (#connect=...) — require explicit user confirmation
   const hashConfig =
     typeof window !== 'undefined' ? decodeConnectHash(window.location.hash) : null;
   if (hashConfig) {
-    saveCloudConfig(hashConfig);
     try {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } catch {
       // ignore
+    }
+    const existing = getSavedCloudConfig();
+    const msg = existing
+      ? `Replace your current Supabase Cloud connection with:\n\nURL: ${hashConfig.url}\nBucket: ${hashConfig.bucket}`
+      : `Connect this device to Supabase Cloud?\n\nURL: ${hashConfig.url}\nBucket: ${hashConfig.bucket}`;
+    if (window.confirm(msg)) {
+      saveCloudConfig(hashConfig);
     }
   }
 
@@ -153,6 +190,7 @@ export function createAppStoreManager() {
 
     disconnectCloud() {
       saveCloudConfig(null);
+      saveCachedCloudAuth(null);
       clearSessionUnlock();
       localStore.setEncryptionKey(null);
       cloudConfig = null;

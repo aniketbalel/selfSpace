@@ -257,6 +257,17 @@ export function encodeConnectHash({ url, anonKey, bucket = 'taskchat-media' }) {
   return `#connect=${encodeURIComponent(toBase64Utf8(payload))}`;
 }
 
+export function isValidSupabaseUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return host.endsWith('.supabase.co') || host.endsWith('.supabase.in');
+  } catch {
+    return false;
+  }
+}
+
 export function decodeConnectHash(hash) {
   if (!hash || typeof hash !== 'string') return null;
   const prefix = '#connect=';
@@ -270,16 +281,16 @@ export function decodeConnectHash(hash) {
     if (
       !parsed ||
       typeof parsed.url !== 'string' ||
-      !parsed.url.startsWith('https://') ||
+      !isValidSupabaseUrl(parsed.url) ||
       typeof parsed.anonKey !== 'string' ||
       !parsed.anonKey
     ) {
       return null;
     }
     return {
-      url: parsed.url.replace(/\/+$/, ''),
-      anonKey: parsed.anonKey,
-      bucket: parsed.bucket || 'taskchat-media',
+      url: parsed.url.trim().replace(/\/+$/, ''),
+      anonKey: parsed.anonKey.trim(),
+      bucket: String(parsed.bucket || 'taskchat-media').trim() || 'taskchat-media',
     };
   } catch {
     return null;
@@ -456,4 +467,63 @@ export function isOfflineOrNetworkError(err, isOnline = typeof navigator !== 'un
     msg.includes('timed out') ||
     msg.includes('timeout')
   );
+}
+
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB
+
+export function validateAttachmentFile(file, maxBytes = MAX_ATTACHMENT_BYTES) {
+  if (!file) return { ok: true, error: '' };
+  const size = Number(file.size || 0);
+  if (size > maxBytes) {
+    return {
+      ok: false,
+      error: `File "${file.name || 'attachment'}" (${formatBytes(size)}) exceeds the ${formatBytes(maxBytes)} limit.`,
+    };
+  }
+  return { ok: true, error: '' };
+}
+
+export function sanitizeSafeExt(filename, mime, fallbackExt = '.bin') {
+  const rawName = String(filename || '');
+  const dotIdx = rawName.lastIndexOf('.');
+  if (dotIdx !== -1) {
+    const candidate = rawName.slice(dotIdx).toLowerCase();
+    if (/^\.[a-z0-9]{1,8}$/.test(candidate)) {
+      return candidate;
+    }
+  }
+  const map = {
+    'audio/mp4': '.m4a',
+    'audio/x-m4a': '.m4a',
+    'audio/webm': '.webm',
+    'audio/ogg': '.ogg',
+    'audio/wav': '.wav',
+    'audio/mpeg': '.mp3',
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/webp': '.webp',
+    'application/pdf': '.pdf',
+  };
+  const clean = String(mime || '').split(';')[0].trim().toLowerCase();
+  return map[clean] || fallbackExt;
+}
+
+const UNSAFE_INLINE_MIMES = new Set([
+  'image/svg+xml',
+  'text/html',
+  'application/xhtml+xml',
+  'text/javascript',
+  'application/javascript',
+  'application/x-javascript',
+]);
+
+const UNSAFE_INLINE_EXTS = new Set(['.svg', '.html', '.htm', '.xhtml', '.js', '.mjs']);
+
+export function sanitizeUploadContentType(mime, ext = '') {
+  const cleanMime = String(mime || '').split(';')[0].trim().toLowerCase();
+  const cleanExt = String(ext || '').trim().toLowerCase();
+  if (!cleanMime || UNSAFE_INLINE_MIMES.has(cleanMime) || UNSAFE_INLINE_EXTS.has(cleanExt)) {
+    return 'application/octet-stream';
+  }
+  return cleanMime;
 }

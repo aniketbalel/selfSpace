@@ -153,8 +153,8 @@ async function derivePbkdf2Hash(password, saltBytes, iterations = 120000) {
 
 export async function hashPassword(password) {
   const str = String(password || '');
-  if (str.length < 4) {
-    throw new Error('Password must be at least 4 characters');
+  if (str.length < 6) {
+    throw new Error('Password must be at least 6 characters');
   }
   const salt = randomSaltBytes(16);
   if (globalThis.crypto && globalThis.crypto.subtle) {

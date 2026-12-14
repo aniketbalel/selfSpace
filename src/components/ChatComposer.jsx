@@ -20,6 +20,7 @@ import {
   toLocalDateTimeInputValue,
 } from '../lib/constants.js';
 import { DICTATION_LANGS, transliterateToRoman } from '../lib/transliterate.js';
+import { validateAttachmentFile } from '../lib/helpers.js';
 
 const DICTATION_HINT_KEY = 'taskchat_hide_dictation_hint_v1';
 const MAX_COMPOSER_HEIGHT = 160;
@@ -515,6 +516,17 @@ export default function ChatComposer({
     });
   };
 
+  const selectValidatedAttachment = (file) => {
+    if (!file) return;
+    const check = validateAttachmentFile(file);
+    if (!check.ok) {
+      setMicError(check.error);
+      return;
+    }
+    setMicError('');
+    setAttachmentFile(file);
+  };
+
   const handlePaste = (e) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -522,7 +534,7 @@ export default function ChatComposer({
       if (item.kind === 'file') {
         const file = item.getAsFile();
         if (file) {
-          setAttachmentFile(file);
+          selectValidatedAttachment(file);
           break;
         }
       }
@@ -900,7 +912,7 @@ export default function ChatComposer({
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) setAttachmentFile(f);
+              if (f) selectValidatedAttachment(f);
               e.target.value = '';
             }}
           />

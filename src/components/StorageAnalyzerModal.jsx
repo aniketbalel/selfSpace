@@ -37,12 +37,14 @@ export default function StorageAnalyzerModal({
   const [deleting, setDeleting] = useState(false);
   const [playingId, setPlayingId] = useState(null);
   const audioRef = useRef(null);
+  const getReportRef = useRef(getStorageReport);
+  getReportRef.current = getStorageReport;
 
   const loadReport = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await getStorageReport();
+      const data = await getReportRef.current();
       setReport(data);
       setSelectedIds(new Set());
     } catch (err) {
@@ -50,7 +52,7 @@ export default function StorageAnalyzerModal({
     } finally {
       setLoading(false);
     }
-  }, [getStorageReport]);
+  }, []);
 
   useEffect(() => {
     loadReport();
