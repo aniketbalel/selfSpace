@@ -142,7 +142,12 @@ export default function App() {
           params.status = filter;
         }
         if (searchQuery.trim()) params.q = searchQuery.trim();
-        const list = await store.getProjectMessages(targetProjId, params);
+        let list = [];
+        try {
+          list = await store.getProjectMessages(targetProjId, params);
+        } catch (err) {
+          if (!isOfflineOrNetworkError(err)) throw err;
+        }
         const queuedRaw = manager.isConnectedToCloud()
           ? await listOutboxItems(targetProjId)
           : [];
@@ -198,6 +203,8 @@ export default function App() {
         const list = await store.getSmartMessages(activeView.view);
         if (seq !== refreshSeqRef.current) return;
         setMessages(list);
+      } catch (err) {
+        if (!isOfflineOrNetworkError(err)) throw err;
       } finally {
         if (seq === refreshSeqRef.current) {
           setLoadingMessages(false);
@@ -331,8 +338,14 @@ export default function App() {
   useEffect(() => {
     if (!bootReady || !unlocked || !isCloudConnected) return;
     flushOfflineOutbox();
-    const onOnline = () => {
-      flushOfflineOutbox();
+    const onOnline = async () => {
+      await flushOfflineOutbox();
+      try {
+        await loadWorkspace();
+        await refreshMessages();
+      } catch {
+        // ignore transient errors right on reconnect
+      }
     };
     window.addEventListener('online', onOnline);
     const id = setInterval(flushOfflineOutbox, 15000);
@@ -340,7 +353,7 @@ export default function App() {
       window.removeEventListener('online', onOnline);
       clearInterval(id);
     };
-  }, [bootReady, unlocked, isCloudConnected, flushOfflineOutbox]);
+  }, [bootReady, unlocked, isCloudConnected, flushOfflineOutbox, loadWorkspace, refreshMessages]);
 
   // Supabase Realtime sync when connected (debounced to prevent burst refetch storms)
   useEffect(() => {
@@ -830,7 +843,11 @@ export default function App() {
 
     await markSessionUnlocked(authRecord, rememberDevice);
     setUnlocked(true);
-    await loadWorkspace();
+    try {
+      await loadWorkspace();
+    } catch (err) {
+      if (!isOfflineOrNetworkError(err)) throw err;
+    }
     const promptMode = getInitialCloudPromptMode(manager.isConnectedToCloud());
     if (promptMode) {
       setCloudModal({ open: true, promptMode });
