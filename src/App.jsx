@@ -430,7 +430,7 @@ export default function App() {
   };
 
   const handleDeleteProject = async (project) => {
-    if (!window.confirm(`Delete "${project.name}" and all its tasks & voice notes?`)) return;
+    if (!window.confirm(`Delete "${project.name}" and all its tasks & voice notes?`)) return false;
     if (activeView.kind === 'project' && activeView.projectId === project.id) {
       const remaining = projects.filter((p) => p.id !== project.id);
       const next = remaining.find((p) => !p.is_archived) || remaining[0];
@@ -438,8 +438,107 @@ export default function App() {
       setActiveView(next ? { kind: 'project', projectId: next.id } : { kind: 'smart', view: 'pending' });
       setMobileShowChat(false);
     }
+    const queued = await listOutboxItems(project.id);
+    for (const q of queued) {
+      await removeOutboxItem(q.id);
+    }
     await manager.getStore().deleteProject(project.id);
     await refreshSidebar();
+    return true;
+  };
+
+  const handleClearProjectChat = async (project, { onlyDone = false } = {}) => {
+    if (!project) return false;
+    const promptMsg = onlyDone
+      ? `Clear all completed (Done) tasks & their media in "${project.name}"?`
+      : `Clear ALL messages, voice notes, and attachments in "${project.name}"?\n\nThe project itself will remain, but its chat history will be permanently deleted.`;
+    if (!window.confirm(promptMsg)) return false;
+
+    const store = manager.getStore();
+    const projMsgs = await store.getProjectMessages(project.id);
+    const targetMsgs = onlyDone ? projMsgs.filter((m) => m.status === 'done') : projMsgs;
+    const ids = targetMsgs.map((m) => m.id);
+    if (ids.length > 0) {
+      await store.deleteMessagesBulk(ids);
+    }
+    if (!onlyDone) {
+      const queued = await listOutboxItems(project.id);
+      for (const q of queued) {
+        await removeOutboxItem(q.id);
+      }
+    }
+    if (activeView.kind === 'project' && activeView.projectId === project.id) {
+      if (onlyDone) {
+        const idSet = new Set(ids);
+        setMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
+      } else {
+        setMessages([]);
+      }
+    }
+    await refreshSidebar();
+    return true;
+  };
+
+  const handleExportProjectChat = async (project) => {
+    if (!project) return;
+    const store = manager.getStore();
+    const list = await store.getProjectMessages(project.id);
+    const lines = [
+      `TaskChat Export — ${project.name}`,
+      `Exported: ${new Date().toLocaleString()}`,
+      `Total items: ${list.length}`,
+      '----------------------------------------',
+      '',
+    ];
+    for (const m of list) {
+      const ts = m.created_at ? new Date(m.created_at).toLocaleString() : '';
+      const statusTag = String(m.status || 'pending').toUpperCase();
+      const mediaTag =
+        m.type === 'voice'
+          ? `[Voice Note ${Math.round((m.duration_ms || 0) / 1000)}s]`
+          : m.type === 'file'
+            ? `[File: ${m.attachment_name || 'Attachment'}]`
+            : '';
+      const body = [mediaTag, m.content].filter(Boolean).join(' ');
+      lines.push(`[${ts}] [${statusTag}] ${body}`);
+      if (Array.isArray(m.checklist) && m.checklist.length > 0) {
+        for (const c of m.checklist) {
+          lines.push(`   - [${c.done ? 'x' : ' '}] ${c.text}`);
+        }
+      }
+      if (Array.isArray(m.reactions) && m.reactions.length > 0) {
+        lines.push(`   Reactions: ${m.reactions.map((r) => `${r.emoji} ${r.label}`).join(', ')}`);
+      }
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const slug =
+      String(project.name || 'project')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'project';
+    a.href = url;
+    a.download = `taskchat-${slug}-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBulkMarkDone = async (ids) => {
+    if (!ids || ids.length === 0) return;
+    const store = manager.getStore();
+    const persistedIds = ids.filter(
+      (id) => !String(id).startsWith('temp-') && !String(id).startsWith('outbox-')
+    );
+    const updatedMap = new Map();
+    for (const id of persistedIds) {
+      const updated = await store.updateMessage(id, { status: 'done' });
+      if (updated) updatedMap.set(id, updated);
+    }
+    if (updatedMap.size > 0) {
+      setMessages((prev) => prev.map((m) => updatedMap.get(m.id) || m));
+      refreshSidebar();
+    }
   };
 
   const handleSendMessage = async (payload) => {
@@ -822,6 +921,7 @@ export default function App() {
               setProjectModal({ open: true, project: p, defaultCategoryId: p.category_id || null })
             }
             onUpdateProject={handleUpdateProject}
+            onClearProjectChat={handleClearProjectChat}
             onDeleteProject={handleDeleteProject}
             onOpenSearch={() => setShowSearchModal(true)}
             onOpenCloud={() => setCloudModal({ open: true, promptMode: 'setup' })}
@@ -873,6 +973,11 @@ export default function App() {
               onEditProject={(p) =>
                 setProjectModal({ open: true, project: p, defaultCategoryId: p.category_id || null })
               }
+              onClearProjectChat={handleClearProjectChat}
+              onExportProjectChat={handleExportProjectChat}
+              onDeleteProject={handleDeleteProject}
+              onBulkDeleteMessages={handleDeleteMediaMessages}
+              onBulkMarkDone={handleBulkMarkDone}
               onSendMessage={handleSendMessage}
               onUpdateMessage={handleUpdateMessage}
               onToggleReaction={handleToggleReaction}
@@ -899,6 +1004,12 @@ export default function App() {
           categories={categories}
           defaultCategoryId={projectModal.defaultCategoryId}
           onSave={handleSaveProject}
+          onClearChat={handleClearProjectChat}
+          onExportChat={handleExportProjectChat}
+          onToggleArchive={async (p) => {
+            await handleUpdateProject(p.id, { is_archived: !p.is_archived });
+          }}
+          onDeleteProject={handleDeleteProject}
           onClose={() =>
             setProjectModal({ open: false, project: null, defaultCategoryId: null })
           }

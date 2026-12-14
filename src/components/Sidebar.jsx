@@ -7,6 +7,7 @@ import {
   Clock,
   Cloud,
   Edit2,
+  Eraser,
   FolderPlus,
   Lock,
   Mic,
@@ -35,6 +36,7 @@ export default function Sidebar({
   onNewProject,
   onEditProject,
   onUpdateProject,
+  onClearProjectChat,
   onDeleteProject,
   onOpenSearch,
   onOpenCloud,
@@ -109,86 +111,91 @@ export default function Sidebar({
 
     return (
       <div key={project.id} className="relative group">
-        <button
-          type="button"
-          onClick={() => onSelectProject(project.id)}
-          className={`w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition cursor-pointer ${
+        <div
+          className={`flex items-center gap-1 rounded-xl transition ${
             isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
           }`}
         >
-          <div
-            style={{
-              backgroundColor: `${project.color || '#10b981'}22`,
-              borderColor: `${project.color || '#10b981'}55`,
-            }}
-            className="w-10 h-10 rounded-full border flex items-center justify-center text-lg shrink-0 overflow-hidden"
+          <button
+            type="button"
+            onClick={() => onSelectProject(project.id)}
+            className="flex-1 min-w-0 text-left flex items-center gap-2.5 px-2.5 py-2 cursor-pointer"
           >
-            {!project.icon || project.icon === '📁' ? (
-              <img src="/icon.svg" alt={project.name} className="w-full h-full object-cover" />
-            ) : (
-              project.icon
-            )}
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="font-semibold text-[13px] text-[var(--text-primary)] truncate flex items-center gap-1">
-                <span className="truncate">{project.name}</span>
-                {project.is_pinned && (
-                  <Pin className="w-3 h-3 text-emerald-400 shrink-0 fill-current" />
-                )}
-              </span>
-              <span className="text-[10px] text-[var(--text-muted)] shrink-0 tabular-nums">
-                {project.last_message ? formatTime(project.last_message.created_at) : ''}
-              </span>
+            <div
+              style={{
+                backgroundColor: `${project.color || '#10b981'}22`,
+                borderColor: `${project.color || '#10b981'}55`,
+              }}
+              className="w-10 h-10 rounded-full border flex items-center justify-center text-lg shrink-0 overflow-hidden"
+            >
+              {!project.icon || project.icon === '📁' ? (
+                <img src="/icon.svg" alt={project.name} className="w-full h-full object-cover" />
+              ) : (
+                project.icon
+              )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 mt-0.5">
-              <span className="text-[11px] text-[var(--text-secondary)] truncate">
-                {renderLastMessage(project.last_message)}
-              </span>
-
-              <div className="flex items-center gap-1 shrink-0">
-                {project.due_count > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold tabular-nums">
-                    ⏰ {project.due_count}
-                  </span>
-                )}
-                {project.pending_count > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
-                    {project.pending_count}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {project.total_tasks > 0 && (
-              <div className="mt-1 flex items-center gap-2">
-                <div className="flex-1 h-1 rounded-full bg-black/25 overflow-hidden">
-                  <div
-                    style={{ width: `${progressPct}%` }}
-                    className="h-full bg-emerald-500 rounded-full transition-all"
-                  />
-                </div>
-                <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                  {project.done_count}/{project.total_tasks}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-semibold text-[13px] text-[var(--text-primary)] truncate flex items-center gap-1">
+                  <span className="truncate">{project.name}</span>
+                  {project.is_pinned && (
+                    <Pin className="w-3 h-3 text-emerald-400 shrink-0 fill-current" />
+                  )}
+                </span>
+                <span className="text-[10px] text-[var(--text-muted)] shrink-0 tabular-nums">
+                  {project.last_message ? formatTime(project.last_message.created_at) : ''}
                 </span>
               </div>
-            )}
-          </div>
-        </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setMenuProjectId(menuOpen ? null : project.id);
-          }}
-          aria-label={`Options for ${project.name}`}
-          className="absolute right-1.5 top-1.5 p-1 rounded-lg opacity-80 sm:opacity-0 group-hover:opacity-100 hover:bg-black/25 text-[var(--text-secondary)] cursor-pointer"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
+              <div className="flex items-center justify-between gap-2 mt-0.5">
+                <span className="text-[11px] text-[var(--text-secondary)] truncate">
+                  {renderLastMessage(project.last_message)}
+                </span>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {project.due_count > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold tabular-nums">
+                      ⏰ {project.due_count}
+                    </span>
+                  )}
+                  {project.pending_count > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {project.pending_count}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {project.total_tasks > 0 && (
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="flex-1 h-1 rounded-full bg-black/25 overflow-hidden">
+                    <div
+                      style={{ width: `${progressPct}%` }}
+                      className="h-full bg-emerald-500 rounded-full transition-all"
+                    />
+                  </div>
+                  <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                    {project.done_count}/{project.total_tasks}
+                  </span>
+                </div>
+              )}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuProjectId(menuOpen ? null : project.id);
+            }}
+            title={`Options for ${project.name}`}
+            aria-label={`Options for ${project.name}`}
+            className="mr-1.5 p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/25 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
 
         {menuOpen && (
           <div
@@ -224,6 +231,16 @@ export default function Sidebar({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)] cursor-pointer"
             >
               <Archive className="w-3 h-3" /> Archive
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuProjectId(null);
+                onClearProjectChat?.(project, { onlyDone: false });
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+            >
+              <Eraser className="w-3 h-3" /> Clear Chat
             </button>
             <button
               type="button"

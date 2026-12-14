@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Archive,
   Bell,
   Cloud,
   Download,
+  Eraser,
   HardDrive,
+  Info,
   KeyRound,
   Lock,
   Moon,
@@ -150,6 +153,10 @@ export function ProjectModal({
   categories = [],
   defaultCategoryId = null,
   onSave,
+  onClearChat,
+  onExportChat,
+  onToggleArchive,
+  onDeleteProject,
   onClose,
 }) {
   const [name, setName] = useState(project?.name || '');
@@ -157,7 +164,7 @@ export function ProjectModal({
   const [categoryId, setCategoryId] = useState(
     project?.category_id ?? defaultCategoryId ?? ''
   );
-  const [icon, setIcon] = useState(project?.icon || '🚀');
+  const [icon, setIcon] = useState(project?.icon || '📁');
   const [color, setColor] = useState(project?.color || '#10b981');
   const [isPinned, setIsPinned] = useState(Boolean(project?.is_pinned));
   const [saving, setSaving] = useState(false);
@@ -192,8 +199,9 @@ export function ProjectModal({
         className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[var(--text-primary)]">
-            {project ? 'Edit Project' : 'Create New Project'}
+          <h3 className="text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
+            {project ? <Info className="w-4 h-4 text-emerald-400" /> : null}
+            <span>{project ? 'Project Info & Edit' : 'Create New Project'}</span>
           </h3>
           <button
             type="button"
@@ -203,6 +211,35 @@ export function ProjectModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {project && (
+          <div className="grid grid-cols-4 gap-2 p-2.5 rounded-xl bg-[var(--bg-hover)]/60 border border-[var(--border-subtle)] text-center">
+            <div>
+              <div className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                {project.total_tasks || 0}
+              </div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Total</div>
+            </div>
+            <div>
+              <div className="text-sm font-bold text-amber-300 tabular-nums">
+                {project.pending_count || 0}
+              </div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Active</div>
+            </div>
+            <div>
+              <div className="text-sm font-bold text-emerald-300 tabular-nums">
+                {project.done_count || 0}
+              </div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Done</div>
+            </div>
+            <div>
+              <div className="text-sm font-bold text-sky-300 tabular-nums">
+                {project.voice_count || 0}
+              </div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Voice</div>
+            </div>
+          </div>
+        )}
 
         <div className="space-y-3">
           <div>
@@ -261,13 +298,17 @@ export function ProjectModal({
                   key={em}
                   type="button"
                   onClick={() => setIcon(em)}
-                  className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border cursor-pointer ${
+                  className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border overflow-hidden cursor-pointer ${
                     icon === em
                       ? 'border-emerald-400 bg-emerald-500/20'
                       : 'border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
-                  {em}
+                  {em === '📁' ? (
+                    <img src="/icon.svg" alt="TaskChat default" className="w-6 h-6 rounded-md" />
+                  ) : (
+                    em
+                  )}
                 </button>
               ))}
             </div>
@@ -319,6 +360,68 @@ export function ProjectModal({
             {saving ? 'Saving...' : project ? 'Save Changes' : 'Create Project'}
           </button>
         </div>
+
+        {project && (
+          <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Chat &amp; Project Actions
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => onExportChat?.(project)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                <span>Export Chat (.txt)</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await onToggleArchive?.(project);
+                  onClose();
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium cursor-pointer"
+              >
+                <Archive className="w-3.5 h-3.5 text-slate-300" />
+                <span>{project.is_archived ? 'Unarchive Project' : 'Archive Project'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await onClearChat?.(project, { onlyDone: true });
+                  if (ok) onClose();
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-medium cursor-pointer"
+              >
+                <Eraser className="w-3.5 h-3.5" />
+                <span>Clear Done Tasks</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await onClearChat?.(project, { onlyDone: false });
+                  if (ok) onClose();
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold cursor-pointer"
+              >
+                <Eraser className="w-3.5 h-3.5" />
+                <span>Clear Chat</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await onDeleteProject?.(project);
+                if (ok) onClose();
+              }}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Project</span>
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );
