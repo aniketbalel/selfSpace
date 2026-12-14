@@ -676,27 +676,28 @@ export default function ChatComposer({
       )}
 
       {/* Quick Status, Dictation Lang & Reminder Preset Row */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px]">
-        <span className="text-[var(--text-muted)] shrink-0">Tag:</span>
-        {STATUS_STICKERS.filter((s) => ['pending', 'due', 'working', 'note'].includes(s.id)).map(
-          (s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setInitialStatus(s.id)}
-              className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition cursor-pointer ${
-                initialStatus === s.id
-                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 font-medium'
-                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+      <div className="flex items-center gap-2 text-[11px]">
+        <div className="order-1 sm:order-2 sm:ml-auto flex items-center gap-1.5 shrink-0">
+          {speechSupported && (
+            <select
+              value={dictationLangId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                onChangeDictationLang?.(nextId);
+                if (dictating) toggleDictation(nextId);
+              }}
+              title="Voice dictation language (Hindi & Bengali auto-convert to English letters)"
+              aria-label="Dictation language"
+              className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input-field)] text-[11px] text-[var(--text-primary)] outline-none cursor-pointer"
             >
-              <span>{s.emoji}</span>
-              <span>{s.label}</span>
-            </button>
-          )
-        )}
+              {DICTATION_LANGS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  🗣️ {l.label}
+                </option>
+              ))}
+            </select>
+          )}
 
-        <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setShowRemindPopover((v) => !v)}
@@ -709,6 +710,27 @@ export default function ChatComposer({
             <Bell className="w-3 h-3" />
             <span>{remindAt ? formatRemindAt(remindAt) : 'Remind'}</span>
           </button>
+        </div>
+
+        <div className="order-2 sm:order-1 flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="text-[var(--text-muted)] shrink-0">Tag:</span>
+          {STATUS_STICKERS.filter((s) => ['pending', 'due', 'working', 'note'].includes(s.id)).map(
+            (s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setInitialStatus(s.id)}
+                className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                  initialStatus === s.id
+                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 font-medium'
+                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span>{s.emoji}</span>
+                <span>{s.label}</span>
+              </button>
+            )
+          )}
         </div>
       </div>
 
