@@ -119,6 +119,13 @@ export default function ChatComposer({
 
   const speechRef = useRef(null);
   const speechBeforeTextRef = useRef('');
+  const initialDraftBeforeDictationRef = useRef('');
+  const textLatestRef = useRef(text);
+  textLatestRef.current = text;
+  const dictatingIntentRef = useRef(false);
+  const silenceTimerRef = useRef(null);
+  const speechRestartTimerRef = useRef(null);
+  const lastSpeechActivityRef = useRef(0);
   const speechPulseRef = useRef(18);
   const sarvamAnimRef = useRef(null);
   const sarvamStreamRef = useRef(null);
@@ -169,9 +176,20 @@ export default function ChatComposer({
   };
 
   const stopSpeech = (discardDraft = false) => {
+    dictatingIntentRef.current = false;
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (speechRestartTimerRef.current) {
+      clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
     const rec = speechRef.current;
     speechRef.current = null;
     if (rec) {
+      rec.onsoundstart = null;
+      rec.onspeechstart = null;
       rec.onresult = null;
       rec.onerror = null;
       rec.onend = null;
@@ -187,7 +205,7 @@ export default function ChatComposer({
     }
     stopSpeechVisuals();
     if (discardDraft) {
-      setText(speechBeforeTextRef.current.trim());
+      setText(initialDraftBeforeDictationRef.current.trim());
     }
     setDictating(false);
   };
@@ -324,12 +342,24 @@ export default function ChatComposer({
         /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
     );
 
+  const SILENCE_TIMEOUT_MS = 60000;
+
+  const resetSilenceTimer = () => {
+    lastSpeechActivityRef.current = Date.now();
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = setTimeout(() => {
+      if (dictatingIntentRef.current) {
+        stopSpeech(false);
+      }
+    }, SILENCE_TIMEOUT_MS);
+  };
+
   const startSarvamVisuals = () => {
     stopSpeechVisuals();
 
     let tick = 0;
     const step = () => {
-      if (!speechRef.current) return;
+      if (!dictatingIntentRef.current) return;
       tick += 1;
       const idle = 20 + Math.round(6 * Math.sin(tick * 0.14));
       speechPulseRef.current = Math.max(idle, speechPulseRef.current * 0.93);
@@ -339,38 +369,31 @@ export default function ChatComposer({
     sarvamAnimRef.current = requestAnimationFrame(step);
   };
 
-  const toggleDictation = (overrideLangId) => {
+  const startSpeechSession = (langMeta) => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setMicError('Voice dictation is not supported in this browser. Use the 🎤 voice note recorder instead.');
-      return;
-    }
-    if ((dictating || speechRef.current) && !overrideLangId) {
-      stopSpeech(false);
-      return;
-    }
-    if (speechRef.current) {
-      stopSpeech(false);
-    }
-    setMicError('');
-    const langMeta =
-      DICTATION_LANGS.find((l) => l.id === (overrideLangId || dictationLangId)) ||
-      DICTATION_LANGS[0];
+    if (!SpeechRec || !dictatingIntentRef.current) return;
 
     const rec = new SpeechRec();
     rec.continuous = !isMobileTouchDevice();
     rec.interimResults = true;
     rec.lang = langMeta.speechLang;
-    const baseText = text ? `${text.trim()} ` : '';
+    const latest = String(textLatestRef.current || '').trim();
+    const baseText = latest ? `${latest} ` : '';
     speechBeforeTextRef.current = baseText;
     speechPulseRef.current = 38;
     speechRef.current = rec;
 
     rec.onsoundstart = () => {
-      if (speechRef.current === rec) speechPulseRef.current = 75;
+      if (speechRef.current === rec) {
+        speechPulseRef.current = 75;
+        resetSilenceTimer();
+      }
     };
     rec.onspeechstart = () => {
-      if (speechRef.current === rec) speechPulseRef.current = 88;
+      if (speechRef.current === rec) {
+        speechPulseRef.current = 88;
+        resetSilenceTimer();
+      }
     };
     rec.onresult = (e) => {
       if (speechRef.current !== rec) return;
@@ -381,6 +404,9 @@ export default function ChatComposer({
         if (piece) parts.push(piece);
       }
       const transcript = parts.join(' ');
+      if (transcript) {
+        resetSilenceTimer();
+      }
       const formatted = langMeta.romanize ? transliterateToRoman(transcript) : transcript;
       setText(`${baseText}${formatted}`.trim());
     };
@@ -389,25 +415,71 @@ export default function ChatComposer({
       const code = e?.error;
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         setMicError('Microphone permission denied for voice dictation. Allow mic access in browser settings.');
-      } else if (code === 'audio-capture') {
-        setMicError('No microphone detected or mic is busy.');
-      } else if (code === 'network') {
-        setMicError('Voice dictation requires an active internet connection.');
+        stopSpeech(false);
+        return;
       }
-      stopSpeech(false);
+      if (code === 'audio-capture') {
+        setMicError('No microphone detected or mic is busy.');
+        stopSpeech(false);
+        return;
+      }
+      if (code === 'network') {
+        setMicError('Voice dictation requires an active internet connection.');
+        stopSpeech(false);
+        return;
+      }
+      // For 'no-speech' / 'aborted', keep waiting up to 60s via onend restart
     };
     rec.onend = () => {
-      if (speechRef.current === rec) stopSpeech(false);
+      if (speechRef.current !== rec) return;
+      speechRef.current = null;
+      if (!dictatingIntentRef.current) return;
+
+      const silentFor = Date.now() - lastSpeechActivityRef.current;
+      if (silentFor >= SILENCE_TIMEOUT_MS) {
+        stopSpeech(false);
+        return;
+      }
+      if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = setTimeout(() => {
+        if (dictatingIntentRef.current) {
+          startSpeechSession(langMeta);
+        }
+      }, 150);
     };
+
     try {
       rec.start();
-      setDictating(true);
-      startSarvamVisuals();
     } catch {
-      speechRef.current = null;
-      setDictating(false);
+      stopSpeech(false);
       setMicError('Could not start voice dictation. Please try again or use 🎤 voice note.');
     }
+  };
+
+  const toggleDictation = (overrideLangId) => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setMicError('Voice dictation is not supported in this browser. Use the 🎤 voice note recorder instead.');
+      return;
+    }
+    if ((dictating || dictatingIntentRef.current || speechRef.current) && !overrideLangId) {
+      stopSpeech(false);
+      return;
+    }
+    if (speechRef.current || dictatingIntentRef.current) {
+      stopSpeech(false);
+    }
+    setMicError('');
+    const langMeta =
+      DICTATION_LANGS.find((l) => l.id === (overrideLangId || dictationLangId)) ||
+      DICTATION_LANGS[0];
+
+    initialDraftBeforeDictationRef.current = textLatestRef.current || '';
+    dictatingIntentRef.current = true;
+    resetSilenceTimer();
+    setDictating(true);
+    startSarvamVisuals();
+    startSpeechSession(langMeta);
   };
 
   const sendVoiceRecording = async () => {
@@ -845,7 +917,7 @@ export default function ChatComposer({
               }
             }}
             rows={1}
-            placeholder={`Listening in ${activeLangMeta.fullLabel}...`}
+            placeholder={`Listening in ${activeLangMeta.fullLabel} (waits up to 1m in silence)...`}
             className="w-full min-h-[28px] resize-none bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none leading-relaxed"
           />
 
