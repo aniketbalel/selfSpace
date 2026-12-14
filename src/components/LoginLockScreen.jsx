@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Cloud, Eye, EyeOff, HelpCircle, Lock, Unlock, User } from 'lucide-react';
+import WhatIsTaskChat from './WhatIsTaskChat.jsx';
 
 export default function LoginLockScreen({
   authRecord,
@@ -30,11 +31,12 @@ export default function LoginLockScreen({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full flex items-center justify-center chat-wallpaper p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-6 space-y-5"
-      >
+    <div className="min-h-[100dvh] w-full flex items-start md:items-center justify-center chat-wallpaper p-3 sm:p-6 overflow-y-auto">
+      <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-stretch my-auto">
+        <form
+          onSubmit={handleSubmit}
+          className="md:col-span-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 sm:p-6 space-y-5 flex flex-col justify-center"
+        >
         <div className="text-center space-y-2">
           <img
             src="/icon.svg"
@@ -148,7 +150,12 @@ export default function LoginLockScreen({
               : 'Protected by Local Browser DB (app_auth)'}
           </span>
         </div>
-      </form>
+        </form>
+
+        <div className="md:col-span-7 flex">
+          <WhatIsTaskChat variant="hero" />
+        </div>
+      </div>
     </div>
   );
 }

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { buildPhonePairingUrl, extractSupabaseDashboardLinks } from '../lib/store.js';
 import { PERSONAL_SUPABASE_SQL } from '../lib/supabaseSchema.js';
+import WhatIsTaskChat from './WhatIsTaskChat.jsx';
 
 export default function CloudSyncModal({
   promptMode = 'setup', // 'welcome' | 'daily' | 'setup'
@@ -135,6 +136,8 @@ export default function CloudSyncModal({
         </div>
 
         {/* First-time / daily notice */}
+        {promptMode === 'welcome' && !isConnected && <WhatIsTaskChat variant="welcome" />}
+
         {isReminderBanner && !isConnected && (
           <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
