@@ -45,7 +45,18 @@ export default function Sidebar({
   const [filterText, setFilterText] = useState('');
   const [menuProjectId, setMenuProjectId] = useState(null);
   const [collapsedCats, setCollapsedCats] = useState({});
+  const [smartCollapsed, setSmartCollapsed] = useState(
+    () => localStorage.getItem('taskchat_smart_views_collapsed_v1') === '1'
+  );
   const [showArchived, setShowArchived] = useState(false);
+
+  const toggleSmartCollapsed = () => {
+    setSmartCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('taskchat_smart_views_collapsed_v1', next ? '1' : '0');
+      return next;
+    });
+  };
 
   const query = filterText.trim().toLowerCase();
   const visibleProjects = useMemo(
@@ -334,86 +345,187 @@ export default function Sidebar({
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {/* Smart Views */}
-        <div className="px-2.5 pt-2.5 pb-1.5 space-y-0.5 border-b border-[var(--border-subtle)]">
-          <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Smart Views
-          </div>
-
+        {/* Smart Views: compact 2x2 grid on mobile, full list on desktop, collapsible anytime */}
+        <div className="px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)]">
           <button
             type="button"
-            onClick={() => onSelectSmartView('pending')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
-              activeView?.kind === 'smart' && activeView.view === 'pending'
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            }`}
+            onClick={toggleSmartCollapsed}
+            className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
-            <span className="flex items-center gap-2.5">
-              <Clock className="w-4 h-4 text-amber-400" />
-              <span>All Pending &amp; Due</span>
-            </span>
-            {Number(smartCounts.pending || 0) > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold tabular-nums">
-                {smartCounts.pending}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectSmartView('reminders')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
-              activeView?.kind === 'smart' && activeView.view === 'reminders'
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Bell className="w-4 h-4 text-sky-400" />
-              <span>Reminders</span>
-            </span>
-            {Number(smartCounts.reminders || 0) > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[11px] font-semibold tabular-nums">
-                {smartCounts.reminders}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectSmartView('starred')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
-              activeView?.kind === 'smart' && activeView.view === 'starred'
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Star className="w-4 h-4 text-yellow-400" />
-              <span>Starred &amp; Important</span>
+            <span>Smart Views</span>
+            <span className="inline-flex items-center gap-1">
+              {smartCollapsed && Number(smartCounts.pending || 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold tabular-nums">
+                  {smartCounts.pending}
+                </span>
+              )}
+              {smartCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onSelectSmartView('voice')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
-              activeView?.kind === 'smart' && activeView.view === 'voice'
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Mic className="w-4 h-4 text-emerald-400" />
-              <span>Voice Notes Hub</span>
-            </span>
-            {Number(smartCounts.voice || 0) > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold tabular-nums">
-                {smartCounts.voice}
-              </span>
-            )}
-          </button>
+          {!smartCollapsed && (
+            <>
+              {/* Mobile Compact 2x2 Smart Grid */}
+              <div className="grid grid-cols-2 gap-1.5 pt-1 md:hidden">
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('pending')}
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'pending'
+                      ? 'border-amber-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate">Pending</span>
+                  </span>
+                  {Number(smartCounts.pending || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold tabular-nums shrink-0">
+                      {smartCounts.pending}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('reminders')}
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'reminders'
+                      ? 'border-sky-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Bell className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span className="truncate">Reminders</span>
+                  </span>
+                  {Number(smartCounts.reminders || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-bold tabular-nums shrink-0">
+                      {smartCounts.reminders}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('starred')}
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'starred'
+                      ? 'border-yellow-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Star className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                    <span className="truncate">Starred</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('voice')}
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'voice'
+                      ? 'border-emerald-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="truncate">Voice Hub</span>
+                  </span>
+                  {Number(smartCounts.voice || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold tabular-nums shrink-0">
+                      {smartCounts.voice}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {/* Desktop Smart Views List */}
+              <div className="hidden md:block space-y-0.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('pending')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'pending'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Clock className="w-4 h-4 text-amber-400" />
+                    <span>All Pending &amp; Due</span>
+                  </span>
+                  {Number(smartCounts.pending || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold tabular-nums">
+                      {smartCounts.pending}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('reminders')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'reminders'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Bell className="w-4 h-4 text-sky-400" />
+                    <span>Reminders</span>
+                  </span>
+                  {Number(smartCounts.reminders || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[11px] font-semibold tabular-nums">
+                      {smartCounts.reminders}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('starred')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'starred'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Star className="w-4 h-4 text-yellow-400" />
+                    <span>Starred &amp; Important</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSmartView('voice')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    activeView?.kind === 'smart' && activeView.view === 'voice'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Mic className="w-4 h-4 text-emerald-400" />
+                    <span>Voice Notes Hub</span>
+                  </span>
+                  {Number(smartCounts.voice || 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold tabular-nums">
+                      {smartCounts.voice}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Categories & Projects */}

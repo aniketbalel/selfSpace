@@ -67,6 +67,7 @@ export default function App() {
   const [dueReminders, setDueReminders] = useState([]);
   const notifiedIdsRef = useRef(new Set());
   const syncingOutboxRef = useRef(false);
+  const refreshSeqRef = useRef(0);
 
   const [categoryModal, setCategoryModal] = useState({ open: false, category: null });
   const [projectModal, setProjectModal] = useState({
@@ -106,8 +107,10 @@ export default function App() {
   }, [manager]);
 
   const refreshMessages = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     const store = manager.getStore();
     if (activeView.kind === 'project' && activeView.projectId) {
+      const targetProjId = activeView.projectId;
       setLoadingMessages(true);
       try {
         const params = {};
@@ -119,10 +122,11 @@ export default function App() {
           params.status = filter;
         }
         if (searchQuery.trim()) params.q = searchQuery.trim();
-        const list = await store.getProjectMessages(activeView.projectId, params);
+        const list = await store.getProjectMessages(targetProjId, params);
         const queuedRaw = manager.isConnectedToCloud()
-          ? await listOutboxItems(activeView.projectId)
+          ? await listOutboxItems(targetProjId)
           : [];
+        if (seq !== refreshSeqRef.current) return;
         const queuedMsgs = queuedRaw.map((q) => ({
           id: q.id,
           project_id: q.project_id,
@@ -146,22 +150,27 @@ export default function App() {
           const pending = prev.filter(
             (m) =>
               (m.__pending || m.__failed || m.__queuedOffline) &&
-              m.project_id === activeView.projectId &&
+              m.project_id === targetProjId &&
               !list.some((x) => x.id === m.id) &&
               !queuedMsgs.some((q) => q.id === m.id)
           );
           return [...list, ...queuedMsgs, ...pending];
         });
       } finally {
-        setLoadingMessages(false);
+        if (seq === refreshSeqRef.current) {
+          setLoadingMessages(false);
+        }
       }
     } else if (activeView.kind === 'smart') {
       setLoadingMessages(true);
       try {
         const list = await store.getSmartMessages(activeView.view);
+        if (seq !== refreshSeqRef.current) return;
         setMessages(list);
       } finally {
-        setLoadingMessages(false);
+        if (seq === refreshSeqRef.current) {
+          setLoadingMessages(false);
+        }
       }
     }
   }, [manager, activeView, filter, searchQuery]);
@@ -373,6 +382,7 @@ export default function App() {
   }, [activeProjects, allMessagesForMeta]);
 
   const handleSelectProject = (projectId, targetMessageId = null) => {
+    setMessages([]);
     setActiveView({ kind: 'project', projectId });
     setFilter('all');
     setSearchQuery('');
@@ -381,6 +391,7 @@ export default function App() {
   };
 
   const handleSelectSmartView = (view) => {
+    setMessages([]);
     setActiveView({ kind: 'smart', view });
     setHighlightMessageId(null);
     setMobileShowChat(true);
@@ -408,9 +419,8 @@ export default function App() {
       await store.updateProject(projectModal.project.id, payload);
       await refreshSidebar();
     } else {
-      const created = await store.createProject(payload);
+      await store.createProject(payload);
       await refreshSidebar();
-      if (created?.id) handleSelectProject(created.id);
     }
   };
 
