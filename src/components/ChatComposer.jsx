@@ -316,49 +316,23 @@ export default function ChatComposer({
     }
   };
 
-  const startSarvamVisuals = async () => {
-    stopSpeechVisuals();
-    let analyser = null;
-    let freqData = null;
+  const isMobileTouchDevice = () =>
+    typeof window !== 'undefined' &&
+    Boolean(
+      window.matchMedia?.('(pointer: coarse)')?.matches ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+    );
 
-    // Try tapping mic level for authentic live wave; silently fallback to speech-event pulse if unavailable
-    if (navigator.mediaDevices?.getUserMedia && !recording) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!speechRef.current) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        sarvamStreamRef.current = stream;
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          sarvamCtxRef.current = ctx;
-          const src = ctx.createMediaStreamSource(stream);
-          analyser = ctx.createAnalyser();
-          analyser.fftSize = 64;
-          src.connect(analyser);
-          freqData = new Uint8Array(analyser.frequencyBinCount);
-        }
-      } catch {
-        // Fallback pulse will still animate cleanly
-      }
-    }
+  const startSarvamVisuals = () => {
+    stopSpeechVisuals();
 
     let tick = 0;
     const step = () => {
       if (!speechRef.current) return;
       tick += 1;
-      let level = speechPulseRef.current;
-      if (analyser && freqData) {
-        analyser.getByteFrequencyData(freqData);
-        let sum = 0;
-        for (let i = 0; i < freqData.length; i++) sum += freqData[i];
-        level = Math.max(18, Math.min(100, Math.round((sum / freqData.length / 255) * 240)));
-      } else {
-        speechPulseRef.current = Math.max(18, speechPulseRef.current * 0.94);
-      }
-      setSarvamBars(computeSarvamWave(level, tick));
+      const idle = 20 + Math.round(6 * Math.sin(tick * 0.14));
+      speechPulseRef.current = Math.max(idle, speechPulseRef.current * 0.93);
+      setSarvamBars(computeSarvamWave(speechPulseRef.current, tick));
       sarvamAnimRef.current = requestAnimationFrame(step);
     };
     sarvamAnimRef.current = requestAnimationFrame(step);
@@ -366,7 +340,10 @@ export default function ChatComposer({
 
   const toggleDictation = (overrideLangId) => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    if (!SpeechRec) {
+      setMicError('Voice dictation is not supported in this browser. Use the 🎤 voice note recorder instead.');
+      return;
+    }
     if ((dictating || speechRef.current) && !overrideLangId) {
       stopSpeech(false);
       return;
@@ -374,38 +351,62 @@ export default function ChatComposer({
     if (speechRef.current) {
       stopSpeech(false);
     }
+    setMicError('');
     const langMeta =
       DICTATION_LANGS.find((l) => l.id === (overrideLangId || dictationLangId)) ||
       DICTATION_LANGS[0];
 
     const rec = new SpeechRec();
-    rec.continuous = true;
+    rec.continuous = !isMobileTouchDevice();
     rec.interimResults = true;
     rec.lang = langMeta.speechLang;
     const baseText = text ? `${text.trim()} ` : '';
     speechBeforeTextRef.current = baseText;
-    speechPulseRef.current = 35;
+    speechPulseRef.current = 38;
     speechRef.current = rec;
 
+    rec.onsoundstart = () => {
+      if (speechRef.current === rec) speechPulseRef.current = 75;
+    };
+    rec.onspeechstart = () => {
+      if (speechRef.current === rec) speechPulseRef.current = 88;
+    };
     rec.onresult = (e) => {
       if (speechRef.current !== rec) return;
-      speechPulseRef.current = 92;
-      let transcript = '';
+      speechPulseRef.current = 94;
+      const parts = [];
       for (let i = 0; i < e.results.length; i++) {
-        transcript += e.results[i][0].transcript;
+        const piece = String(e.results[i]?.[0]?.transcript || '').trim();
+        if (piece) parts.push(piece);
       }
+      const transcript = parts.join(' ');
       const formatted = langMeta.romanize ? transliterateToRoman(transcript) : transcript;
       setText(`${baseText}${formatted}`.trim());
     };
-    rec.onerror = () => {
-      if (speechRef.current === rec) stopSpeech(false);
+    rec.onerror = (e) => {
+      if (speechRef.current !== rec) return;
+      const code = e?.error;
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setMicError('Microphone permission denied for voice dictation. Allow mic access in browser settings.');
+      } else if (code === 'audio-capture') {
+        setMicError('No microphone detected or mic is busy.');
+      } else if (code === 'network') {
+        setMicError('Voice dictation requires an active internet connection.');
+      }
+      stopSpeech(false);
     };
     rec.onend = () => {
       if (speechRef.current === rec) stopSpeech(false);
     };
-    rec.start();
-    setDictating(true);
-    startSarvamVisuals();
+    try {
+      rec.start();
+      setDictating(true);
+      startSarvamVisuals();
+    } catch {
+      speechRef.current = null;
+      setDictating(false);
+      setMicError('Could not start voice dictation. Please try again or use 🎤 voice note.');
+    }
   };
 
   const sendVoiceRecording = async () => {
@@ -696,26 +697,6 @@ export default function ChatComposer({
         )}
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          {speechSupported && (
-            <select
-              value={dictationLangId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                onChangeDictationLang?.(nextId);
-                if (dictating) toggleDictation(nextId);
-              }}
-              title="Voice dictation language (Hindi & Bengali auto-convert to English letters)"
-              aria-label="Dictation language"
-              className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input-field)] text-[11px] text-[var(--text-primary)] outline-none cursor-pointer"
-            >
-              {DICTATION_LANGS.map((l) => (
-                <option key={l.id} value={l.id}>
-                  🗣️ {l.label}
-                </option>
-              ))}
-            </select>
-          )}
-
           <button
             type="button"
             onClick={() => setShowRemindPopover((v) => !v)}
@@ -824,7 +805,7 @@ export default function ChatComposer({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !isMobileTouchDevice()) {
                 e.preventDefault();
                 handleSendTextOrFile();
               }
@@ -835,9 +816,22 @@ export default function ChatComposer({
           />
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
-              {activeLangMeta.label}
-            </span>
+            <select
+              value={dictationLangId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                onChangeDictationLang?.(nextId);
+                toggleDictation(nextId);
+              }}
+              aria-label="Dictation language"
+              className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold outline-none cursor-pointer"
+            >
+              {DICTATION_LANGS.map((l) => (
+                <option key={l.id} value={l.id} className="bg-slate-900 text-slate-100">
+                  {l.label}
+                </option>
+              ))}
+            </select>
 
             {/* Sarvam AI symmetrical center-weighted sound wave */}
             <div className="flex-1 flex items-center justify-center gap-[2px] h-7 overflow-hidden">
@@ -945,7 +939,7 @@ export default function ChatComposer({
             onChange={(e) => setText(e.target.value)}
             onPaste={handlePaste}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !isMobileTouchDevice()) {
                 e.preventDefault();
                 handleSendTextOrFile();
               }
