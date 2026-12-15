@@ -12,7 +12,13 @@ import ReminderBanner from './components/ReminderBanner.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import SmartViewPane from './components/SmartViewPane.jsx';
 import StorageAnalyzerModal from './components/StorageAnalyzerModal.jsx';
-import { findDueReminders, isOfflineOrNetworkError } from './lib/helpers.js';
+import {
+  computeProjectStats,
+  computeSmartViewMessages,
+  filterProjectMessages,
+  findDueReminders,
+  isOfflineOrNetworkError,
+} from './lib/helpers.js';
 import {
   clearOutbox,
   enqueueOutboxItem,
@@ -68,9 +74,13 @@ export default function App() {
 
   const [dueReminders, setDueReminders] = useState([]);
   const notifiedIdsRef = useRef(new Set());
+  const allMessagesMetaRef = useRef(null);
+  const projectsMetaRef = useRef(projects);
+  projectsMetaRef.current = projects;
   const syncingOutboxRef = useRef(false);
   const refreshSeqRef = useRef(0);
   const outboxObjectUrlsRef = useRef([]);
+  const lastLocalWriteTsRef = useRef(0);
   const historyDepthRef = useRef(0);
   const ignoringPopCountRef = useRef(0);
   const navStateRef = useRef({});
@@ -186,15 +196,25 @@ export default function App() {
     }
   }, [desiredNavDepth]);
 
+  const applyLocalMetaUpdate = useCallback((updaterFn) => {
+    setAllMessagesForMeta((prevAll) => {
+      const nextAll = updaterFn(prevAll);
+      allMessagesMetaRef.current = nextAll;
+      setProjects((prevProjs) => computeProjectStats(prevProjs, nextAll));
+      return nextAll;
+    });
+  }, []);
+
   const refreshSidebar = useCallback(async () => {
     const store = manager.getStore();
     if (typeof store.getWorkspaceSnapshot === 'function') {
       const snap = await store.getWorkspaceSnapshot();
+      allMessagesMetaRef.current = snap.allMessages;
       setCategories(snap.categories);
       setProjects(snap.projects);
       setStickers(snap.stickers);
       setAllMessagesForMeta(snap.allMessages);
-      return snap.projects;
+      return snap;
     }
     const [cats, projs, stickList, allMsgs] = await Promise.all([
       store.getCategories(),
@@ -202,34 +222,47 @@ export default function App() {
       store.getStickers(),
       store.getAllMessages(),
     ]);
+    allMessagesMetaRef.current = allMsgs;
     setCategories(cats);
     setProjects(projs);
     setStickers(stickList);
     setAllMessagesForMeta(allMsgs);
-    return projs;
+    return { categories: cats, projects: projs, stickers: stickList, allMessages: allMsgs };
   }, [manager]);
 
   const refreshMessages = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
     const store = manager.getStore();
+    const cachedAll = allMessagesMetaRef.current;
+
     if (activeView.kind === 'project' && activeView.projectId) {
       const targetProjId = activeView.projectId;
-      setLoadingMessages(true);
+      const params = {};
+      if (filter === 'voice') {
+        params.type = 'voice';
+      } else if (filter === 'pinned') {
+        params.pinned = true;
+      } else if (filter !== 'all') {
+        params.status = filter;
+      }
+      if (searchQuery.trim()) params.q = searchQuery.trim();
+
+      if (!Array.isArray(cachedAll)) {
+        setLoadingMessages(true);
+      }
       try {
-        const params = {};
-        if (filter === 'voice') {
-          params.type = 'voice';
-        } else if (filter === 'pinned') {
-          params.pinned = true;
-        } else if (filter !== 'all') {
-          params.status = filter;
-        }
-        if (searchQuery.trim()) params.q = searchQuery.trim();
         let list = [];
-        try {
-          list = await store.getProjectMessages(targetProjId, params);
-        } catch (err) {
-          if (!isOfflineOrNetworkError(err)) throw err;
+        if (Array.isArray(cachedAll)) {
+          list = filterProjectMessages(
+            cachedAll.filter((m) => m.project_id === targetProjId),
+            params
+          );
+        } else {
+          try {
+            list = await store.getProjectMessages(targetProjId, params);
+          } catch (err) {
+            if (!isOfflineOrNetworkError(err)) throw err;
+          }
         }
         const queuedRaw = manager.isConnectedToCloud()
           ? await listOutboxItems(targetProjId)
@@ -281,6 +314,12 @@ export default function App() {
         }
       }
     } else if (activeView.kind === 'smart') {
+      if (Array.isArray(cachedAll)) {
+        setMessages(
+          computeSmartViewMessages(activeView.view, projectsMetaRef.current, cachedAll)
+        );
+        return;
+      }
       setLoadingMessages(true);
       try {
         const list = await store.getSmartMessages(activeView.view);
@@ -297,7 +336,8 @@ export default function App() {
   }, [manager, activeView, filter, searchQuery]);
 
   const loadWorkspace = useCallback(async () => {
-    const projs = await refreshSidebar();
+    const snap = await refreshSidebar();
+    const projs = snap?.projects || [];
     setActiveView((prev) => {
       if (prev.kind === 'project' && prev.projectId && projs.some((p) => p.id === prev.projectId)) {
         return prev;
@@ -438,34 +478,69 @@ export default function App() {
     };
   }, [bootReady, unlocked, isCloudConnected, flushOfflineOutbox, loadWorkspace, refreshMessages]);
 
-  // Supabase Realtime sync when connected (debounced to prevent burst refetch storms)
+  // Supabase Realtime sync when connected (debounced, skips self-write echoes & duplicate fetches)
   useEffect(() => {
     const store = manager.getStore();
     if (!isCloudConnected || typeof store.subscribeRealtime !== 'function') return;
     let debounceTimer = null;
-    const unsub = store.subscribeRealtime(() => {
+    const pendingTables = new Set();
+
+    const unsub = store.subscribeRealtime((evt) => {
+      if (evt?.table) pendingTables.add(evt.table);
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(async () => {
+        const tables = new Set(pendingTables);
+        pendingTables.clear();
+        const isSelfEcho =
+          Date.now() - lastLocalWriteTsRef.current < 2000 && !tables.has('app_auth');
+        if (isSelfEcho) return;
+
         try {
-          const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
-          saveCachedCloudAuth(rec);
-          setAuthRecord(rec);
-          const ok = await isSessionUnlocked(rec, true, manager.getLocalStore());
-          setUnlocked(ok);
+          let ok = unlocked;
+          if (tables.has('app_auth') || tables.size === 0) {
+            const rec =
+              typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
+            saveCachedCloudAuth(rec);
+            setAuthRecord(rec);
+            ok = await isSessionUnlocked(rec, true, manager.getLocalStore());
+            setUnlocked(ok);
+          }
           if (ok) {
-            refreshSidebar();
-            refreshMessages();
+            const snap = await refreshSidebar();
+            const allMsgs = snap?.allMessages || [];
+            if (activeView.kind === 'project' && activeView.projectId) {
+              const params = {};
+              if (filter === 'voice') params.type = 'voice';
+              else if (filter === 'pinned') params.pinned = true;
+              else if (filter !== 'all') params.status = filter;
+              if (searchQuery.trim()) params.q = searchQuery.trim();
+              const projMsgs = allMsgs.filter((m) => m.project_id === activeView.projectId);
+              const filtered = filterProjectMessages(projMsgs, params);
+              setMessages((prev) => {
+                const pending = prev.filter(
+                  (m) =>
+                    (m.__pending || m.__failed || m.__queuedOffline) &&
+                    m.project_id === activeView.projectId &&
+                    !filtered.some((x) => x.id === m.id)
+                );
+                return [...filtered, ...pending];
+              });
+            } else if (activeView.kind === 'smart') {
+              setMessages(
+                computeSmartViewMessages(activeView.view, snap?.projects || [], allMsgs)
+              );
+            }
           }
         } catch {
           // ignore transient realtime refresh errors
         }
-      }, 400);
+      }, 450);
     });
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       unsub();
     };
-  }, [isCloudConnected, manager, refreshSidebar, refreshMessages]);
+  }, [isCloudConnected, manager, refreshSidebar, unlocked, activeView, filter, searchQuery]);
 
   // Background Reminder checker (every 15s + on data change)
   useEffect(() => {
@@ -690,8 +765,9 @@ export default function App() {
       }
     }
     if (updatedMap.size > 0) {
+      lastLocalWriteTsRef.current = Date.now();
       setMessages((prev) => prev.map((m) => updatedMap.get(m.id) || m));
-      refreshSidebar();
+      applyLocalMetaUpdate((prevAll) => prevAll.map((m) => updatedMap.get(m.id) || m));
     }
   };
 
@@ -775,16 +851,27 @@ export default function App() {
       if (tempAttachUrl) URL.revokeObjectURL(tempAttachUrl);
 
       if (saved) {
+        lastLocalWriteTsRef.current = Date.now();
+        const enrichedSaved = {
+          ...saved,
+          project_name: saved.project_name || currentProject.name,
+          project_icon: saved.project_icon || currentProject.icon || '📁',
+          project_color: saved.project_color || currentProject.color || '#10b981',
+        };
         setMessages((prev) => {
           const withoutTemp = prev.filter((m) => m.id !== tempId);
-          return withoutTemp.some((m) => m.id === saved.id)
-            ? withoutTemp.map((m) => (m.id === saved.id ? saved : m))
-            : [...withoutTemp, saved];
+          return withoutTemp.some((m) => m.id === enrichedSaved.id)
+            ? withoutTemp.map((m) => (m.id === enrichedSaved.id ? enrichedSaved : m))
+            : [...withoutTemp, enrichedSaved];
         });
+        applyLocalMetaUpdate((prevAll) =>
+          prevAll.some((m) => m.id === enrichedSaved.id)
+            ? prevAll.map((m) => (m.id === enrichedSaved.id ? enrichedSaved : m))
+            : [...prevAll, enrichedSaved]
+        );
       } else {
         setMessages((prev) => prev.filter((m) => m.id !== tempId));
       }
-      refreshSidebar();
     } catch (err) {
       if (isCloudConnected && isOfflineOrNetworkError(err)) {
         await queueOfflineFallback();
@@ -808,17 +895,20 @@ export default function App() {
   };
 
   const handleUpdateMessage = async (id, payload) => {
+    lastLocalWriteTsRef.current = Date.now();
     const msg = await manager.getStore().updateMessage(id, payload);
     if (msg) {
       setMessages((prev) => prev.map((m) => (m.id === id ? msg : m)));
+      applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? msg : m)));
     }
-    refreshSidebar();
   };
 
   const handleToggleReaction = async (id, stickerId) => {
+    lastLocalWriteTsRef.current = Date.now();
     const msg = await manager.getStore().toggleReaction(id, stickerId);
     if (msg) {
       setMessages((prev) => prev.map((m) => (m.id === id ? msg : m)));
+      applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? msg : m)));
     }
   };
 
@@ -832,9 +922,21 @@ export default function App() {
   };
 
   const handleDeleteSticker = async (id) => {
+    lastLocalWriteTsRef.current = Date.now();
     await manager.getStore().deleteSticker(id);
     setStickers((prev) => prev.filter((s) => s.id !== id));
-    refreshMessages();
+    applyLocalMetaUpdate((prevAll) =>
+      prevAll.map((m) => ({
+        ...m,
+        reactions: (m.reactions || []).filter((r) => r.id !== id),
+      }))
+    );
+    setMessages((prev) =>
+      prev.map((m) => ({
+        ...m,
+        reactions: (m.reactions || []).filter((r) => r.id !== id),
+      }))
+    );
   };
 
   const handleMoveMessage = async (id, targetProjectId) => {
@@ -853,9 +955,10 @@ export default function App() {
       setMessages((prev) => prev.filter((m) => m.id !== id));
       return;
     }
+    lastLocalWriteTsRef.current = Date.now();
     await manager.getStore().deleteMessage(id);
     setMessages((prev) => prev.filter((m) => m.id !== id));
-    refreshSidebar();
+    applyLocalMetaUpdate((prevAll) => prevAll.filter((m) => m.id !== id));
   };
 
   const handleDeleteMediaMessages = async (ids) => {
@@ -869,10 +972,11 @@ export default function App() {
       await removeOutboxItem(oid);
     }
     if (persistedIds.length > 0) {
+      lastLocalWriteTsRef.current = Date.now();
       await manager.getStore().deleteMessagesBulk(persistedIds);
     }
     setMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
-    refreshSidebar();
+    applyLocalMetaUpdate((prevAll) => prevAll.filter((m) => !idSet.has(m.id)));
   };
 
   const handleGetStorageReport = useCallback(
@@ -881,6 +985,7 @@ export default function App() {
   );
 
   const handleConnectCloud = async (cfg) => {
+    allMessagesMetaRef.current = null;
     const saved = await manager.connectToCloud(cfg);
     setIsCloudConnected(true);
     setCloudConfig(saved);
@@ -891,6 +996,7 @@ export default function App() {
 
   const handleDisconnectCloud = async () => {
     await clearOutbox();
+    allMessagesMetaRef.current = null;
     manager.disconnectCloud();
     setIsCloudConnected(false);
     setCloudConfig(null);
@@ -989,6 +1095,7 @@ export default function App() {
 
   const handleLockNow = () => {
     clearSessionUnlock();
+    allMessagesMetaRef.current = null;
     manager.getLocalStore().setEncryptionKey(null);
     setMessages([]);
     setCategories([]);
@@ -1017,6 +1124,7 @@ export default function App() {
 
   const handleResetLocalData = async () => {
     if (!window.confirm('Clear all local browser tasks, voice notes, and categories?')) return;
+    allMessagesMetaRef.current = null;
     await manager.getLocalStore().clearAllLocalData();
     clearSessionUnlock();
     localStorage.removeItem('taskchat_seen_welcome_v1');

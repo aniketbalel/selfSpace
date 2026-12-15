@@ -361,9 +361,32 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
     },
 
     async getProjectMessages(projectId, filters = {}) {
-      const { projects, messages, reactions, stickers } = await fetchAllData();
-      const projMsgs = messages.filter((m) => m.project_id === projectId);
-      const hydrated = hydrateMessages(projMsgs, reactions, stickers, projects);
+      const [msgsRes, projRes, stickRes] = await Promise.all([
+        client
+          .from('messages')
+          .select('*')
+          .eq('project_id', projectId)
+          .order('created_at', { ascending: true }),
+        client.from('projects').select('*').eq('id', projectId).maybeSingle(),
+        client.from('stickers').select('*'),
+      ]);
+      if (msgsRes.error) throw new Error(msgsRes.error.message);
+      const projMsgs = msgsRes.data || [];
+      let reactions = [];
+      if (projMsgs.length > 0) {
+        const msgIds = projMsgs.map((m) => m.id);
+        const { data: reactRows } = await client
+          .from('message_reactions')
+          .select('*')
+          .in('message_id', msgIds);
+        reactions = reactRows || [];
+      }
+      const hydrated = hydrateMessages(
+        projMsgs,
+        reactions,
+        stickRes.data || BUILTIN_STICKERS,
+        projRes.data ? [projRes.data] : []
+      );
       return filterProjectMessages(hydrated, filters);
     },
 
@@ -416,8 +439,10 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
 
       const type = payload.audioBlob ? 'voice' : payload.attachmentFile ? 'file' : 'text';
       const status = VALID_STATUSES.has(payload.status) ? payload.status : 'pending';
+      const waveformArr = Array.isArray(payload.waveform) ? payload.waveform : [];
+      const checklistArr = Array.isArray(payload.checklist) ? payload.checklist : [];
 
-      const { error } = await client.from('messages').insert({
+      const row = {
         id: msgId,
         project_id: projectId,
         type,
@@ -425,7 +450,7 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
         audio_storage_key: audioKey,
         audio_mime: audioMime,
         duration_ms: Math.max(0, Number(payload.duration_ms || 0) || 0),
-        waveform_json: JSON.stringify(Array.isArray(payload.waveform) ? payload.waveform : []),
+        waveform_json: JSON.stringify(waveformArr),
         attachment_storage_key: attachKey,
         attachment_name: attachName,
         attachment_mime: attachMime,
@@ -436,15 +461,26 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
         is_pinned: false,
         is_starred: false,
         reply_to_id: payload.reply_to_id || null,
-        checklist_json: JSON.stringify(Array.isArray(payload.checklist) ? payload.checklist : []),
+        checklist_json: JSON.stringify(checklistArr),
+        edited_at: null,
         created_at: now,
         updated_at: now,
-      });
+      };
+
+      const { error } = await client.from('messages').insert(row);
       if (error) throw new Error(error.message);
 
       await client.from('projects').update({ updated_at: now }).eq('id', projectId);
 
-      return fetchSingleHydratedMessage(msgId);
+      return {
+        ...row,
+        audio_url: mediaPublicUrl(audioKey),
+        attachment_url: mediaPublicUrl(attachKey),
+        waveform: waveformArr,
+        checklist: checklistArr,
+        reactions: [],
+        reply_to: payload.reply_to_preview || null,
+      };
     },
 
     async updateMessage(id, patch) {
@@ -785,17 +821,18 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
     },
 
     subscribeRealtime(onChange) {
+      const emit = (table) => (payload) => onChange({ table, payload });
       const channel = client
         .channel('taskchat-personal-sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'app_auth' }, onChange)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, onChange)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, onChange)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onChange)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'stickers' }, onChange)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'app_auth' }, emit('app_auth'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, emit('categories'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, emit('projects'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, emit('messages'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'stickers' }, emit('stickers'))
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'message_reactions' },
-          onChange
+          emit('message_reactions')
         )
         .subscribe();
 
