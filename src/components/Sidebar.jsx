@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
   Archive,
   Bell,
+  Check,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -10,7 +11,6 @@ import {
   Edit2,
   Eraser,
   FolderPlus,
-  Inbox,
   Lock,
   Mic,
   MoreHorizontal,
@@ -23,15 +23,13 @@ import {
 } from 'lucide-react';
 import { formatDurationMs, formatTime } from '../lib/constants.js';
 
-const COLLAPSED_CATS_KEY = 'taskchat_collapsed_categories_v1';
+const ACTIVE_CAT_TAB_KEY = 'taskchat_active_category_tab_v1';
 
-function readCollapsedCats() {
+function readSavedCategoryTab() {
   try {
-    const raw = localStorage.getItem(COLLAPSED_CATS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return localStorage.getItem(ACTIVE_CAT_TAB_KEY) || 'all';
   } catch {
-    return {};
+    return 'all';
   }
 }
 
@@ -60,17 +58,46 @@ export default function Sidebar({
 }) {
   const [filterText, setFilterText] = useState('');
   const [menuProjectId, setMenuProjectId] = useState(null);
-  const [collapsedCats, setCollapsedCats] = useState(readCollapsedCats);
+  const [activeCategoryTab, setActiveCategoryTab] = useState(readSavedCategoryTab);
+  const [catDropdownOpen, setCatDropdownOpen] = useState(false);
+  const catDropdownRef = useRef(null);
 
   useEffect(() => {
     const onStorage = (e) => {
-      if (e.key === COLLAPSED_CATS_KEY) {
-        setCollapsedCats(readCollapsedCats());
+      if (e.key === ACTIVE_CAT_TAB_KEY) {
+        setActiveCategoryTab(readSavedCategoryTab());
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  useEffect(() => {
+    if (!catDropdownOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (catDropdownRef.current && !catDropdownRef.current.contains(e.target)) {
+        setCatDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setCatDropdownOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [catDropdownOpen]);
+
+  const selectCategoryTab = (nextTab) => {
+    setActiveCategoryTab(nextTab);
+    try {
+      localStorage.setItem(ACTIVE_CAT_TAB_KEY, nextTab);
+    } catch {
+      // ignore storage quota errors
+    }
+  };
   const [smartCollapsed, setSmartCollapsed] = useState(
     () => localStorage.getItem('taskchat_smart_views_collapsed_v1') === '1'
   );
@@ -96,6 +123,25 @@ export default function Sidebar({
     [projects, query]
   );
 
+  const categoryCounts = useMemo(() => {
+    const counts = new Map(categories.map((c) => [c.id, { pending: 0, total: 0 }]));
+    let generalPending = 0;
+    let generalTotal = 0;
+
+    for (const p of projects) {
+      if (p.category_id && counts.has(p.category_id)) {
+        const entry = counts.get(p.category_id);
+        entry.total += 1;
+        entry.pending += p.pending_count || 0;
+      } else {
+        generalTotal += 1;
+        generalPending += p.pending_count || 0;
+      }
+    }
+
+    return { counts, generalPending, generalTotal };
+  }, [categories, projects]);
+
   const grouped = useMemo(() => {
     const byCat = new Map(categories.map((c) => [c.id, []]));
     const generalUncat = [];
@@ -111,17 +157,24 @@ export default function Sidebar({
     return { byCat, generalUncat };
   }, [categories, visibleProjects]);
 
-  const toggleCat = (key) => {
-    setCollapsedCats((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      try {
-        localStorage.setItem(COLLAPSED_CATS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
-  };
+  const resolvedCategoryTab = useMemo(() => {
+    if (activeCategoryTab === 'all') return 'all';
+    if (activeCategoryTab === 'general') {
+      return categoryCounts.generalTotal > 0 ? 'general' : 'all';
+    }
+    return categories.some((c) => c.id === activeCategoryTab) ? activeCategoryTab : 'all';
+  }, [activeCategoryTab, categories, categoryCounts.generalTotal]);
+
+  const activeCategoryObj = useMemo(
+    () => categories.find((c) => c.id === resolvedCategoryTab) || null,
+    [categories, resolvedCategoryTab]
+  );
+
+  const displayedProjects = useMemo(() => {
+    if (resolvedCategoryTab === 'all') return visibleProjects;
+    if (resolvedCategoryTab === 'general') return grouped.generalUncat;
+    return grouped.byCat.get(resolvedCategoryTab) || [];
+  }, [resolvedCategoryTab, visibleProjects, grouped]);
 
   const renderLastMessage = (last) => {
     if (!last) return 'No tasks yet — tap to start';
@@ -402,7 +455,7 @@ export default function Sidebar({
           </button>
           <button
             type="button"
-            onClick={() => onNewProject(null)}
+            onClick={() => onNewProject(activeCategoryObj?.id || null)}
             title="Create Project"
             className="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
           >
@@ -596,140 +649,299 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* Categories & Projects */}
-        <div className="px-2 py-2.5 space-y-3">
-          {categories.map((cat) => {
-            const catProjects = grouped.byCat.get(cat.id) || [];
-            const collapsed = Boolean(collapsedCats[`cat-${cat.id}`]);
-            const catPending = catProjects.reduce((acc, p) => acc + (p.pending_count || 0), 0);
+        {/* WhatsApp-Style Category Filter Bar + Dropdown Manager */}
+        <div
+          ref={catDropdownRef}
+          className="relative px-3 py-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5"
+        >
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => selectCategoryTab('all')}
+              className={`shrink-0 px-2.5 py-1 rounded-lg border text-xs transition cursor-pointer ${
+                resolvedCategoryTab === 'all'
+                  ? 'bg-emerald-500/18 border-emerald-500/35 text-[var(--fg-emerald)] font-semibold'
+                  : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+              }`}
+            >
+              All
+            </button>
 
-            return (
-              <div key={cat.id} className="space-y-1">
-                <div className="group/cat flex items-center justify-between px-2 py-1 rounded-lg hover:bg-[var(--bg-hover)]/60">
-                  <button
-                    type="button"
-                    onClick={() => toggleCat(`cat-${cat.id}`)}
-                    className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)] hover:text-[var(--text-primary)] min-w-0 cursor-pointer"
-                  >
-                    {collapsed ? (
-                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{cat.icon}</span>
-                    <span className="truncate">{cat.name}</span>
-                    {catPending > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-md bg-[var(--surface-elevated)] text-[10px] font-semibold tabular-nums">
-                        {catPending}
-                      </span>
-                    )}
-                  </button>
+            {categories.map((cat) => {
+              const stats = categoryCounts.counts.get(cat.id) || { pending: 0, total: 0 };
+              const active = resolvedCategoryTab === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => selectCategoryTab(cat.id)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition cursor-pointer ${
+                    active
+                      ? 'bg-emerald-500/18 border-emerald-500/35 text-[var(--fg-emerald)] font-semibold'
+                      : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                  }`}
+                >
+                  <span className="truncate max-w-[130px]">{cat.name}</span>
+                  {stats.pending > 0 && (
+                    <span className="text-[11px] opacity-85 tabular-nums font-semibold">
+                      {stats.pending}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
 
-                  <div className="flex items-center gap-0.5 opacity-90 sm:opacity-0 group-hover/cat:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => onNewProject(cat.id)}
-                      title={`New project in ${cat.name}`}
-                      className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-emerald-500 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditCategory(cat)}
-                      title={`Edit ${cat.name}`}
-                      className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] cursor-pointer"
-                    >
-                      <Edit2 className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCategory(cat)}
-                      title={`Delete ${cat.name}`}
-                      className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--fg-rose)] cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {!collapsed && (
-                  <div className="space-y-0.5 pl-1">
-                    {catProjects.length === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => onNewProject(cat.id)}
-                        className="w-full text-left px-3 py-1.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--fg-emerald)] cursor-pointer"
-                      >
-                        + Add project to {cat.name}
-                      </button>
-                    ) : (
-                      catProjects.map(renderProjectRow)
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {grouped.generalUncat.length > 0 && (
-            <div className="space-y-1">
+            {categoryCounts.generalTotal > 0 && (
               <button
                 type="button"
-                onClick={() => toggleCat('general')}
-                className="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                onClick={() => selectCategoryTab('general')}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition cursor-pointer ${
+                  resolvedCategoryTab === 'general'
+                    ? 'bg-emerald-500/18 border-emerald-500/35 text-[var(--fg-emerald)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                }`}
               >
-                {collapsedCats.general ? (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
+                <span>General</span>
+                {categoryCounts.generalPending > 0 && (
+                  <span className="text-[11px] opacity-85 tabular-nums font-semibold">
+                    {categoryCounts.generalPending}
+                  </span>
                 )}
-                <Inbox className="w-3.5 h-3.5 shrink-0" />
-                <span>General ({grouped.generalUncat.length})</span>
               </button>
-              {!collapsedCats.general && (
-                <div className="space-y-0.5 pl-1">
-                  {grouped.generalUncat.map(renderProjectRow)}
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCatDropdownOpen((v) => !v)}
+            title="Select or manage categories"
+            aria-label="Category dropdown"
+            aria-expanded={catDropdownOpen}
+            className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer ${
+              catDropdownOpen
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-[var(--fg-emerald)]'
+                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${catDropdownOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {catDropdownOpen && (
+            <div className="absolute right-3 top-full mt-1 z-30 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-xl p-1.5 space-y-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  selectCategoryTab('all');
+                  setCatDropdownOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition cursor-pointer ${
+                  resolvedCategoryTab === 'all'
+                    ? 'bg-emerald-500/15 text-[var(--fg-emerald)] font-semibold'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Check
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      resolvedCategoryTab === 'all' ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                  <span className="truncate">All Projects</span>
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                  {projects.length}
+                </span>
+              </button>
+
+              {categories.map((cat) => {
+                const stats = categoryCounts.counts.get(cat.id) || { pending: 0, total: 0 };
+                const active = resolvedCategoryTab === cat.id;
+                return (
+                  <div
+                    key={cat.id}
+                    className={`flex items-center justify-between gap-1 rounded-lg px-1.5 py-0.5 transition ${
+                      active ? 'bg-emerald-500/15' : 'hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectCategoryTab(cat.id);
+                        setCatDropdownOpen(false);
+                      }}
+                      className={`flex-1 min-w-0 flex items-center gap-2 px-1 py-1 text-left cursor-pointer ${
+                        active
+                          ? 'text-[var(--fg-emerald)] font-semibold'
+                          : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Check
+                        className={`w-3.5 h-3.5 shrink-0 ${active ? 'opacity-100' : 'opacity-0'}`}
+                      />
+                      <span className="truncate">{cat.name}</span>
+                      {stats.pending > 0 && (
+                        <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                          {stats.pending}
+                        </span>
+                      )}
+                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatDropdownOpen(false);
+                          onNewProject(cat.id);
+                        }}
+                        title={`New project in ${cat.name}`}
+                        aria-label={`New project in ${cat.name}`}
+                        className="p-1 rounded hover:bg-[var(--surface-elevated)] text-emerald-500 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatDropdownOpen(false);
+                          onEditCategory(cat);
+                        }}
+                        title={`Edit ${cat.name}`}
+                        aria-label={`Edit ${cat.name}`}
+                        className="p-1 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatDropdownOpen(false);
+                          onDeleteCategory(cat);
+                        }}
+                        title={`Delete ${cat.name}`}
+                        aria-label={`Delete ${cat.name}`}
+                        className="p-1 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--fg-rose)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {categoryCounts.generalTotal > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectCategoryTab('general');
+                    setCatDropdownOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition cursor-pointer ${
+                    resolvedCategoryTab === 'general'
+                      ? 'bg-emerald-500/15 text-[var(--fg-emerald)] font-semibold'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Check
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        resolvedCategoryTab === 'general' ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    />
+                    <span className="truncate">General</span>
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                    {categoryCounts.generalTotal}
+                  </span>
+                </button>
+              )}
+
+              <div className="my-1 border-t border-[var(--border-subtle)]" />
+              <button
+                type="button"
+                onClick={() => {
+                  setCatDropdownOpen(false);
+                  onNewCategory();
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--fg-emerald)] hover:bg-[var(--bg-hover)] font-medium cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>Create Category</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Flat WhatsApp-Style Project List + Optional Archived Section */}
+        <div className="px-2 py-2 space-y-1">
+          {archivedProjects.length > 0 && (
+            <div className="mb-1">
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Archive className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
+                  <span>Archived</span>
+                </span>
+                <span className="text-[11px] font-semibold tabular-nums text-[var(--text-muted)]">
+                  {archivedProjects.length}
+                </span>
+              </button>
+              {showArchived && (
+                <div className="mt-0.5 space-y-0.5 pl-2">
+                  {archivedProjects.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between px-3 py-2 rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectProject(p.id)}
+                        className="flex items-center gap-2 truncate cursor-pointer"
+                      >
+                        <span>{p.icon}</span>
+                        <span className="truncate">{p.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateProject(p.id, { is_archived: false })}
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 text-[var(--fg-emerald)] font-medium cursor-pointer"
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
           )}
 
-          {archivedProjects.length > 0 && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setShowArchived((v) => !v)}
-                className="w-full px-2 py-1.5 text-left text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {showArchived
-                  ? `Hide Archived (${archivedProjects.length})`
-                  : `Show Archived (${archivedProjects.length})`}
-              </button>
-              {showArchived &&
-                archivedProjects.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectProject(p.id)}
-                      className="flex items-center gap-2 truncate cursor-pointer"
-                    >
-                      <span>{p.icon}</span>
-                      <span className="truncate">{p.name}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateProject(p.id, { is_archived: false })}
-                      className="px-2 py-0.5 rounded bg-emerald-500/15 text-[var(--fg-emerald)] font-medium cursor-pointer"
-                    >
-                      Restore
-                    </button>
-                  </div>
-                ))}
+          {displayedProjects.length === 0 ? (
+            <div className="px-3 py-6 text-center space-y-2">
+              <p className="text-xs text-[var(--text-muted)]">
+                {query
+                  ? `No projects match "${filterText.trim()}".`
+                  : activeCategoryObj
+                    ? `No projects in ${activeCategoryObj.name} yet.`
+                    : 'No projects yet.'}
+              </p>
+              {!query && (
+                <button
+                  type="button"
+                  onClick={() => onNewProject(activeCategoryObj?.id || null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-[var(--fg-emerald)] text-xs font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>
+                    {activeCategoryObj ? `Add project to ${activeCategoryObj.name}` : 'New Project'}
+                  </span>
+                </button>
+              )}
             </div>
+          ) : (
+            displayedProjects.map(renderProjectRow)
           )}
         </div>
       </div>

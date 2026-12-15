@@ -36,6 +36,11 @@ import {
 import { PERSONAL_SUPABASE_SQL } from '../src/lib/supabaseSchema.js';
 import { DICTATION_LANGS, transliterateToRoman } from '../src/lib/transliterate.js';
 import { isCompressibleImage, isHeicFile, replaceFileExt } from '../src/lib/imageCompress.js';
+import {
+  buildNativeReminderPlan,
+  isNativeApp,
+  messageIdToNotificationId,
+} from '../src/lib/reminders.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -400,4 +405,55 @@ test('16. imageCompress detects HEIC/HEIF, compressible images, and skips SVG/GI
 
   assert.equal(replaceFileExt('20261215_160317.heic', '.webp'), '20261215_160317.webp');
   assert.equal(replaceFileExt('photo', '.jpg'), 'photo.jpg');
+});
+
+test('17. Native reminder planning & ID hashing work cleanly outside native Android', () => {
+  assert.equal(isNativeApp(), false);
+
+  const id1 = messageIdToNotificationId('msg-alpha');
+  const id2 = messageIdToNotificationId('msg-beta');
+  assert.equal(id1, messageIdToNotificationId('msg-alpha'));
+  assert.ok(Number.isInteger(id1) && id1 >= 1 && id1 <= 2147483646);
+  assert.notEqual(id1, id2);
+
+  const now = Date.parse('2026-12-16T10:00:00.000Z');
+  const msgs = [
+    {
+      id: 'm1',
+      project_id: 'p1',
+      project_name: 'Office',
+      content: 'Call client',
+      status: 'pending',
+      remind_at: '2026-12-16T10:15:00.000Z',
+    },
+    {
+      id: 'm2',
+      project_id: 'p1',
+      content: 'Already done',
+      status: 'done',
+      remind_at: '2026-12-16T10:20:00.000Z',
+    },
+    {
+      id: 'm3',
+      project_id: 'p1',
+      content: 'Already dismissed',
+      status: 'pending',
+      remind_at: '2026-12-16T10:25:00.000Z',
+      reminded_at: '2026-12-16T10:00:00.000Z',
+    },
+    {
+      id: 'm4',
+      project_id: 'p1',
+      content: 'Past reminder',
+      status: 'pending',
+      remind_at: '2026-12-16T09:50:00.000Z',
+    },
+  ];
+
+  const plan = buildNativeReminderPlan(msgs, now);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].messageId, 'm1');
+  assert.equal(plan[0].projectId, 'p1');
+  assert.equal(plan[0].title, 'TaskChat Alarm — Office');
+  assert.equal(plan[0].body, 'Call client');
 });

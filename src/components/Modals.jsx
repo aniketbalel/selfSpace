@@ -25,7 +25,13 @@ import {
   STATUS_MAP,
   formatDurationMs,
 } from '../lib/constants.js';
-import { requestNotificationPermission } from '../lib/reminders.js';
+import {
+  checkExactAlarmStatus,
+  getNotificationPermissionStatus,
+  isNativeApp,
+  openExactAlarmSettings,
+  requestNotificationPermission,
+} from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
 
 export function CategoryModal({ category, onSave, onClose }) {
@@ -549,10 +555,30 @@ export function SettingsModal({
   onClose,
 }) {
   const [notifState, setNotifState] = useState(
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+    isNativeApp()
+      ? 'default'
+      : typeof Notification !== 'undefined'
+        ? Notification.permission
+        : 'unsupported'
   );
+  const [exactAlarmState, setExactAlarmState] = useState('web');
   const [backupMsg, setBackupMsg] = useState('');
   const importRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    getNotificationPermissionStatus().then((status) => {
+      if (active) setNotifState(status);
+    });
+    if (isNativeApp()) {
+      checkExactAlarmStatus().then((status) => {
+        if (active) setExactAlarmState(status);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Database Login & Password state
   const hasPassword = Boolean(authRecord?.password_hash);
@@ -571,6 +597,15 @@ export function SettingsModal({
   const handleEnableNotifications = async () => {
     const res = await requestNotificationPermission();
     setNotifState(res);
+    if (isNativeApp()) {
+      const alarm = await checkExactAlarmStatus();
+      setExactAlarmState(alarm);
+    }
+  };
+
+  const handleOpenExactAlarm = async () => {
+    const res = await openExactAlarmSettings();
+    setExactAlarmState(res);
   };
 
   const handleImportFile = async (e) => {
@@ -732,27 +767,57 @@ export function SettingsModal({
           </select>
         </div>
 
-        {/* Browser Notifications for Reminders */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50">
-          <div>
-            <div className="text-sm font-medium text-[var(--text-primary)]">Reminder Alerts</div>
-            <div className="text-xs text-[var(--text-secondary)]">
-              {notifState === 'granted'
-                ? 'Desktop/mobile browser notifications enabled'
-                : notifState === 'denied'
-                  ? 'Blocked in browser settings (in-app banner still works)'
-                  : 'Enable OS alerts when task reminders fire'}
+        {/* Notifications & Android Alarms */}
+        <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium text-[var(--text-primary)]">Reminder Alerts</div>
+              <div className="text-xs text-[var(--text-secondary)]">
+                {notifState === 'granted'
+                  ? isNativeApp()
+                    ? 'Android notifications & alarm channel enabled'
+                    : 'Desktop/mobile browser notifications enabled'
+                  : notifState === 'denied'
+                    ? 'Blocked in system settings (in-app banner still works)'
+                    : 'Enable OS alerts when task reminders fire'}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleEnableNotifications}
+              disabled={notifState === 'granted' || notifState === 'unsupported'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)] text-xs font-semibold disabled:opacity-60 cursor-pointer shrink-0"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>{notifState === 'granted' ? 'Enabled' : 'Enable'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleEnableNotifications}
-            disabled={notifState === 'granted' || notifState === 'unsupported'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-semibold disabled:opacity-60 cursor-pointer"
-          >
-            <Bell className="w-3.5 h-3.5" />
-            <span>{notifState === 'granted' ? 'Enabled' : 'Enable'}</span>
-          </button>
+
+          {isNativeApp() && (
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-medium text-[var(--text-primary)]">
+                  Exact Alarm Access (Android)
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {exactAlarmState === 'granted'
+                    ? 'Granted — fires on exact minute even when app is closed'
+                    : 'Allow Alarms & reminders so battery saver never delays alerts'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenExactAlarm}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0 ${
+                  exactAlarmState === 'granted'
+                    ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                    : 'bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)]'
+                }`}
+              >
+                {exactAlarmState === 'granted' ? 'Exact On' : 'Configure'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Storage Analyzer shortcut */}
@@ -769,7 +834,7 @@ export function SettingsModal({
               onClose();
               onOpenStorage?.();
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-[var(--fg-emerald)] text-xs font-semibold cursor-pointer"
           >
             <HardDrive className="w-4 h-4" />
             Manage

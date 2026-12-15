@@ -32,7 +32,14 @@ import {
   isWebCryptoEncryptionAvailable,
   verifyPassword,
 } from './lib/passwordCrypto.js';
-import { playReminderChime, sendBrowserNotification } from './lib/reminders.js';
+import {
+  initNativeReminders,
+  isNativeApp,
+  playReminderChime,
+  sendBrowserNotification,
+  subscribeNativeReminderActions,
+  syncNativeReminders,
+} from './lib/reminders.js';
 import { DICTATION_LANGS } from './lib/transliterate.js';
 import {
   clearSessionUnlock,
@@ -544,7 +551,7 @@ export default function App() {
     };
   }, [isCloudConnected, manager, refreshSidebar, unlocked, activeView, filter, searchQuery]);
 
-  // Background Reminder checker (every 15s + on data change)
+  // Background Reminder checker (every 15s + on data change) + Native Android Alarm sync
   useEffect(() => {
     const checkReminders = () => {
       const due = findDueReminders(allMessagesForMeta, Date.now());
@@ -553,17 +560,35 @@ export default function App() {
         if (!notifiedIdsRef.current.has(item.id)) {
           notifiedIdsRef.current.add(item.id);
           playReminderChime();
-          sendBrowserNotification(
-            `TaskChat Reminder${item.project_name ? ` — ${item.project_name}` : ''}`,
-            item.content || (item.type === 'voice' ? '🎤 Voice task due now' : 'Scheduled task')
-          );
+          if (!isNativeApp()) {
+            sendBrowserNotification(
+              `TaskChat Reminder${item.project_name ? ` — ${item.project_name}` : ''}`,
+              item.content || (item.type === 'voice' ? 'Voice task due now' : 'Scheduled task')
+            );
+          }
         }
       }
     };
     checkReminders();
+    if (isNativeApp()) {
+      syncNativeReminders(allMessagesForMeta).catch(() => {});
+    }
     const timer = setInterval(checkReminders, 15000);
     return () => clearInterval(timer);
   }, [allMessagesForMeta]);
+
+  const nativeActionHandlersRef = useRef({});
+  useEffect(() => {
+    if (!isNativeApp()) return undefined;
+    initNativeReminders().catch(() => {});
+    return subscribeNativeReminderActions({
+      onOpen: (projectId, messageId) => {
+        if (projectId) nativeActionHandlersRef.current.onOpen?.(projectId, messageId);
+      },
+      onMarkDone: (messageId) => nativeActionHandlersRef.current.onMarkDone?.(messageId),
+      onSnooze: (messageId, mins) => nativeActionHandlersRef.current.onSnooze?.(messageId, mins),
+    });
+  }, []);
 
   // Keyboard shortcut Ctrl+K / Cmd+K
   useEffect(() => {
@@ -1200,6 +1225,12 @@ export default function App() {
 
   const handleDismissReminder = async (item) => {
     await handleUpdateMessage(item.id, { reminded_at: new Date().toISOString() });
+  };
+
+  nativeActionHandlersRef.current = {
+    onOpen: (projectId, messageId) => handleSelectProject(projectId, messageId),
+    onMarkDone: (messageId) => handleUpdateMessage(messageId, { status: 'done' }),
+    onSnooze: (messageId, mins) => handleSnoozeReminder({ id: messageId }, mins),
   };
 
   if (!bootReady) {
