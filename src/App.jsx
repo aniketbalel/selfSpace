@@ -71,6 +71,21 @@ export default function App() {
   const syncingOutboxRef = useRef(false);
   const refreshSeqRef = useRef(0);
   const outboxObjectUrlsRef = useRef([]);
+  const historyDepthRef = useRef(0);
+  const ignoringPopCountRef = useRef(0);
+  const navStateRef = useRef({});
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -102,6 +117,74 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('taskchat_dictation_lang_v1', dictationLangId);
   }, [dictationLangId]);
+
+  navStateRef.current = {
+    mobileShowChat,
+    showStorageModal,
+    projectModalOpen: projectModal.open,
+    categoryModalOpen: categoryModal.open,
+    showSearchModal,
+    cloudModalOpen: cloudModal.open,
+    showSettingsModal,
+  };
+
+  // WhatsApp-style mobile hardware-back / swipe-back navigation (prevents closing PWA/tab from chat or modals)
+  useEffect(() => {
+    const handlePopState = () => {
+      if (ignoringPopCountRef.current > 0) {
+        ignoringPopCountRef.current -= 1;
+        return;
+      }
+      historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
+      const st = navStateRef.current;
+      if (st.showStorageModal) {
+        setShowStorageModal(false);
+      } else if (st.projectModalOpen) {
+        setProjectModal({ open: false, project: null, defaultCategoryId: null });
+      } else if (st.categoryModalOpen) {
+        setCategoryModal({ open: false, category: null });
+      } else if (st.showSearchModal) {
+        setShowSearchModal(false);
+      } else if (st.cloudModalOpen) {
+        markCloudPromptHandled();
+        setCloudModal({ open: false, promptMode: 'setup' });
+      } else if (st.showSettingsModal) {
+        setShowSettingsModal(false);
+      } else if (st.mobileShowChat) {
+        setMobileShowChat(false);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const modalNavDepth =
+    (showStorageModal ? 1 : 0) +
+    (projectModal.open ? 1 : 0) +
+    (categoryModal.open ? 1 : 0) +
+    (showSearchModal ? 1 : 0) +
+    (cloudModal.open ? 1 : 0) +
+    (showSettingsModal ? 1 : 0);
+
+  const desiredNavDepth =
+    bootReady && unlocked
+      ? (isMobileViewport && mobileShowChat ? 1 : 0) + modalNavDepth
+      : 0;
+
+  useEffect(() => {
+    const cur = historyDepthRef.current;
+    if (desiredNavDepth > cur) {
+      for (let i = cur + 1; i <= desiredNavDepth; i++) {
+        window.history.pushState({ taskchatNavDepth: i }, '');
+      }
+      historyDepthRef.current = desiredNavDepth;
+    } else if (desiredNavDepth < cur) {
+      const delta = cur - desiredNavDepth;
+      historyDepthRef.current = desiredNavDepth;
+      ignoringPopCountRef.current += delta;
+      window.history.go(-delta);
+    }
+  }, [desiredNavDepth]);
 
   const refreshSidebar = useCallback(async () => {
     const store = manager.getStore();
