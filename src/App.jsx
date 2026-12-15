@@ -33,6 +33,7 @@ import {
   verifyPassword,
 } from './lib/passwordCrypto.js';
 import { playReminderChime, sendBrowserNotification } from './lib/reminders.js';
+import { DICTATION_LANGS } from './lib/transliterate.js';
 import {
   clearSessionUnlock,
   createAppStoreManager,
@@ -52,9 +53,10 @@ export default function App() {
   const manager = managerRef.current;
 
   const [theme, setTheme] = useState(() => localStorage.getItem('taskchat_theme') || 'dark');
-  const [dictationLangId, setDictationLangId] = useState(
-    () => localStorage.getItem('taskchat_dictation_lang_v1') || 'en-IN'
-  );
+  const [dictationLangId, setDictationLangId] = useState(() => {
+    const saved = localStorage.getItem('taskchat_dictation_lang_v1');
+    return DICTATION_LANGS.some((l) => l.id === saved) ? saved : 'en-IN';
+  });
   const [isCloudConnected, setIsCloudConnected] = useState(() => manager.isConnectedToCloud());
   const [cloudConfig, setCloudConfig] = useState(() => manager.getCloudConfig());
   const [cloudModal, setCloudModal] = useState({ open: false, promptMode: 'setup' });

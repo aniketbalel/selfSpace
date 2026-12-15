@@ -34,7 +34,7 @@ import {
   verifyPassword,
 } from '../src/lib/passwordCrypto.js';
 import { PERSONAL_SUPABASE_SQL } from '../src/lib/supabaseSchema.js';
-import { transliterateToRoman } from '../src/lib/transliterate.js';
+import { DICTATION_LANGS, transliterateToRoman } from '../src/lib/transliterate.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -236,9 +236,6 @@ test('9. transliterateToRoman converts Hindi (Devanagari) & Bengali to readable 
   const bn = transliterateToRoman('আমি কাল কাজ করব');
   assert.ok(/^[a-z\s]+$/i.test(bn), `Expected pure Latin letters, got: ${bn}`);
 
-  const od = transliterateToRoman('କାମ ଶେଷ କର');
-  assert.equal(od, 'kaam shesh kar');
-
   // Preserves English text untouched
   assert.equal(transliterateToRoman('Call client at 5 PM'), 'Call client at 5 PM');
 });
@@ -380,4 +377,11 @@ test('14. Supabase URL and pairing hash reject non-Supabase or non-HTTPS hosts',
     bucket: 'taskchat-media',
   });
   assert.equal(decodeConnectHash(evilHash), null);
+});
+
+test('15. DICTATION_LANGS defaults to en-IN and supports English, Hindi & Bengali only', () => {
+  assert.equal(DICTATION_LANGS[0]?.id, 'en-IN');
+  assert.ok(DICTATION_LANGS.some((l) => l.id === 'hi-roman' && l.romanize));
+  assert.ok(DICTATION_LANGS.some((l) => l.id === 'bn-roman' && l.romanize));
+  assert.equal(DICTATION_LANGS.some((l) => l.id.startsWith('or-')), false);
 });

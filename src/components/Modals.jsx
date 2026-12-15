@@ -709,8 +709,11 @@ export function SettingsModal({
         {/* Voice Dictation Language */}
         <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2">
           <div>
-            <div className="text-sm font-medium text-[var(--text-primary)]">
-              Voice Dictation Language (✨)
+            <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+              <span>Voice Dictation Language (✨)</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold uppercase tracking-wide">
+                Beta
+              </span>
             </div>
             <div className="text-xs text-[var(--text-secondary)]">
               Speech-to-text language used by the ✨ Dictate button (direct 🎤 voice recording works in any language)

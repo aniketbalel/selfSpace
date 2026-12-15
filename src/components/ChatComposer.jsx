@@ -57,7 +57,7 @@ function downsampleBars(samples, count = 36) {
   return out;
 }
 
-// Compute Sarvam-AI style center-weighted symmetrical waveform from an energy level (0..100)
+// Compute center-weighted symmetrical waveform from an energy level (0..100)
 function computeSarvamWave(level, tick, count = SARVAM_BAR_COUNT) {
   const center = (count - 1) / 2;
   const out = [];
@@ -96,7 +96,7 @@ export default function ChatComposer({
   const [recordMs, setRecordMs] = useState(0);
   const [liveBars, setLiveBars] = useState(() => Array.from({ length: RECORD_BAR_COUNT }, () => 8));
 
-  // Live voice dictation state (Sarvam AI style)
+  // Live voice dictation state (Beta)
   const [dictating, setDictating] = useState(false);
   const [dictationPaused, setDictationPaused] = useState(false);
   const [sarvamBars, setSarvamBars] = useState(() => computeSarvamWave(20, 0));
@@ -130,10 +130,9 @@ export default function ChatComposer({
   const lastSpeechActivityRef = useRef(0);
   const noSpeechFlagRef = useRef(false);
   const hadSpeechInSessionRef = useRef(false);
+  const langFallbackTriedRef = useRef(false);
   const speechPulseRef = useRef(18);
   const sarvamAnimRef = useRef(null);
-  const sarvamStreamRef = useRef(null);
-  const sarvamCtxRef = useRef(null);
 
   // WhatsApp-style auto-growing textarea: scales cleanly up to MAX_COMPOSER_HEIGHT, then scrolls
   useLayoutEffect(() => {
@@ -168,14 +167,6 @@ export default function ChatComposer({
     if (sarvamAnimRef.current) {
       cancelAnimationFrame(sarvamAnimRef.current);
       sarvamAnimRef.current = null;
-    }
-    if (sarvamStreamRef.current) {
-      sarvamStreamRef.current.getTracks().forEach((t) => t.stop());
-      sarvamStreamRef.current = null;
-    }
-    if (sarvamCtxRef.current) {
-      sarvamCtxRef.current.close().catch(() => {});
-      sarvamCtxRef.current = null;
     }
   };
 
@@ -374,16 +365,17 @@ export default function ChatComposer({
     sarvamAnimRef.current = requestAnimationFrame(step);
   };
 
-  const startSpeechSession = (langMeta) => {
+  const startSpeechSession = (langMeta, overrideLangCode = null) => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec || !dictatingIntentRef.current) return;
 
+    const activeSpeechCode = overrideLangCode || langMeta.speechLang;
     const rec = new SpeechRec();
     // Always keep continuous=true so mobile doesn't stop & beep on every short pause
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
-    rec.lang = langMeta.speechLang;
+    rec.lang = activeSpeechCode;
 
     const latest = String(textLatestRef.current || '').trim();
     const baseText = latest ? `${latest} ` : '';
@@ -405,30 +397,38 @@ export default function ChatComposer({
 
     rec.onresult = (e) => {
       if (speechRef.current !== rec) return;
-      const parts = [];
-      let prevClean = '';
+      const finalParts = [];
+      const interimParts = [];
+      let prevFinal = '';
       for (let i = 0; i < e.results.length; i++) {
         const res = e.results[i];
-        const alt = res?.[0];
-        const piece = String(alt?.transcript || '').trim();
+        const piece = String(res?.[0]?.transcript || '').trim();
         if (!piece) continue;
-        // Ignore ultra-low confidence interim noise artifacts if browser reports confidence
-        if (!res.isFinal && typeof alt.confidence === 'number' && alt.confidence > 0 && alt.confidence < 0.25) {
-          continue;
+        if (res.isFinal) {
+          const low = piece.toLowerCase();
+          const prevLow = prevFinal.toLowerCase();
+          if (low === prevLow) continue;
+          // Some Android Chrome builds emit cumulative prefixes across final results
+          if (prevLow && low.startsWith(`${prevLow} `) && finalParts.length > 0) {
+            finalParts[finalParts.length - 1] = piece;
+          } else {
+            finalParts.push(piece);
+          }
+          prevFinal = piece;
+        } else {
+          interimParts.push(piece);
         }
-        // Dedupe consecutive identical finalized segments seen on some Android Chrome builds
-        if (piece.toLowerCase() === prevClean.toLowerCase()) continue;
-        prevClean = piece;
-        parts.push(piece);
       }
-      const transcript = parts.join(' ').trim();
+      const transcript = [...finalParts, ...interimParts].join(' ').trim();
       if (!transcript) return;
 
       hadSpeechInSessionRef.current = true;
       speechPulseRef.current = 94;
       resetSilenceTimer();
       const formatted = langMeta.romanize ? transliterateToRoman(transcript) : transcript;
-      setText(`${baseText}${formatted}`.trim());
+      const nextText = `${baseText}${formatted}`.trim();
+      textLatestRef.current = nextText;
+      setText(nextText);
     };
 
     rec.onerror = (e) => {
@@ -446,6 +446,21 @@ export default function ChatComposer({
       }
       if (code === 'network') {
         setMicError('Voice dictation requires an active internet connection.');
+        stopSpeech(false);
+        return;
+      }
+      if (code === 'language-not-supported') {
+        const curLang = rec.lang || langMeta.speechLang;
+        if (!langFallbackTriedRef.current && curLang.includes('-')) {
+          langFallbackTriedRef.current = true;
+          const shortCode = curLang.split('-')[0];
+          speechRef.current = null;
+          startSpeechSession(langMeta, shortCode);
+          return;
+        }
+        setMicError(
+          `Built-in browser SpeechRecognition doesn't support ${langMeta.fullLabel} on this device. Try English/Hindi or use 🎤 Voice Note.`
+        );
         stopSpeech(false);
         return;
       }
@@ -476,7 +491,7 @@ export default function ChatComposer({
       if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
       speechRestartTimerRef.current = setTimeout(() => {
         if (dictatingIntentRef.current) {
-          startSpeechSession(langMeta);
+          startSpeechSession(langMeta, activeSpeechCode);
         }
       }, delay);
     };
@@ -492,7 +507,7 @@ export default function ChatComposer({
   const toggleDictation = (overrideLangId) => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setMicError('Voice dictation is not supported in this browser. Use the 🎤 voice note recorder instead.');
+      setMicError('Voice dictation is not supported in this browser. Use 🎤 Voice Note instead.');
       return;
     }
     if ((dictating || dictatingIntentRef.current || speechRef.current) && !overrideLangId) {
@@ -503,6 +518,7 @@ export default function ChatComposer({
       stopSpeech(false);
     }
     setMicError('');
+    langFallbackTriedRef.current = false;
     const langMeta =
       DICTATION_LANGS.find((l) => l.id === (overrideLangId || dictationLangId)) ||
       DICTATION_LANGS[0];
@@ -664,7 +680,7 @@ export default function ChatComposer({
       {speechSupported && !dictating && showDictationHint && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-[var(--text-secondary)]">
           <span>
-            ✨ Voice dictation is set to <strong className="text-emerald-300">{activeLangMeta.fullLabel}</strong>. Change anytime in{' '}
+            ✨ Voice dictation <span className="inline-block px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase tracking-wide align-middle mx-0.5">Beta</span> is set to <strong className="text-emerald-300">{activeLangMeta.fullLabel}</strong>. Change anytime in{' '}
             <button
               type="button"
               onClick={() => onOpenSettings?.()}
@@ -727,6 +743,15 @@ export default function ChatComposer({
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200">
           <span>{micError}</span>
           <div className="flex items-center gap-2">
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="px-2 py-1 rounded-md border border-amber-400/50 text-amber-200 font-semibold cursor-pointer"
+              >
+                Settings
+              </button>
+            )}
             <button
               type="button"
               onClick={() => nativeAudioInputRef.current?.click()}
@@ -956,7 +981,7 @@ export default function ChatComposer({
             placeholder={
               dictationPaused
                 ? 'Paused during silence (avoids repeated phone mic beeps) — tap Resume or ✓ Done'
-                : `Listening in ${activeLangMeta.fullLabel} (waits up to 1m in silence)...`
+                : `Listening in ${activeLangMeta.fullLabel} (Beta · waits up to 1m in silence)...`
             }
             className="w-full min-h-[28px] resize-none bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none leading-relaxed"
           />
@@ -978,6 +1003,10 @@ export default function ChatComposer({
                 </option>
               ))}
             </select>
+
+            <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase tracking-wide">
+              Beta
+            </span>
 
             {dictationPaused ? (
               <button
@@ -1113,11 +1142,14 @@ export default function ChatComposer({
             <button
               type="button"
               onClick={() => toggleDictation()}
-              title="Dictate text task (EN / Hinglish / Banglish / Odia)"
-              aria-label="Dictate text task"
-              className="p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-emerald-300 transition cursor-pointer shrink-0"
+              title="Dictate text task (Beta) — EN / Hinglish / Banglish"
+              aria-label="Dictate text task (Beta)"
+              className="relative p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-emerald-300 transition cursor-pointer shrink-0"
             >
               <Sparkles className="w-5 h-5" />
+              <span className="absolute -top-1.5 -right-1 px-1 py-[1px] rounded-full bg-amber-500 text-slate-950 text-[8px] font-extrabold uppercase leading-none shadow-sm pointer-events-none">
+                Beta
+              </span>
             </button>
           )}
 
