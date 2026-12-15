@@ -54,7 +54,7 @@ export function CategoryModal({ category, onSave, onClose }) {
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[var(--text-primary)]">
@@ -383,7 +383,7 @@ export function ProjectModal({
                 }}
                 className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium cursor-pointer"
               >
-                <Archive className="w-3.5 h-3.5 text-slate-300" />
+                <Archive className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                 <span>{project.is_archived ? 'Unarchive Project' : 'Archive Project'}</span>
               </button>
               <button
@@ -392,7 +392,7 @@ export function ProjectModal({
                   const ok = await onClearChat?.(project, { onlyDone: true });
                   if (ok) onClose();
                 }}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-medium cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
               >
                 <Eraser className="w-3.5 h-3.5" />
                 <span>Clear Done Tasks</span>
@@ -403,7 +403,7 @@ export function ProjectModal({
                   const ok = await onClearChat?.(project, { onlyDone: false });
                   if (ok) onClose();
                 }}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-[var(--fg-amber)] font-semibold cursor-pointer"
               >
                 <Eraser className="w-3.5 h-3.5" />
                 <span>Clear Chat</span>
@@ -415,7 +415,7 @@ export function ProjectModal({
                 const ok = await onDeleteProject?.(project);
                 if (ok) onClose();
               }}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold cursor-pointer"
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-semibold cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete Project</span>
@@ -710,13 +710,13 @@ export function SettingsModal({
         <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2">
           <div>
             <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-              <span>Voice Dictation Language (✨)</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold uppercase tracking-wide">
+              <span>Voice Dictation Language</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-semibold uppercase tracking-wide">
                 Beta
               </span>
             </div>
             <div className="text-xs text-[var(--text-secondary)]">
-              Speech-to-text language used by the ✨ Dictate button (direct 🎤 voice recording works in any language)
+              Speech-to-text language used by live dictation (direct voice recording works in any language)
             </div>
           </div>
           <select

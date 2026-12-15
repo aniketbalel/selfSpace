@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { STATUS_STICKERS, STICKER_QUICK_EMOJIS } from '../lib/constants.js';
+import StatusIcon from './StatusIcon.jsx';
 
 export default function StickerPicker({
   currentStatus,
@@ -82,13 +83,13 @@ export default function StickerPicker({
                     onSelectStatus(s.id);
                     onClose();
                   }}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs font-medium transition cursor-pointer ${
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-medium transition cursor-pointer ${
                     active
                       ? `${styleClass} ring-2 ring-emerald-400/70`
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-primary)] hover:bg-[var(--bg-active)]'
                   }`}
                 >
-                  <span className="text-base leading-none">{s.emoji}</span>
+                  <StatusIcon status={s.id} className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{s.label}</span>
                 </button>
               );

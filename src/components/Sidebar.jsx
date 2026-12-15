@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlarmClock,
   Archive,
   Bell,
   ChevronDown,
@@ -9,6 +10,7 @@ import {
   Edit2,
   Eraser,
   FolderPlus,
+  Inbox,
   Lock,
   Mic,
   MoreHorizontal,
@@ -190,14 +192,15 @@ export default function Sidebar({
 
                 <div className="flex items-center gap-1 shrink-0">
                   {project.due_count > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold tabular-nums">
-                      ⏰ {project.due_count}
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 text-[var(--fg-rose)] text-[10px] font-bold tabular-nums">
+                      <AlarmClock className="w-2.5 h-2.5 shrink-0" />
+                      {project.due_count}
                     </span>
                   )}
                   {project.pending_count > 0 && (
                     <span
                       style={{ backgroundColor: accent }}
-                      className="min-w-[18px] h-[18px] px-1 rounded-full text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums"
+                      className="min-w-[18px] h-[18px] px-1 rounded-md text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums"
                     >
                       {project.pending_count}
                     </span>
@@ -207,7 +210,7 @@ export default function Sidebar({
 
               {project.total_tasks > 0 && (
                 <div className="mt-1 flex items-center gap-2">
-                  <div className="flex-1 h-1 rounded-full bg-black/25 overflow-hidden">
+                  <div className="flex-1 h-1 rounded-full bg-[var(--surface-elevated)] overflow-hidden">
                     <div
                       style={{ width: `${progressPct}%`, backgroundColor: accent }}
                       className="h-full rounded-full transition-all"
@@ -229,7 +232,7 @@ export default function Sidebar({
             }}
             title={`Options for ${project.name}`}
             aria-label={`Options for ${project.name}`}
-            className="mr-1.5 p-1.5 rounded-lg opacity-75 hover:opacity-100 hover:bg-black/25 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+            className="mr-1.5 p-2 rounded-lg opacity-75 hover:opacity-100 hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -276,7 +279,7 @@ export default function Sidebar({
                 setMenuProjectId(null);
                 onClearProjectChat?.(project, { onlyDone: false });
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[var(--fg-amber)] hover:bg-amber-500/15 cursor-pointer"
             >
               <Eraser className="w-3 h-3" /> Clear Chat
             </button>
@@ -286,7 +289,7 @@ export default function Sidebar({
                 setMenuProjectId(null);
                 onDeleteProject(project);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[var(--fg-rose)] hover:bg-rose-500/15 cursor-pointer"
             >
               <Trash2 className="w-3 h-3" /> Delete
             </button>
@@ -297,9 +300,9 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="w-full md:w-[350px] lg:w-[370px] shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] select-none">
+    <aside className="w-full md:w-[304px] lg:w-[348px] xl:w-[372px] shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] select-none">
       {/* Top Personal App Bar */}
-      <div className="px-3.5 py-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+      <div className="px-3.5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
             src="/icon.svg"
@@ -321,10 +324,10 @@ export default function Sidebar({
             type="button"
             onClick={onOpenCloud}
             title={isCloudConnected ? 'Personal Supabase Cloud Connected (QR & Links)' : 'Connect Your Free Supabase Cloud'}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
               isCloudConnected
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                ? 'border-emerald-500/35 bg-emerald-500/15 text-[var(--fg-emerald)] hover:bg-emerald-500/25'
+                : 'border-amber-500/35 bg-amber-500/15 text-[var(--fg-amber)] hover:bg-amber-500/25'
             }`}
           >
             <Cloud className="w-3.5 h-3.5" />
@@ -336,7 +339,7 @@ export default function Sidebar({
             onClick={onOpenSearch}
             title="Search all projects (Ctrl+K)"
             aria-label="Global search"
-            className="p-2 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-black/15 cursor-pointer"
+            className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -346,7 +349,7 @@ export default function Sidebar({
             onClick={onOpenSettings}
             title="Settings, Password, Notifications & Backup"
             aria-label="Settings"
-            className="p-2 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-black/15 cursor-pointer"
+            className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -357,7 +360,7 @@ export default function Sidebar({
               onClick={onLockNow}
               title="Lock Workspace"
               aria-label="Lock workspace"
-              className="p-2 rounded-full text-[var(--text-secondary)] hover:text-amber-300 hover:bg-black/15 cursor-pointer"
+              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--fg-amber)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Lock className="w-4 h-4" />
             </button>
@@ -365,36 +368,46 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Filter + Quick Create Row */}
+      {/* Filter + Quick Create Row (Clean 2-row responsive stack: never squishes filter input on mobile/tablet) */}
       <div className="px-3 py-2 border-b border-[var(--border-subtle)] space-y-2">
-        <div className="flex items-center gap-2">
-          <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)]">
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-            <input
-              type="text"
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Filter projects..."
-              className="w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
-            />
-          </div>
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus-within:border-emerald-500 transition">
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter projects..."
+            className="w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+          />
+          {filterText && (
+            <button
+              type="button"
+              onClick={() => setFilterText('')}
+              aria-label="Clear filter"
+              className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => onNewCategory()}
             title="Create Category"
-            className="px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)] hover:bg-[var(--bg-active)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            className="px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)] hover:bg-[var(--bg-active)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <FolderPlus className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Category</span>
+            <FolderPlus className="w-3.5 h-3.5 text-emerald-500" />
+            <span>New Category</span>
           </button>
           <button
             type="button"
             onClick={() => onNewProject(null)}
             title="Create Project"
-            className="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+            className="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>Project</span>
+            <span>New Project</span>
           </button>
         </div>
       </div>
@@ -410,7 +423,7 @@ export default function Sidebar({
             <span>Smart Views</span>
             <span className="inline-flex items-center gap-1">
               {smartCollapsed && Number(smartCounts.pending || 0) > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold tabular-nums">
+                <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-[var(--fg-amber)] text-[10px] font-semibold tabular-nums">
                   {smartCounts.pending}
                 </span>
               )}
@@ -431,16 +444,16 @@ export default function Sidebar({
                   onClick={() => onSelectSmartView('pending')}
                   className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'pending'
-                      ? 'border-amber-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      ? 'border-amber-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
                   }`}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                     <span className="truncate">Pending</span>
                   </span>
                   {Number(smartCounts.pending || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] text-[10px] font-bold tabular-nums shrink-0">
                       {smartCounts.pending}
                     </span>
                   )}
@@ -451,16 +464,16 @@ export default function Sidebar({
                   onClick={() => onSelectSmartView('reminders')}
                   className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'reminders'
-                      ? 'border-sky-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      ? 'border-sky-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
                   }`}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Bell className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <Bell className="w-3.5 h-3.5 text-sky-500 shrink-0" />
                     <span className="truncate">Reminders</span>
                   </span>
                   {Number(smartCounts.reminders || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-[10px] font-bold tabular-nums shrink-0">
                       {smartCounts.reminders}
                     </span>
                   )}
@@ -471,12 +484,12 @@ export default function Sidebar({
                   onClick={() => onSelectSmartView('starred')}
                   className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'starred'
-                      ? 'border-yellow-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      ? 'border-yellow-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
                   }`}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Star className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                    <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                     <span className="truncate">Starred</span>
                   </span>
                 </button>
@@ -486,16 +499,16 @@ export default function Sidebar({
                   onClick={() => onSelectSmartView('voice')}
                   className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'voice'
-                      ? 'border-emerald-400/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                      ? 'border-emerald-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
                   }`}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <Mic className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span className="truncate">Voice Hub</span>
                   </span>
                   {Number(smartCounts.voice || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-[10px] font-bold tabular-nums shrink-0">
                       {smartCounts.voice}
                     </span>
                   )}
@@ -514,11 +527,11 @@ export default function Sidebar({
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Clock className="w-4 h-4 text-amber-400" />
+                    <Clock className="w-4 h-4 text-amber-500" />
                     <span>All Pending &amp; Due</span>
                   </span>
                   {Number(smartCounts.pending || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] text-[11px] font-semibold tabular-nums">
                       {smartCounts.pending}
                     </span>
                   )}
@@ -534,11 +547,11 @@ export default function Sidebar({
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Bell className="w-4 h-4 text-sky-400" />
+                    <Bell className="w-4 h-4 text-sky-500" />
                     <span>Reminders</span>
                   </span>
                   {Number(smartCounts.reminders || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-[11px] font-semibold tabular-nums">
                       {smartCounts.reminders}
                     </span>
                   )}
@@ -554,7 +567,7 @@ export default function Sidebar({
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Star className="w-4 h-4 text-yellow-400" />
+                    <Star className="w-4 h-4 text-amber-500" />
                     <span>Starred &amp; Important</span>
                   </span>
                 </button>
@@ -569,11 +582,11 @@ export default function Sidebar({
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Mic className="w-4 h-4 text-emerald-400" />
+                    <Mic className="w-4 h-4 text-emerald-500" />
                     <span>Voice Notes Hub</span>
                   </span>
                   {Number(smartCounts.voice || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-[11px] font-semibold tabular-nums">
                       {smartCounts.voice}
                     </span>
                   )}
@@ -606,7 +619,7 @@ export default function Sidebar({
                     <span>{cat.icon}</span>
                     <span className="truncate">{cat.name}</span>
                     {catPending > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-black/20 text-[10px] font-semibold tabular-nums">
+                      <span className="px-1.5 py-0.2 rounded-md bg-[var(--surface-elevated)] text-[10px] font-semibold tabular-nums">
                         {catPending}
                       </span>
                     )}
@@ -617,7 +630,7 @@ export default function Sidebar({
                       type="button"
                       onClick={() => onNewProject(cat.id)}
                       title={`New project in ${cat.name}`}
-                      className="p-1 rounded hover:bg-black/20 text-emerald-400 cursor-pointer"
+                      className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-emerald-500 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -625,7 +638,7 @@ export default function Sidebar({
                       type="button"
                       onClick={() => onEditCategory(cat)}
                       title={`Edit ${cat.name}`}
-                      className="p-1 rounded hover:bg-black/20 text-[var(--text-secondary)] cursor-pointer"
+                      className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] cursor-pointer"
                     >
                       <Edit2 className="w-3 h-3" />
                     </button>
@@ -633,7 +646,7 @@ export default function Sidebar({
                       type="button"
                       onClick={() => onDeleteCategory(cat)}
                       title={`Delete ${cat.name}`}
-                      className="p-1 rounded hover:bg-black/20 text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+                      className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--fg-rose)] cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -646,7 +659,7 @@ export default function Sidebar({
                       <button
                         type="button"
                         onClick={() => onNewProject(cat.id)}
-                        className="w-full text-left px-3 py-1.5 text-[11px] text-[var(--text-muted)] hover:text-emerald-400 cursor-pointer"
+                        className="w-full text-left px-3 py-1.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--fg-emerald)] cursor-pointer"
                       >
                         + Add project to {cat.name}
                       </button>
@@ -664,14 +677,15 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => toggleCat('general')}
-                className="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)] cursor-pointer"
+                className="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 {collapsedCats.general ? (
                   <ChevronRight className="w-3.5 h-3.5" />
                 ) : (
                   <ChevronDown className="w-3.5 h-3.5" />
                 )}
-                <span>📥 General ({grouped.generalUncat.length})</span>
+                <Inbox className="w-3.5 h-3.5 shrink-0" />
+                <span>General ({grouped.generalUncat.length})</span>
               </button>
               {!collapsedCats.general && (
                 <div className="space-y-0.5 pl-1">
@@ -709,7 +723,7 @@ export default function Sidebar({
                     <button
                       type="button"
                       onClick={() => onUpdateProject(p.id, { is_archived: false })}
-                      className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-emerald-500/15 text-[var(--fg-emerald)] font-medium cursor-pointer"
                     >
                       Restore
                     </button>

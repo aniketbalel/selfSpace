@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cloud, Eye, EyeOff, HelpCircle, Lock, Unlock, User } from 'lucide-react';
+import { Cloud, Eye, EyeOff, HelpCircle, Lock, ShieldCheck, Unlock, User } from 'lucide-react';
 import WhatIsTaskChat from './WhatIsTaskChat.jsx';
 
 export default function LoginLockScreen({
@@ -121,8 +121,9 @@ export default function LoginLockScreen({
               Keep me signed in on this device
             </label>
           ) : (
-            <div className="text-[11px] text-emerald-300/90">
-              🔒 Local data is AES-256 encrypted. Password is required after refresh or lock.
+            <div className="flex items-start gap-1.5 text-[11px] text-[var(--fg-emerald)]">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>Local data is AES-256 encrypted. Password is required after refresh or lock.</span>
             </div>
           )}
         </div>

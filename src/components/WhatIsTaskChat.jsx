@@ -6,7 +6,6 @@ import {
   Mic,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Tablet,
   UserCheck,
 } from 'lucide-react';
@@ -21,9 +20,8 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
       }`}
     >
       <div className="space-y-2">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>What is TaskChat?</span>
+        <div className="inline-flex items-center px-2 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+          TaskChat Overview
         </div>
 
         <h2
@@ -95,9 +93,9 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-          <div className="p-2 rounded-xl bg-black/15 border border-[var(--border-subtle)]">
+          <div className="p-2.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)]">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <Briefcase className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <Briefcase className="w-3.5 h-3.5 text-[var(--fg-emerald)] shrink-0" />
               <span>Work &amp; Clients</span>
             </div>
             <p className="text-[var(--text-secondary)] mt-0.5">
@@ -105,9 +103,9 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
             </p>
           </div>
 
-          <div className="p-2 rounded-xl bg-black/15 border border-[var(--border-subtle)]">
+          <div className="p-2.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)]">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <UserCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <UserCheck className="w-3.5 h-3.5 text-[var(--fg-sky)] shrink-0" />
               <span>Personal &amp; Study</span>
             </div>
             <p className="text-[var(--text-secondary)] mt-0.5">
@@ -115,9 +113,9 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
             </p>
           </div>
 
-          <div className="p-2 rounded-xl bg-black/15 border border-[var(--border-subtle)]">
+          <div className="p-2.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)]">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <CheckCircle2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--fg-amber)] shrink-0" />
               <span>Solo Founders</span>
             </div>
             <p className="text-[var(--text-secondary)] mt-0.5">
@@ -128,14 +126,14 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
 
         <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--text-secondary)]">
           <span className="font-semibold text-[var(--text-primary)]">Ready on every screen:</span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
-            <Smartphone className="w-3 h-3 text-emerald-400" /> Android &amp; iOS
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
+            <Smartphone className="w-3 h-3 text-[var(--fg-emerald)]" /> Android &amp; iOS
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
-            <Tablet className="w-3 h-3 text-sky-400" /> Tablet
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
+            <Tablet className="w-3 h-3 text-[var(--fg-sky)]" /> Tablet
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
-            <Laptop className="w-3 h-3 text-amber-300" /> Windows &amp; Mac Web/PWA
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
+            <Laptop className="w-3 h-3 text-[var(--fg-amber)]" /> Windows &amp; Mac Web/PWA
           </span>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  AudioLines,
   Bell,
   Check,
   Mic,
@@ -8,10 +9,10 @@ import {
   Play,
   Plus,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import StatusIcon from './StatusIcon.jsx';
 import {
   STATUS_STICKERS,
   formatDurationMs,
@@ -775,20 +776,20 @@ export default function ChatComposer({
   };
 
   return (
-    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 sm:px-3 py-2 sm:py-2.5 space-y-2">
+    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 sm:px-3 pt-2 pb-[max(0.7rem,env(safe-area-inset-bottom))] space-y-2">
       {/* Beginner Dictation Tip */}
       {speechSupported && !dictating && showDictationHint && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-[var(--text-secondary)]">
+        <div className="flex items-start justify-between gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
           <span>
-            ✨ Voice dictation <span className="inline-block px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase tracking-wide align-middle mx-0.5">Beta</span> is set to <strong className="text-emerald-300">{activeLangMeta.fullLabel}</strong>. Change anytime in{' '}
+            Voice dictation <span className="inline-block px-1 py-0.2 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[9px] font-semibold uppercase tracking-wide align-middle mx-0.5">Beta</span> is set to <strong className="text-[var(--text-primary)]">{activeLangMeta.fullLabel}</strong>. Change anytime in{' '}
             <button
               type="button"
               onClick={() => onOpenSettings?.()}
-              className="underline text-emerald-300 hover:text-emerald-200 font-medium cursor-pointer"
+              className="underline text-[var(--text-primary)] hover:text-[var(--fg-emerald)] font-medium cursor-pointer"
             >
               Settings
             </button>{' '}
-            or the selector below. (🎤 Direct voice note works in any language.)
+            or the selector below. Direct voice notes work in any language.
           </span>
           <button
             type="button"
@@ -803,9 +804,9 @@ export default function ChatComposer({
 
       {/* Reply Preview Strip */}
       {replyTo && (
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-black/20 border-l-3 border-emerald-400 text-xs">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface-elevated)] border-l-3 border-emerald-500 text-xs">
           <div className="min-w-0">
-            <div className="font-semibold text-emerald-400">
+            <div className="font-semibold text-[var(--fg-emerald)]">
               Replying to {replyTo.type === 'voice' ? 'Voice Note' : 'Task Card'}
             </div>
             <div className="truncate text-[var(--text-secondary)]">
@@ -824,8 +825,8 @@ export default function ChatComposer({
 
       {/* Pending Attachment / WhatsApp-style Image Preview */}
       {compressingImage && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
-          <span className="w-3.5 h-3.5 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0" />
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-[var(--fg-emerald)]">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin shrink-0" />
           <span>Compressing image for fast preview &amp; storage...</span>
         </div>
       )}
@@ -836,15 +837,15 @@ export default function ChatComposer({
               <img
                 src={attachmentPreviewUrl}
                 alt={attachmentFile.name}
-                className="w-14 h-14 rounded-lg object-cover border border-[var(--border-subtle)] bg-black/30 shrink-0"
+                className="w-14 h-14 rounded-lg object-cover border border-[var(--border-subtle)] bg-black/25 shrink-0"
               />
             ) : (
-              <div className="w-10 h-10 rounded-lg bg-black/25 border border-[var(--border-subtle)] flex items-center justify-center text-base shrink-0">
-                📎
+              <div className="w-10 h-10 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] shrink-0">
+                <Paperclip className="w-4 h-4" />
               </div>
             )}
             <div className="min-w-0">
-              <div className="truncate text-emerald-200 font-medium">{attachmentFile.name}</div>
+              <div className="truncate text-[var(--text-primary)] font-medium">{attachmentFile.name}</div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)] mt-0.5">
                 {attachmentMeta?.compressed && attachmentMeta.originalSize > attachmentMeta.finalSize ? (
                   <>
@@ -852,10 +853,10 @@ export default function ChatComposer({
                       {formatBytes(attachmentMeta.originalSize)}
                     </span>
                     <span>→</span>
-                    <span className="text-emerald-300 font-semibold">
+                    <span className="text-[var(--fg-emerald)] font-semibold">
                       {formatBytes(attachmentMeta.finalSize)}
                     </span>
-                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">
+                    <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-[var(--fg-emerald)] text-[10px] font-semibold">
                       {attachmentMeta.convertedFromHeic ? 'HEIC → Compressed' : 'Compressed'}
                     </span>
                   </>
@@ -869,7 +870,7 @@ export default function ChatComposer({
             type="button"
             onClick={clearAttachment}
             aria-label="Remove attachment"
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-rose-400 hover:bg-black/20 cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--fg-rose)] hover:bg-[var(--surface-hover)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -878,14 +879,14 @@ export default function ChatComposer({
 
       {/* Mic Error Banner */}
       {micError && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs text-[var(--fg-amber)]">
           <span>{micError}</span>
           <div className="flex items-center gap-2">
             {onOpenSettings && (
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="px-2 py-1 rounded-md border border-amber-400/50 text-amber-200 font-semibold cursor-pointer"
+                className="px-2 py-1 rounded-md border border-amber-500/45 text-[var(--fg-amber)] font-semibold cursor-pointer"
               >
                 Settings
               </button>
@@ -906,8 +907,8 @@ export default function ChatComposer({
 
       {/* Reminder Preset Row */}
       {showRemindPopover && (
-        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-xl bg-black/20 border border-amber-500/30 text-xs">
-          <span className="text-amber-300 font-medium inline-flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[var(--surface-elevated)] border border-amber-500/35 text-xs">
+          <span className="text-[var(--fg-amber)] font-medium inline-flex items-center gap-1">
             <Bell className="w-3.5 h-3.5" /> Remind:
           </span>
           {[
@@ -923,7 +924,7 @@ export default function ChatComposer({
                 setRemindAt(reminderPresetIso(preset.id));
                 setShowRemindPopover(false);
               }}
-              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 cursor-pointer"
+              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)] font-medium cursor-pointer"
             >
               {preset.label}
             </button>
@@ -947,7 +948,7 @@ export default function ChatComposer({
                 setRemindAt(null);
                 setShowRemindPopover(false);
               }}
-              className="px-2 py-1 rounded-lg bg-black/25 text-[var(--text-secondary)] cursor-pointer"
+              className="px-2 py-1 rounded-lg bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               Clear
             </button>
@@ -968,11 +969,11 @@ export default function ChatComposer({
               }}
               title="Voice dictation language (Hindi & Bengali auto-convert to English letters)"
               aria-label="Dictation language"
-              className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input-field)] text-[11px] text-[var(--text-primary)] outline-none cursor-pointer"
+              className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input-field)] text-[11px] font-medium text-[var(--text-primary)] outline-none cursor-pointer"
             >
               {DICTATION_LANGS.map((l) => (
                 <option key={l.id} value={l.id}>
-                  🗣️ {l.label}
+                  {l.label}
                 </option>
               ))}
             </select>
@@ -981,10 +982,10 @@ export default function ChatComposer({
           <button
             type="button"
             onClick={() => setShowRemindPopover((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border transition cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition cursor-pointer ${
               remindAt
-                ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-medium'
-                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-amber-300'
+                ? 'border-amber-500/40 bg-amber-500/15 text-[var(--fg-amber)] font-medium'
+                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             <Bell className="w-3 h-3" />
@@ -992,24 +993,30 @@ export default function ChatComposer({
           </button>
         </div>
 
-        <div className="order-2 sm:order-1 flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="order-2 sm:order-1 flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <span className="text-[var(--text-muted)] shrink-0">Tag:</span>
           {STATUS_STICKERS.filter((s) => ['pending', 'due', 'working', 'note'].includes(s.id)).map(
-            (s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setInitialStatus(s.id)}
-                className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition cursor-pointer ${
-                  initialStatus === s.id
-                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 font-medium'
-                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <span>{s.emoji}</span>
-                <span>{s.label}</span>
-              </button>
-            )
+            (s) => {
+              const selected = initialStatus === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setInitialStatus(s.id)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition cursor-pointer ${
+                    selected
+                      ? 'bg-[var(--bg-active)] border-[var(--text-muted)] text-[var(--text-primary)] font-medium shadow-xs'
+                      : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <StatusIcon
+                    status={s.id}
+                    className="w-3 h-3 shrink-0"
+                  />
+                  <span>{s.label}</span>
+                </button>
+              );
+            }
           )}
         </div>
       </div>
@@ -1032,13 +1039,13 @@ export default function ChatComposer({
                 type="button"
                 onClick={() => toggleDictation()}
                 title="Live speech-to-text caption"
-                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] cursor-pointer shrink-0 ${
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] cursor-pointer shrink-0 ${
                   dictating
-                    ? 'bg-emerald-500/25 text-emerald-300'
-                    : 'text-[var(--text-secondary)] hover:bg-black/15'
+                    ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <AudioLines className="w-3.5 h-3.5" />
                 <span>{dictating ? 'Listening' : 'Caption'}</span>
               </button>
             )}
@@ -1133,16 +1140,16 @@ export default function ChatComposer({
                 toggleDictation(nextId);
               }}
               aria-label="Dictation language"
-              className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold outline-none cursor-pointer"
+              className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-500/15 text-[var(--fg-emerald)] text-[10px] font-semibold outline-none cursor-pointer"
             >
               {DICTATION_LANGS.map((l) => (
-                <option key={l.id} value={l.id} className="bg-slate-900 text-slate-100">
+                <option key={l.id} value={l.id} className="bg-[var(--bg-modal)] text-[var(--text-primary)]">
                   {l.label}
                 </option>
               ))}
             </select>
 
-            <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase tracking-wide">
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[9px] font-semibold uppercase tracking-wide">
               Beta
             </span>
 
@@ -1153,7 +1160,7 @@ export default function ChatComposer({
                   resetSilenceTimer();
                   startSpeechSession(activeLangMeta);
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-[var(--fg-amber)] text-xs font-semibold cursor-pointer"
               >
                 <Mic className="w-3.5 h-3.5" />
                 <span>Paused — Tap to Resume Listening</span>
@@ -1250,9 +1257,9 @@ export default function ChatComposer({
               onClick={() => setShowAttachMenu((v) => !v)}
               title="More options (Attach file or Phone voice recorder)"
               aria-label="More options"
-              className={`p-2 sm:p-2.5 rounded-full transition cursor-pointer ${
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
                 showAttachMenu
-                  ? 'bg-emerald-500/20 text-emerald-300 rotate-45'
+                  ? 'bg-emerald-500/20 text-[var(--fg-emerald)] rotate-45'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)]'
               }`}
             >
@@ -1286,10 +1293,10 @@ export default function ChatComposer({
               onClick={() => toggleDictation()}
               title="Dictate text task (Beta) — EN / Hinglish / Banglish"
               aria-label="Dictate text task (Beta)"
-              className="relative p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-emerald-300 transition cursor-pointer shrink-0"
+              className="relative w-10 h-10 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center transition cursor-pointer shrink-0"
             >
-              <Sparkles className="w-5 h-5" />
-              <span className="absolute -top-1.5 -right-1 px-1 py-[1px] rounded-full bg-amber-500 text-slate-950 text-[8px] font-extrabold uppercase leading-none shadow-sm pointer-events-none">
+              <AudioLines className="w-5 h-5" />
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1 py-[0.5px] rounded bg-[var(--bg-header)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[7px] font-semibold uppercase leading-none pointer-events-none">
                 Beta
               </span>
             </button>
@@ -1303,7 +1310,7 @@ export default function ChatComposer({
               title="Send task"
               aria-label="Send task"
               style={{ backgroundColor: accentColor }}
-              className="p-2.5 rounded-full hover:opacity-90 text-slate-950 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              className="w-10 h-10 rounded-full hover:opacity-90 text-slate-950 flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             >
               <Send className="w-5 h-5" />
             </button>
@@ -1314,7 +1321,7 @@ export default function ChatComposer({
               title="Record voice note"
               aria-label="Record voice note"
               style={{ backgroundColor: accentColor }}
-              className="p-2.5 rounded-full hover:opacity-90 text-slate-950 transition cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-full hover:opacity-90 text-slate-950 flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <Mic className="w-5 h-5" />
             </button>

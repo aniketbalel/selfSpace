@@ -38,6 +38,7 @@ import {
 } from '../lib/constants.js';
 import StickerPicker from './StickerPicker.jsx';
 import VoicePlayer from './VoicePlayer.jsx';
+import StatusIcon from './StatusIcon.jsx';
 import { convertHeicBlobToJpeg, isHeicFile } from '../lib/imageCompress.js';
 
 export default function MessageCard({
@@ -175,14 +176,14 @@ export default function MessageCard({
     >
       {/* Main Chat / Voice Card Bubble */}
       <div
-        className={`relative max-w-full sm:max-w-[68%] lg:max-w-[62%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 border border-[var(--border-subtle)] shadow-sm ${bubbleBg}`}
+        className={`relative max-w-full sm:max-w-[78%] lg:max-w-[68%] xl:max-w-[62%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 border border-[var(--border-subtle)] shadow-sm ${bubbleBg}`}
       >
         {/* Optional Project Origin Chip (Smart Views & Search) */}
         {showProjectBadge && message.project_name && (
           <button
             type="button"
             onClick={() => onJumpToProject?.(message.project_id, message.id)}
-            className="mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-black/20 hover:bg-black/30 text-[var(--text-primary)] cursor-pointer"
+            className="mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer"
           >
             <span>{message.project_icon || '📁'}</span>
             <span>{message.project_name}</span>
@@ -195,11 +196,11 @@ export default function MessageCard({
           <button
             type="button"
             onClick={() => onJumpToMessage?.(message.reply_to.id)}
-            className="w-full text-left mb-2 px-2.5 py-1.5 rounded-lg bg-black/20 border-l-3 border-emerald-400 text-xs hover:bg-black/30 transition cursor-pointer"
+            className="w-full text-left mb-2 px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border-l-3 border-emerald-500 text-xs hover:bg-[var(--surface-hover)] transition cursor-pointer"
           >
-            <div className="font-semibold text-emerald-400 text-[11px]">
+            <div className="font-semibold text-[var(--fg-emerald)] text-[11px]">
               {message.reply_to.type === 'voice'
-                ? `🎤 Voice note (${formatDurationMs(message.reply_to.duration_ms)})`
+                ? `Voice note (${formatDurationMs(message.reply_to.duration_ms)})`
                 : 'Replying to task'}
             </div>
             <div className="truncate text-[var(--text-secondary)]">
@@ -445,8 +446,8 @@ export default function MessageCard({
               <span
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-medium ${
                   remindDue
-                    ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50'
-                    : 'bg-sky-500/15 text-sky-300'
+                    ? 'bg-amber-500/20 text-[var(--fg-amber)] ring-1 ring-amber-500/45'
+                    : 'bg-sky-500/15 text-[var(--fg-sky)]'
                 }`}
               >
                 <Bell className="w-3 h-3" />
@@ -457,8 +458,8 @@ export default function MessageCard({
               <span
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-medium ${
                   overdue
-                    ? 'bg-rose-500/20 text-rose-300'
-                    : 'bg-amber-500/15 text-amber-300'
+                    ? 'bg-rose-500/20 text-[var(--fg-rose)]'
+                    : 'bg-amber-500/15 text-[var(--fg-amber)]'
                 }`}
               >
                 <Calendar className="w-3 h-3" />
@@ -466,12 +467,12 @@ export default function MessageCard({
               </span>
             )}
             {message.is_pinned && (
-              <span className="inline-flex items-center gap-0.5 text-emerald-400" title="Pinned">
+              <span className="inline-flex items-center gap-0.5 text-emerald-500" title="Pinned">
                 <Pin className="w-3 h-3 fill-current" />
               </span>
             )}
             {message.is_starred && (
-              <span className="inline-flex items-center gap-0.5 text-amber-400" title="Starred">
+              <span className="inline-flex items-center gap-0.5 text-amber-500" title="Starred">
                 <Star className="w-3 h-3 fill-current" />
               </span>
             )}
@@ -482,7 +483,7 @@ export default function MessageCard({
             {message.__pending ? (
               <span
                 title={message.__pendingLabel || 'Saving...'}
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300"
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--fg-amber)]"
               >
                 <Clock className="w-3 h-3 animate-spin" />
                 <span>{message.__pendingLabel || 'Saving...'}</span>
@@ -490,20 +491,20 @@ export default function MessageCard({
             ) : message.__queuedOffline ? (
               <span
                 title="Saved temporarily offline — will auto-sync to Cloud when internet returns"
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300"
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--fg-sky)]"
               >
                 <Clock className="w-3 h-3" />
                 <span>Offline · Auto-sync</span>
               </span>
             ) : message.__failed ? (
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-rose-300">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[var(--fg-rose)]">
                 <AlertCircle className="w-3 h-3" />
                 <span>Failed</span>
                 {onRetrySend && (
                   <button
                     type="button"
                     onClick={() => onRetrySend(message)}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 cursor-pointer"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 text-[var(--fg-rose)] cursor-pointer"
                   >
                     <RotateCcw className="w-2.5 h-2.5" /> Retry
                   </button>
@@ -521,7 +522,7 @@ export default function MessageCard({
                   setShowMoveMenu(false);
                 }}
                 aria-label="Card actions"
-                className="p-0.5 rounded hover:bg-black/20 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="p-1.5 -mr-1 -my-0.5 rounded-md hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <MoreVertical className="w-3.5 h-3.5" />
               </button>
@@ -538,7 +539,7 @@ export default function MessageCard({
                 onReply(message);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Reply className="w-3.5 h-3.5" /> Reply
             </button>
@@ -549,7 +550,7 @@ export default function MessageCard({
                 setShowDueMenu(false);
                 setShowMoveMenu(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 text-amber-300 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--fg-amber)] cursor-pointer"
             >
               <Bell className="w-3.5 h-3.5" /> Remind
             </button>
@@ -560,7 +561,7 @@ export default function MessageCard({
                 setShowRemindMenu(false);
                 setShowMoveMenu(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Calendar className="w-3.5 h-3.5" /> Due
             </button>
@@ -570,7 +571,7 @@ export default function MessageCard({
                 onUpdate(message.id, { is_pinned: !message.is_pinned });
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Pin className="w-3.5 h-3.5" /> {message.is_pinned ? 'Unpin' : 'Pin'}
             </button>
@@ -580,7 +581,7 @@ export default function MessageCard({
                 onUpdate(message.id, { is_starred: !message.is_starred });
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Star className="w-3.5 h-3.5" /> {message.is_starred ? 'Unstar' : 'Star'}
             </button>
@@ -590,7 +591,7 @@ export default function MessageCard({
                 setAddingStep(true);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <CheckSquare className="w-3.5 h-3.5" /> + Step
             </button>
@@ -601,7 +602,7 @@ export default function MessageCard({
                 setEditing(true);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" /> Edit
             </button>
@@ -613,7 +614,7 @@ export default function MessageCard({
                   setShowDueMenu(false);
                   setShowRemindMenu(false);
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/15 hover:bg-black/25 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" /> Move
               </button>
@@ -624,7 +625,7 @@ export default function MessageCard({
                 onDelete(message.id);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 text-[var(--fg-rose)] hover:bg-rose-500/25 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
@@ -640,15 +641,15 @@ export default function MessageCard({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => {
-                      onUpdate(message.id, {
-                        remind_at: reminderPresetIso(preset.id),
-                        reminded_at: null,
-                      });
-                      setMenuOpen(false);
-                    }}
-                    className="px-2 py-1 rounded bg-amber-500/20 text-amber-200 cursor-pointer"
-                  >
+                      onClick={() => {
+                        onUpdate(message.id, {
+                          remind_at: reminderPresetIso(preset.id),
+                          reminded_at: null,
+                        });
+                        setMenuOpen(false);
+                      }}
+                      className="px-2 py-1 rounded bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
+                    >
                     {preset.label}
                   </button>
                 ))}
@@ -671,7 +672,7 @@ export default function MessageCard({
                       onUpdate(message.id, { remind_at: null, reminded_at: null });
                       setMenuOpen(false);
                     }}
-                    className="px-2 py-1 rounded bg-black/20 text-[var(--text-secondary)] cursor-pointer"
+                    className="px-2 py-1 rounded bg-[var(--surface-elevated)] text-[var(--text-secondary)] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -687,7 +688,7 @@ export default function MessageCard({
                     onUpdate(message.id, { due_at: todayIsoDate() });
                     setMenuOpen(false);
                   }}
-                  className="px-2 py-1 rounded bg-amber-500/20 text-amber-300 cursor-pointer"
+                  className="px-2 py-1 rounded bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
                 >
                   Today
                 </button>
@@ -697,7 +698,7 @@ export default function MessageCard({
                     onUpdate(message.id, { due_at: offsetIsoDate(1) });
                     setMenuOpen(false);
                   }}
-                  className="px-2 py-1 rounded bg-sky-500/20 text-sky-300 cursor-pointer"
+                  className="px-2 py-1 rounded bg-sky-500/20 text-[var(--fg-sky)] font-medium cursor-pointer"
                 >
                   Tomorrow
                 </button>
@@ -707,7 +708,7 @@ export default function MessageCard({
                     onUpdate(message.id, { due_at: offsetIsoDate(7) });
                     setMenuOpen(false);
                   }}
-                  className="px-2 py-1 rounded bg-violet-500/20 text-violet-300 cursor-pointer"
+                  className="px-2 py-1 rounded bg-violet-500/20 text-[var(--fg-violet)] font-medium cursor-pointer"
                 >
                   +7 Days
                 </button>
@@ -727,7 +728,7 @@ export default function MessageCard({
                       onUpdate(message.id, { due_at: null });
                       setMenuOpen(false);
                     }}
-                    className="px-2 py-1 rounded bg-black/20 text-[var(--text-secondary)] cursor-pointer"
+                    className="px-2 py-1 rounded bg-[var(--surface-elevated)] text-[var(--text-secondary)] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -748,7 +749,7 @@ export default function MessageCard({
                         onMove(message.id, p.id);
                         setMenuOpen(false);
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-black/20 hover:bg-emerald-500/20 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--surface-elevated)] hover:bg-emerald-500/20 cursor-pointer"
                     >
                       <span>{p.icon}</span>
                       <span>{p.name}</span>
@@ -780,10 +781,10 @@ export default function MessageCard({
         <button
           type="button"
           onClick={() => setPickerOpen(true)}
-          title="Change task status sticker"
-          className={`sticker-pop inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-medium transition cursor-pointer ${statusPillClass}`}
+          title="Change task status"
+          className={`sticker-pop inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium transition cursor-pointer ${statusPillClass}`}
         >
-          <span>{statusMeta.emoji}</span>
+          <StatusIcon status={message.status || 'pending'} className="w-3 h-3 shrink-0" />
           <span>{statusMeta.shortLabel}</span>
         </button>
 

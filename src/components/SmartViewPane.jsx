@@ -48,17 +48,17 @@ export default function SmartViewPane({
 
   return (
     <section className="flex-1 h-full flex flex-col min-w-0 bg-[var(--bg-chat)]">
-      <header className="px-3 sm:px-4 py-3 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center gap-3">
+      <header className="px-3 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center gap-3">
         <button
           type="button"
           onClick={onBackMobile}
           aria-label="Back to projects"
-          className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/15 text-[var(--text-primary)] cursor-pointer"
+          className="md:hidden p-2 -ml-1.5 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
 
-        <div className="w-10 h-10 rounded-full bg-black/20 border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
           <Icon className={`w-5 h-5 ${meta.colorClass}`} />
         </div>
 
@@ -67,7 +67,7 @@ export default function SmartViewPane({
             <h2 className="font-bold text-sm sm:text-base text-[var(--text-primary)] truncate">
               {meta.title}
             </h2>
-            <span className="px-2 py-0.5 rounded-full bg-black/20 text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+            <span className="px-2 py-0.5 rounded-md bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
               {messages.length}
             </span>
           </div>
@@ -75,18 +75,21 @@ export default function SmartViewPane({
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4">
+        <div className="max-w-5xl mx-auto w-full space-y-3">
         {loading && messages.length === 0 ? (
           <div className="py-16 text-center text-xs text-[var(--text-secondary)]">
             Loading across projects...
           </div>
         ) : messages.length === 0 ? (
-          <div className="max-w-md mx-auto my-12 p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/90 text-center space-y-2">
-            <div className="text-3xl">✨</div>
+          <div className="max-w-md mx-auto my-12 p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/95 text-center space-y-2.5 shadow-sm">
+            <div className="w-11 h-11 rounded-2xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center mx-auto">
+              <Icon className={`w-5 h-5 ${meta.colorClass}`} />
+            </div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
               All clear in {meta.title}
             </h3>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               Cards matching this view from any project will show up here automatically.
             </p>
           </div>
@@ -109,6 +112,7 @@ export default function SmartViewPane({
             />
           ))
         )}
+        </div>
       </div>
     </section>
   );

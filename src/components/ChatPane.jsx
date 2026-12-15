@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   Check,
   CheckSquare,
@@ -8,6 +9,7 @@ import {
   Download,
   Edit2,
   Eraser,
+  Mic,
   MoreVertical,
   Pin,
   Search,
@@ -18,16 +20,17 @@ import {
 import { formatDateDivider, getDateKey } from '../lib/constants.js';
 import ChatComposer from './ChatComposer.jsx';
 import MessageCard from './MessageCard.jsx';
+import StatusIcon from './StatusIcon.jsx';
 
 const FILTER_CHIPS = [
   { id: 'all', label: 'All' },
-  { id: 'pending', label: '⏳ Pending' },
-  { id: 'working', label: '🔄 Working' },
-  { id: 'due', label: '⏰ Due' },
-  { id: 'done', label: '✅ Done' },
-  { id: 'not_happened', label: '❌ Not Happened' },
-  { id: 'voice', label: '🎤 Voice' },
-  { id: 'pinned', label: '📌 Pinned' },
+  { id: 'pending', label: 'Pending' },
+  { id: 'working', label: 'Working' },
+  { id: 'due', label: 'Due' },
+  { id: 'done', label: 'Done' },
+  { id: 'not_happened', label: 'Not Happened' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'pinned', label: 'Pinned' },
 ];
 
 export default function ChatPane({
@@ -67,11 +70,20 @@ export default function ChatPane({
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const listEndRef = useRef(null);
+  const scrollContainerRef = useRef(null);
   const prevLenRef = useRef(0);
   const prevProjectIdRef = useRef(null);
   const headerMenuRef = useRef(null);
+
+  const handleChatScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 240);
+  };
 
   const pinnedMessages = useMemo(() => messages.filter((m) => m.is_pinned), [messages]);
   const projectCategory = useMemo(
@@ -172,20 +184,20 @@ export default function ChatPane({
   const accentColor = project?.color || '#10b981';
 
   return (
-    <section className="flex-1 h-full flex flex-col min-w-0 bg-[var(--bg-chat)]">
+    <section className="flex-1 h-full flex flex-col min-w-0 relative bg-[var(--bg-chat)]">
       <header
         style={{
           borderTop: `3px solid ${accentColor}`,
           borderBottomColor: `${accentColor}44`,
         }}
-        className="px-3 sm:px-4 py-2.5 bg-[var(--bg-header)] border-b flex items-center justify-between gap-2"
+        className="px-3 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--bg-header)] border-b flex items-center justify-between gap-2"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBackMobile}
             aria-label="Back to projects"
-            className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/15 text-[var(--text-primary)] cursor-pointer shrink-0"
+            className="md:hidden p-2 -ml-1.5 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -194,7 +206,7 @@ export default function ChatPane({
             type="button"
             onClick={() => onEditProject(project)}
             title="Open project details, clear chat, or delete"
-            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl px-1 py-0.5 -mx-1 hover:bg-black/15 transition cursor-pointer"
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl px-1.5 py-0.5 -mx-1 hover:bg-[var(--surface-hover)] transition cursor-pointer"
           >
             <div
               style={{
@@ -216,7 +228,7 @@ export default function ChatPane({
                   {project.name}
                 </h2>
                 {projectCategory && (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/20 text-[11px] text-[var(--text-secondary)]">
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--surface-elevated)] text-[11px] text-[var(--text-secondary)]">
                     <span>{projectCategory.icon}</span>
                     <span>{projectCategory.name}</span>
                   </span>
@@ -224,7 +236,7 @@ export default function ChatPane({
                 {project.total_tasks > 0 && (
                   <span
                     style={{ backgroundColor: `${accentColor}24`, color: accentColor }}
-                    className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums"
+                    className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums"
                   >
                     {project.done_count}/{project.total_tasks} Done
                   </span>
@@ -242,11 +254,12 @@ export default function ChatPane({
           <button
             type="button"
             onClick={() => setShowSearchBar((v) => !v)}
+            aria-label="Filter messages in this project"
             title="Filter messages in this project"
-            className={`p-2 rounded-full transition cursor-pointer ${
+            className={`p-2 rounded-lg transition cursor-pointer ${
               showSearchBar || searchQuery
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : 'text-[var(--text-secondary)] hover:bg-black/15 hover:text-[var(--text-primary)]'
+                ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Search className="w-4 h-4" />
@@ -258,10 +271,10 @@ export default function ChatPane({
               onClick={() => setHeaderMenuOpen((v) => !v)}
               title="Project options (Info, Select, Export, Clear Chat, Delete)"
               aria-label="Project options"
-              className={`p-2 rounded-full transition cursor-pointer ${
+              className={`p-2 rounded-lg transition cursor-pointer ${
                 headerMenuOpen
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'text-[var(--text-secondary)] hover:bg-black/15 hover:text-[var(--text-primary)]'
+                  ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               <MoreVertical className="w-4 h-4" />
@@ -429,7 +442,7 @@ export default function ChatPane({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {FILTER_CHIPS.map((chip) => {
             const active = filter === chip.id;
             return (
@@ -442,13 +455,14 @@ export default function ChatPane({
                     ? { backgroundColor: accentColor, borderColor: accentColor }
                     : undefined
                 }
-                className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer ${
                   active
                     ? 'text-slate-950 font-semibold'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                {chip.label}
+                {chip.id !== 'all' && <StatusIcon status={chip.id} className="w-3 h-3 shrink-0" />}
+                <span>{chip.label}</span>
               </button>
             );
           })}
@@ -465,7 +479,7 @@ export default function ChatPane({
                 ? jumpToMessage(pinnedMessages[0].id)
                 : setPinsExpanded((v) => !v)
             }
-            className="w-full flex items-center justify-between gap-2 text-emerald-300 font-medium cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 text-[var(--fg-emerald)] font-medium cursor-pointer"
           >
             <span className="flex items-center gap-1.5 truncate">
               <Pin className="w-3.5 h-3.5 fill-current shrink-0" />
@@ -486,9 +500,15 @@ export default function ChatPane({
                   key={pm.id}
                   type="button"
                   onClick={() => jumpToMessage(pm.id)}
-                  className="block w-full text-left truncate text-[var(--text-primary)] hover:text-emerald-300 cursor-pointer"
+                  className="flex items-center gap-1.5 w-full text-left truncate text-[var(--text-primary)] hover:text-[var(--fg-emerald)] cursor-pointer"
                 >
-                  • {pm.content || '🎤 Voice note'}
+                  {pm.content ? (
+                    <span className="truncate">• {pm.content}</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+                      <Mic className="w-3 h-3 shrink-0" /> Voice note
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -497,13 +517,18 @@ export default function ChatPane({
       )}
 
       {/* WhatsApp-Style Chat Stream */}
-      <div className="flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4 space-y-3">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleChatScroll}
+        className="relative flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4"
+      >
+        <div className="max-w-5xl mx-auto w-full space-y-3">
         {loading && messages.length === 0 ? (
           <div className="py-16 text-center text-xs text-[var(--text-secondary)]">
             Loading project tasks...
           </div>
         ) : messages.length === 0 ? (
-          <div className="max-w-md mx-auto my-12 p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/90 text-center space-y-2 shadow-sm">
+          <div className="max-w-md mx-auto my-12 p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/95 text-center space-y-2 shadow-sm">
             {!project.icon || project.icon === '📁' ? (
               <img
                 src="/icon.svg"
@@ -519,7 +544,7 @@ export default function ChatPane({
                 : `Start adding tasks to ${project.name}`}
             </h3>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Type a task, press the Mic button to drop a voice note, or attach a 🔔 reminder. React with stickers right beside every card!
+              Type a task, tap the Mic button to drop a voice note, or schedule a reminder. React with stickers beside any card.
             </p>
           </div>
         ) : (
@@ -531,7 +556,7 @@ export default function ChatPane({
               <div key={msg.id} className="space-y-3">
                 {showDivider && (
                   <div className="flex justify-center my-2">
-                    <span className="px-3 py-1 rounded-full text-[11px] font-medium bg-[var(--bg-header)]/90 border border-[var(--border-subtle)] text-[var(--text-secondary)] shadow-sm">
+                    <span className="px-3 py-1 rounded-md text-[11px] font-medium bg-[var(--bg-header)]/95 border border-[var(--border-subtle)] text-[var(--text-secondary)] shadow-xs">
                       {formatDateDivider(msg.created_at)}
                     </span>
                   </div>
@@ -543,10 +568,10 @@ export default function ChatPane({
                       type="button"
                       onClick={() => toggleSelectMessage(msg.id)}
                       aria-label={selectedIds.has(msg.id) ? 'Deselect message' : 'Select message'}
-                      className="mt-2 p-1 rounded-lg text-[var(--text-secondary)] hover:text-white cursor-pointer shrink-0"
+                      className="mt-2 p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                     >
                       {selectedIds.has(msg.id) ? (
-                        <CheckSquare className="w-5 h-5 text-emerald-400" />
+                        <CheckSquare className="w-5 h-5 text-emerald-500" />
                       ) : (
                         <Square className="w-5 h-5" />
                       )}
@@ -574,6 +599,21 @@ export default function ChatPane({
           })
         )}
         <div ref={listEndRef} />
+        </div>
+
+        {showScrollBottom && messages.length > 0 && (
+          <div className="sticky bottom-3 flex justify-end pointer-events-none pr-1">
+            <button
+              type="button"
+              onClick={() => listEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              aria-label="Scroll to latest tasks"
+              title="Jump to latest"
+              className="pointer-events-auto w-9 h-9 rounded-full bg-[var(--bg-header)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-active)] shadow-lg flex items-center justify-center transition cursor-pointer"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Chat & Voice Composer */}
