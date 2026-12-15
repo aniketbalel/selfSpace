@@ -73,6 +73,7 @@ function computeSarvamWave(level, tick, count = SARVAM_BAR_COUNT) {
 
 export default function ChatComposer({
   projectName,
+  accentColor = '#10b981',
   replyTo,
   dictationLangId = 'en-IN',
   onChangeDictationLang,
@@ -97,6 +98,7 @@ export default function ChatComposer({
 
   // Live voice dictation state (Sarvam AI style)
   const [dictating, setDictating] = useState(false);
+  const [dictationPaused, setDictationPaused] = useState(false);
   const [sarvamBars, setSarvamBars] = useState(() => computeSarvamWave(20, 0));
   const [showDictationHint, setShowDictationHint] = useState(
     () => localStorage.getItem(DICTATION_HINT_KEY) !== '1'
@@ -126,6 +128,8 @@ export default function ChatComposer({
   const silenceTimerRef = useRef(null);
   const speechRestartTimerRef = useRef(null);
   const lastSpeechActivityRef = useRef(0);
+  const noSpeechFlagRef = useRef(false);
+  const hadSpeechInSessionRef = useRef(false);
   const speechPulseRef = useRef(18);
   const sarvamAnimRef = useRef(null);
   const sarvamStreamRef = useRef(null);
@@ -207,6 +211,7 @@ export default function ChatComposer({
     if (discardDraft) {
       setText(initialDraftBeforeDictationRef.current.trim());
     }
+    setDictationPaused(false);
     setDictating(false);
   };
 
@@ -374,42 +379,58 @@ export default function ChatComposer({
     if (!SpeechRec || !dictatingIntentRef.current) return;
 
     const rec = new SpeechRec();
-    rec.continuous = !isMobileTouchDevice();
+    // Always keep continuous=true so mobile doesn't stop & beep on every short pause
+    rec.continuous = true;
     rec.interimResults = true;
+    rec.maxAlternatives = 1;
     rec.lang = langMeta.speechLang;
+
     const latest = String(textLatestRef.current || '').trim();
     const baseText = latest ? `${latest} ` : '';
     speechBeforeTextRef.current = baseText;
-    speechPulseRef.current = 38;
+    noSpeechFlagRef.current = false;
+    hadSpeechInSessionRef.current = false;
+    speechPulseRef.current = 32;
     speechRef.current = rec;
+    setDictationPaused(false);
 
-    rec.onsoundstart = () => {
-      if (speechRef.current === rec) {
-        speechPulseRef.current = 75;
-        resetSilenceTimer();
-      }
-    };
+    // Use speechstart (not soundstart) so background fan/room noise doesn't trigger wave or timer
     rec.onspeechstart = () => {
       if (speechRef.current === rec) {
-        speechPulseRef.current = 88;
+        hadSpeechInSessionRef.current = true;
+        speechPulseRef.current = 86;
         resetSilenceTimer();
       }
     };
+
     rec.onresult = (e) => {
       if (speechRef.current !== rec) return;
-      speechPulseRef.current = 94;
       const parts = [];
+      let prevClean = '';
       for (let i = 0; i < e.results.length; i++) {
-        const piece = String(e.results[i]?.[0]?.transcript || '').trim();
-        if (piece) parts.push(piece);
+        const res = e.results[i];
+        const alt = res?.[0];
+        const piece = String(alt?.transcript || '').trim();
+        if (!piece) continue;
+        // Ignore ultra-low confidence interim noise artifacts if browser reports confidence
+        if (!res.isFinal && typeof alt.confidence === 'number' && alt.confidence > 0 && alt.confidence < 0.25) {
+          continue;
+        }
+        // Dedupe consecutive identical finalized segments seen on some Android Chrome builds
+        if (piece.toLowerCase() === prevClean.toLowerCase()) continue;
+        prevClean = piece;
+        parts.push(piece);
       }
-      const transcript = parts.join(' ');
-      if (transcript) {
-        resetSilenceTimer();
-      }
+      const transcript = parts.join(' ').trim();
+      if (!transcript) return;
+
+      hadSpeechInSessionRef.current = true;
+      speechPulseRef.current = 94;
+      resetSilenceTimer();
       const formatted = langMeta.romanize ? transliterateToRoman(transcript) : transcript;
       setText(`${baseText}${formatted}`.trim());
     };
+
     rec.onerror = (e) => {
       if (speechRef.current !== rec) return;
       const code = e?.error;
@@ -428,8 +449,11 @@ export default function ChatComposer({
         stopSpeech(false);
         return;
       }
-      // For 'no-speech' / 'aborted', keep waiting up to 60s via onend restart
+      if (code === 'no-speech' || code === 'aborted') {
+        noSpeechFlagRef.current = true;
+      }
     };
+
     rec.onend = () => {
       if (speechRef.current !== rec) return;
       speechRef.current = null;
@@ -440,12 +464,21 @@ export default function ChatComposer({
         stopSpeech(false);
         return;
       }
+
+      // On Android/mobile, avoid restarting in a loop on no-speech (prevents repeated OS start beep)
+      if (isMobileTouchDevice() && noSpeechFlagRef.current && !hadSpeechInSessionRef.current) {
+        setDictationPaused(true);
+        speechPulseRef.current = 12;
+        return;
+      }
+
+      const delay = isMobileTouchDevice() ? 350 : 120;
       if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
       speechRestartTimerRef.current = setTimeout(() => {
         if (dictatingIntentRef.current) {
           startSpeechSession(langMeta);
         }
-      }, 150);
+      }, delay);
     };
 
     try {
@@ -905,7 +938,10 @@ export default function ChatComposer({
         </div>
       ) : dictating ? (
         /* MODE 2: Sarvam AI Style Voice Dictation Card */
-        <div className="rounded-2xl bg-[var(--bg-input-field)] border border-emerald-500/45 px-3 py-2.5 space-y-2 shadow-sm">
+        <div
+          style={{ borderColor: `${accentColor}77` }}
+          className="rounded-2xl bg-[var(--bg-input-field)] border px-3 py-2.5 space-y-2 shadow-sm"
+        >
           <textarea
             ref={textareaRef}
             value={text}
@@ -917,7 +953,11 @@ export default function ChatComposer({
               }
             }}
             rows={1}
-            placeholder={`Listening in ${activeLangMeta.fullLabel} (waits up to 1m in silence)...`}
+            placeholder={
+              dictationPaused
+                ? 'Paused during silence (avoids repeated phone mic beeps) — tap Resume or ✓ Done'
+                : `Listening in ${activeLangMeta.fullLabel} (waits up to 1m in silence)...`
+            }
             className="w-full min-h-[28px] resize-none bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none leading-relaxed"
           />
 
@@ -939,20 +979,34 @@ export default function ChatComposer({
               ))}
             </select>
 
-            {/* Sarvam AI symmetrical center-weighted sound wave */}
-            <div className="flex-1 flex items-center justify-center gap-[2px] h-7 overflow-hidden">
-              {sarvamBars.map((h, i) => (
-                <span
-                  key={i}
-                  style={{ height: `${h}%` }}
-                  className={`w-[2px] min-h-[2px] rounded-full transition-all duration-75 ${
-                    h > 18
-                      ? 'bg-[var(--text-primary)]/90'
-                      : 'bg-[var(--text-secondary)]/45'
-                  }`}
-                />
-              ))}
-            </div>
+            {dictationPaused ? (
+              <button
+                type="button"
+                onClick={() => {
+                  resetSilenceTimer();
+                  startSpeechSession(activeLangMeta);
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold cursor-pointer"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span>Paused — Tap to Resume Listening</span>
+              </button>
+            ) : (
+              /* Sarvam AI symmetrical center-weighted sound wave */
+              <div className="flex-1 flex items-center justify-center gap-[2px] h-7 overflow-hidden">
+                {sarvamBars.map((h, i) => (
+                  <span
+                    key={i}
+                    style={{ height: `${h}%` }}
+                    className={`w-[2px] min-h-[2px] rounded-full transition-all duration-75 ${
+                      h > 18
+                        ? 'bg-[var(--text-primary)]/90'
+                        : 'bg-[var(--text-secondary)]/45'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
 
             <button
               type="button"
@@ -1059,7 +1113,7 @@ export default function ChatComposer({
             <button
               type="button"
               onClick={() => toggleDictation()}
-              title="Dictate text task (EN / Hinglish / Banglish)"
+              title="Dictate text task (EN / Hinglish / Banglish / Odia)"
               aria-label="Dictate text task"
               className="p-2 sm:p-2.5 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-emerald-300 transition cursor-pointer shrink-0"
             >
@@ -1074,7 +1128,8 @@ export default function ChatComposer({
               disabled={sending}
               title="Send task"
               aria-label="Send task"
-              className="p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              style={{ backgroundColor: accentColor }}
+              className="p-2.5 rounded-full hover:opacity-90 text-slate-950 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             >
               <Send className="w-5 h-5" />
             </button>
@@ -1084,7 +1139,8 @@ export default function ChatComposer({
               onClick={startLiveRecording}
               title="Record voice note"
               aria-label="Record voice note"
-              className="p-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer shrink-0"
+              style={{ backgroundColor: accentColor }}
+              className="p-2.5 rounded-full hover:opacity-90 text-slate-950 transition cursor-pointer shrink-0"
             >
               <Mic className="w-5 h-5" />
             </button>

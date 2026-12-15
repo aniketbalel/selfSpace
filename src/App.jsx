@@ -896,19 +896,71 @@ export default function App() {
 
   const handleUpdateMessage = async (id, payload) => {
     lastLocalWriteTsRef.current = Date.now();
-    const msg = await manager.getStore().updateMessage(id, payload);
-    if (msg) {
-      setMessages((prev) => prev.map((m) => (m.id === id ? msg : m)));
-      applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? msg : m)));
+    const prevSnapshot = messages.find((m) => m.id === id) || null;
+    const optimisticPatch = { ...payload };
+    if (payload.content !== undefined) {
+      optimisticPatch.content = String(payload.content).trim();
+      optimisticPatch.edited_at = new Date().toISOString();
+    }
+
+    if (prevSnapshot) {
+      const optimisticMsg = { ...prevSnapshot, ...optimisticPatch };
+      setMessages((prev) => prev.map((m) => (m.id === id ? optimisticMsg : m)));
+      applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? optimisticMsg : m)));
+    }
+
+    try {
+      const msg = await manager.getStore().updateMessage(id, payload);
+      if (msg) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, ...msg, reactions: msg.reactions || m.reactions, reply_to: msg.reply_to !== undefined ? msg.reply_to : m.reply_to } : m))
+        );
+        applyLocalMetaUpdate((prevAll) =>
+          prevAll.map((m) => (m.id === id ? { ...m, ...msg, reactions: msg.reactions || m.reactions, reply_to: msg.reply_to !== undefined ? msg.reply_to : m.reply_to } : m))
+        );
+      }
+    } catch (err) {
+      if (prevSnapshot) {
+        setMessages((prev) => prev.map((m) => (m.id === id ? prevSnapshot : m)));
+        applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? prevSnapshot : m)));
+      }
+      throw err;
     }
   };
 
   const handleToggleReaction = async (id, stickerId) => {
     lastLocalWriteTsRef.current = Date.now();
-    const msg = await manager.getStore().toggleReaction(id, stickerId);
-    if (msg) {
-      setMessages((prev) => prev.map((m) => (m.id === id ? msg : m)));
-      applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? msg : m)));
+    const prevSnapshot = messages.find((m) => m.id === id) || null;
+    const stickerObj = stickers.find((s) => s.id === stickerId);
+
+    const applyToggle = (list) =>
+      list.map((m) => {
+        if (m.id !== id) return m;
+        const cur = Array.isArray(m.reactions) ? m.reactions : [];
+        const exists = cur.some((r) => r.id === stickerId);
+        const nextReactions = exists
+          ? cur.filter((r) => r.id !== stickerId)
+          : stickerObj
+            ? [...cur, stickerObj]
+            : cur;
+        return { ...m, reactions: nextReactions };
+      });
+
+    // Instant 0ms optimistic reaction update
+    setMessages((prev) => applyToggle(prev));
+    applyLocalMetaUpdate((prevAll) => applyToggle(prevAll));
+
+    try {
+      const res = await manager.getStore().toggleReaction(id, stickerId);
+      if (res && Array.isArray(res.reactions)) {
+        setMessages((prev) => prev.map((m) => (m.id === id ? res : m)));
+        applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? res : m)));
+      }
+    } catch {
+      if (prevSnapshot) {
+        setMessages((prev) => prev.map((m) => (m.id === id ? prevSnapshot : m)));
+        applyLocalMetaUpdate((prevAll) => prevAll.map((m) => (m.id === id ? prevSnapshot : m)));
+      }
     }
   };
 

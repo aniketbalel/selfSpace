@@ -236,6 +236,9 @@ test('9. transliterateToRoman converts Hindi (Devanagari) & Bengali to readable 
   const bn = transliterateToRoman('আমি কাল কাজ করব');
   assert.ok(/^[a-z\s]+$/i.test(bn), `Expected pure Latin letters, got: ${bn}`);
 
+  const od = transliterateToRoman('କାମ ଶେଷ କର');
+  assert.equal(od, 'kaam shesh kar');
+
   // Preserves English text untouched
   assert.equal(transliterateToRoman('Call client at 5 PM'), 'Call client at 5 PM');
 });

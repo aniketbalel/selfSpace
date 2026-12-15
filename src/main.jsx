@@ -12,9 +12,14 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+const isProdWebHost =
+  typeof window !== 'undefined' &&
+  !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+  !/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />
-    <Analytics />
+    {isProdWebHost && <Analytics />}
   </StrictMode>
 );

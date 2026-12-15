@@ -105,6 +105,7 @@ export default function Sidebar({
 
   const renderProjectRow = (project) => {
     const isSelected = activeView?.kind === 'project' && activeView.projectId === project.id;
+    const accent = project.color || '#10b981';
     const progressPct =
       project.total_tasks > 0 ? Math.round((project.done_count / project.total_tasks) * 100) : 0;
     const menuOpen = menuProjectId === project.id;
@@ -112,6 +113,10 @@ export default function Sidebar({
     return (
       <div key={project.id} className="relative group">
         <div
+          style={{
+            borderLeft: `3px solid ${isSelected ? accent : `${accent}66`}`,
+            backgroundColor: isSelected ? `${accent}18` : undefined,
+          }}
           className={`flex items-center gap-1 rounded-xl transition ${
             isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
           }`}
@@ -160,7 +165,10 @@ export default function Sidebar({
                     </span>
                   )}
                   {project.pending_count > 0 && (
-                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    <span
+                      style={{ backgroundColor: accent }}
+                      className="min-w-[18px] h-[18px] px-1 rounded-full text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums"
+                    >
                       {project.pending_count}
                     </span>
                   )}
@@ -171,8 +179,8 @@ export default function Sidebar({
                 <div className="mt-1 flex items-center gap-2">
                   <div className="flex-1 h-1 rounded-full bg-black/25 overflow-hidden">
                     <div
-                      style={{ width: `${progressPct}%` }}
-                      className="h-full bg-emerald-500 rounded-full transition-all"
+                      style={{ width: `${progressPct}%`, backgroundColor: accent }}
+                      className="h-full rounded-full transition-all"
                     />
                   </div>
                   <span className="text-[10px] text-[var(--text-muted)] tabular-nums">

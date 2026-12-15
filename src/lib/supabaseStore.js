@@ -484,19 +484,11 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
     },
 
     async updateMessage(id, patch) {
-      const { data: existing, error: fetchErr } = await client
-        .from('messages')
-        .select('*')
-        .eq('id', id)
-        .single();
-      if (fetchErr || !existing) throw new Error('Message not found');
-
       const now = new Date().toISOString();
       const next = { ...patch, updated_at: now };
       if (patch.content !== undefined) {
-        const trimmed = String(patch.content).trim();
-        next.content = trimmed;
-        if (trimmed !== existing.content) next.edited_at = now;
+        next.content = String(patch.content).trim();
+        next.edited_at = now;
       }
       if (patch.checklist !== undefined) {
         next.checklist_json = JSON.stringify(patch.checklist);
@@ -505,33 +497,46 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       delete next.reactions;
       delete next.reply_to;
 
-      const { error } = await client.from('messages').update(next).eq('id', id);
-      if (error) throw new Error(error.message);
-
-      return fetchSingleHydratedMessage(id);
+      const { data: updatedRow, error } = await client
+        .from('messages')
+        .update(next)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error || !updatedRow) throw new Error(error?.message || 'Message not found');
+      return {
+        ...updatedRow,
+        audio_url: mediaPublicUrl(updatedRow.audio_storage_key),
+        attachment_url: mediaPublicUrl(updatedRow.attachment_storage_key),
+        waveform: safeJsonArray(updatedRow.waveform_json),
+        checklist: safeJsonArray(updatedRow.checklist_json),
+      };
     },
 
     async toggleReaction(id, stickerId) {
-      const { data: existing } = await client
+      const { data: existing, error: selErr } = await client
         .from('message_reactions')
         .select('message_id')
         .eq('message_id', id)
         .eq('sticker_id', stickerId)
         .maybeSingle();
+      if (selErr) throw new Error(selErr.message);
 
       if (existing) {
-        await client
+        const { error: delErr } = await client
           .from('message_reactions')
           .delete()
           .eq('message_id', id)
           .eq('sticker_id', stickerId);
+        if (delErr) throw new Error(delErr.message);
+        return { id, stickerId, active: false };
       } else {
-        await client
+        const { error: insErr } = await client
           .from('message_reactions')
           .insert({ message_id: id, sticker_id: stickerId });
+        if (insErr) throw new Error(insErr.message);
+        return { id, stickerId, active: true };
       }
-
-      return fetchSingleHydratedMessage(id);
     },
 
     async moveMessage(id, targetProjectId) {

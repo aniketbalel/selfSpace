@@ -169,9 +169,17 @@ export default function ChatPane({
     );
   }
 
+  const accentColor = project?.color || '#10b981';
+
   return (
     <section className="flex-1 h-full flex flex-col min-w-0 bg-[var(--bg-chat)]">
-      <header className="px-3 sm:px-4 py-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+      <header
+        style={{
+          borderTop: `3px solid ${accentColor}`,
+          borderBottomColor: `${accentColor}44`,
+        }}
+        className="px-3 sm:px-4 py-2.5 bg-[var(--bg-header)] border-b flex items-center justify-between gap-2"
+      >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
@@ -214,7 +222,10 @@ export default function ChatPane({
                   </span>
                 )}
                 {project.total_tasks > 0 && (
-                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold tabular-nums">
+                  <span
+                    style={{ backgroundColor: `${accentColor}24`, color: accentColor }}
+                    className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums"
+                  >
                     {project.done_count}/{project.total_tasks} Done
                   </span>
                 )}
@@ -426,9 +437,14 @@ export default function ChatPane({
                 key={chip.id}
                 type="button"
                 onClick={() => onChangeFilter(chip.id)}
+                style={
+                  active
+                    ? { backgroundColor: accentColor, borderColor: accentColor }
+                    : undefined
+                }
                 className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
                   active
-                    ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
+                    ? 'text-slate-950 font-semibold'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -563,6 +579,7 @@ export default function ChatPane({
       {/* Chat & Voice Composer */}
       <ChatComposer
         projectName={project.name}
+        accentColor={accentColor}
         replyTo={replyTo}
         dictationLangId={dictationLangId}
         onChangeDictationLang={onChangeDictationLang}
