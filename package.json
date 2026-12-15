@@ -16,6 +16,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
     "@vercel/analytics": "^2.0.1",
+    "heic2any": "^0.0.4",
     "lucide-react": "^0.511.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",

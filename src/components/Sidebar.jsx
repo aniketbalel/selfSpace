@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Bell,
@@ -20,6 +20,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatDurationMs, formatTime } from '../lib/constants.js';
+
+const COLLAPSED_CATS_KEY = 'taskchat_collapsed_categories_v1';
+
+function readCollapsedCats() {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_CATS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function Sidebar({
   isCloudConnected = false,
@@ -46,7 +58,17 @@ export default function Sidebar({
 }) {
   const [filterText, setFilterText] = useState('');
   const [menuProjectId, setMenuProjectId] = useState(null);
-  const [collapsedCats, setCollapsedCats] = useState({});
+  const [collapsedCats, setCollapsedCats] = useState(readCollapsedCats);
+
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === COLLAPSED_CATS_KEY) {
+        setCollapsedCats(readCollapsedCats());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const [smartCollapsed, setSmartCollapsed] = useState(
     () => localStorage.getItem('taskchat_smart_views_collapsed_v1') === '1'
   );
@@ -88,7 +110,15 @@ export default function Sidebar({
   }, [categories, visibleProjects]);
 
   const toggleCat = (key) => {
-    setCollapsedCats((prev) => ({ ...prev, [key]: !prev[key] }));
+    setCollapsedCats((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(COLLAPSED_CATS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
   };
 
   const renderLastMessage = (last) => {

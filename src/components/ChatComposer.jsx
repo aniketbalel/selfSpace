@@ -20,7 +20,8 @@ import {
   toLocalDateTimeInputValue,
 } from '../lib/constants.js';
 import { DICTATION_LANGS, transliterateToRoman } from '../lib/transliterate.js';
-import { validateAttachmentFile } from '../lib/helpers.js';
+import { formatBytes, validateAttachmentFile } from '../lib/helpers.js';
+import { compressImageFile, isCompressibleImage } from '../lib/imageCompress.js';
 
 const DICTATION_HINT_KEY = 'taskchat_hide_dictation_hint_v1';
 const MAX_COMPOSER_HEIGHT = 160;
@@ -87,6 +88,9 @@ export default function ChatComposer({
   const [showRemindPopover, setShowRemindPopover] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState(null);
+  const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState('');
+  const [attachmentMeta, setAttachmentMeta] = useState(null);
+  const [compressingImage, setCompressingImage] = useState(false);
   const [sending, setSending] = useState(false);
   const [micError, setMicError] = useState('');
 
@@ -608,9 +612,33 @@ export default function ChatComposer({
     });
   };
 
+  useEffect(() => {
+    if (!attachmentFile) {
+      setAttachmentPreviewUrl('');
+      return undefined;
+    }
+    const isImg =
+      String(attachmentFile.type || '').startsWith('image/') &&
+      !String(attachmentFile.type || '').includes('svg') &&
+      !String(attachmentFile.name || '').toLowerCase().endsWith('.svg');
+    if (!isImg) {
+      setAttachmentPreviewUrl('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(attachmentFile);
+    setAttachmentPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [attachmentFile]);
+
+  const clearAttachment = () => {
+    setAttachmentFile(null);
+    setAttachmentMeta(null);
+    setCompressingImage(false);
+  };
+
   const handleSendTextOrFile = async (e) => {
     e?.preventDefault();
-    if (sending) return;
+    if (sending || compressingImage) return;
     if (!text.trim() && !attachmentFile) return;
     stopSpeech(false);
 
@@ -621,7 +649,7 @@ export default function ChatComposer({
     const capturedReply = replyTo;
 
     // Clear composer immediately (WhatsApp-style instant send)
-    setAttachmentFile(null);
+    clearAttachment();
     setText('');
     setRemindAt(null);
     setShowRemindPopover(false);
@@ -637,7 +665,7 @@ export default function ChatComposer({
     });
   };
 
-  const selectValidatedAttachment = (file) => {
+  const selectValidatedAttachment = async (file) => {
     if (!file) return;
     const check = validateAttachmentFile(file);
     if (!check.ok) {
@@ -645,22 +673,94 @@ export default function ChatComposer({
       return;
     }
     setMicError('');
+    if (isCompressibleImage(file)) {
+      setCompressingImage(true);
+      setAttachmentMeta(null);
+      try {
+        const res = await compressImageFile(file, { maxDimension: 1600, quality: 0.8 });
+        setAttachmentFile(res.file);
+        setAttachmentMeta({
+          originalSize: res.originalSize,
+          finalSize: res.finalSize,
+          compressed: res.compressed,
+          convertedFromHeic: res.convertedFromHeic,
+        });
+      } finally {
+        setCompressingImage(false);
+      }
+      return;
+    }
+    setAttachmentMeta({
+      originalSize: file.size,
+      finalSize: file.size,
+      compressed: false,
+      convertedFromHeic: false,
+    });
     setAttachmentFile(file);
   };
 
-  const handlePaste = (e) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.kind === 'file') {
-        const file = item.getAsFile();
-        if (file) {
-          selectValidatedAttachment(file);
-          break;
+  const extractPastedFile = (clipboardData) => {
+    if (!clipboardData) return null;
+    const items = clipboardData.items;
+    if (items) {
+      for (const item of items) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) return f;
         }
       }
     }
+    const files = clipboardData.files;
+    if (files && files.length > 0) {
+      return files[0];
+    }
+    return null;
   };
+
+  const normalizePastedFile = (file) => {
+    if (!file) return null;
+    const rawName = String(file.name || '').trim();
+    if (!rawName || /^image\.(png|jpe?g|webp)$/i.test(rawName)) {
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+        now.getDate()
+      ).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(
+        now.getMinutes()
+      ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+      const ext = file.type === 'image/jpeg' ? '.jpg' : file.type === 'image/webp' ? '.webp' : '.png';
+      return new File([file], `pasted_${stamp}${ext}`, {
+        type: file.type || 'image/png',
+        lastModified: Date.now(),
+      });
+    }
+    return file;
+  };
+
+  const handlePaste = (e) => {
+    const pasted = extractPastedFile(e.clipboardData);
+    if (!pasted) return;
+    e.preventDefault();
+    selectValidatedAttachment(normalizePastedFile(pasted));
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  };
+
+  // WhatsApp Web-style global Ctrl+V / Cmd+V image paste anywhere inside the chat screen
+  useEffect(() => {
+    const onWindowPaste = (e) => {
+      // If paste happened inside our own textarea, onPaste already handles it
+      if (e.target === textareaRef.current || e.target === captionTextareaRef.current) return;
+      // Don't hijack paste inside other text inputs (e.g., edit task, modals, search)
+      const tag = String(e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+      const pasted = extractPastedFile(e.clipboardData);
+      if (!pasted) return;
+      e.preventDefault();
+      selectValidatedAttachment(normalizePastedFile(pasted));
+      setTimeout(() => textareaRef.current?.focus(), 0);
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, []);
 
   const speechSupported =
     typeof window !== 'undefined' &&
@@ -722,18 +822,56 @@ export default function ChatComposer({
         </div>
       )}
 
-      {/* Pending Attachment Preview */}
-      {attachmentFile && (
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs">
-          <span className="truncate text-emerald-300 font-medium">
-            📎 {attachmentFile.name} ({Math.max(1, Math.round(attachmentFile.size / 1024))} KB)
-          </span>
+      {/* Pending Attachment / WhatsApp-style Image Preview */}
+      {compressingImage && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0" />
+          <span>Compressing image for fast preview &amp; storage...</span>
+        </div>
+      )}
+      {!compressingImage && attachmentFile && (
+        <div className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {attachmentPreviewUrl ? (
+              <img
+                src={attachmentPreviewUrl}
+                alt={attachmentFile.name}
+                className="w-14 h-14 rounded-lg object-cover border border-[var(--border-subtle)] bg-black/30 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-lg bg-black/25 border border-[var(--border-subtle)] flex items-center justify-center text-base shrink-0">
+                📎
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="truncate text-emerald-200 font-medium">{attachmentFile.name}</div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)] mt-0.5">
+                {attachmentMeta?.compressed && attachmentMeta.originalSize > attachmentMeta.finalSize ? (
+                  <>
+                    <span className="line-through opacity-65">
+                      {formatBytes(attachmentMeta.originalSize)}
+                    </span>
+                    <span>→</span>
+                    <span className="text-emerald-300 font-semibold">
+                      {formatBytes(attachmentMeta.finalSize)}
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">
+                      {attachmentMeta.convertedFromHeic ? 'HEIC → Compressed' : 'Compressed'}
+                    </span>
+                  </>
+                ) : (
+                  <span>{formatBytes(attachmentFile.size)}</span>
+                )}
+              </div>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => setAttachmentFile(null)}
-            className="p-1 text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+            onClick={clearAttachment}
+            aria-label="Remove attachment"
+            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-rose-400 hover:bg-black/20 cursor-pointer shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -1134,7 +1272,11 @@ export default function ChatComposer({
               }
             }}
             rows={1}
-            placeholder={`Add a task to ${projectName || 'project'}...`}
+            placeholder={
+              attachmentFile
+                ? 'Add a caption (optional)...'
+                : `Add a task to ${projectName || 'project'}...`
+            }
             className="flex-1 min-w-0 min-h-[40px] resize-none rounded-2xl px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-emerald-500 leading-relaxed"
           />
 

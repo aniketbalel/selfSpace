@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
   FolderOpen,
   MoreVertical,
@@ -20,6 +21,7 @@ import {
   Star,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   STATUS_MAP,
@@ -36,6 +38,7 @@ import {
 } from '../lib/constants.js';
 import StickerPicker from './StickerPicker.jsx';
 import VoicePlayer from './VoicePlayer.jsx';
+import { convertHeicBlobToJpeg, isHeicFile } from '../lib/imageCompress.js';
 
 export default function MessageCard({
   message,
@@ -62,6 +65,10 @@ export default function MessageCard({
   const [showMoveMenu, setShowMoveMenu] = useState(false);
   const [showDueMenu, setShowDueMenu] = useState(false);
   const [showRemindMenu, setShowRemindMenu] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [resolvedImgUrl, setResolvedImgUrl] = useState(message.attachment_url || '');
+  const [convertingHeic, setConvertingHeic] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   const statusMeta = STATUS_MAP[message.status] || STATUS_MAP.pending;
   const statusPillClass = theme === 'light' ? statusMeta.lightBgClass : statusMeta.bgClass;
@@ -109,8 +116,57 @@ export default function MessageCard({
   };
 
   const activeReactionIds = (message.reactions || []).map((r) => r.id);
+  const isSvgAttachment =
+    String(message.attachment_mime || '').toLowerCase().includes('svg') ||
+    String(message.attachment_name || '').toLowerCase().endsWith('.svg');
+  const isHeicAttachment = isHeicFile(message.attachment_name, message.attachment_mime);
   const isImageAttachment =
-    message.attachment_url && String(message.attachment_mime || '').startsWith('image/');
+    Boolean(message.attachment_url) &&
+    !isSvgAttachment &&
+    (String(message.attachment_mime || '').startsWith('image/') ||
+      /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(String(message.attachment_name || '')));
+
+  useEffect(() => {
+    setImgFailed(false);
+    setResolvedImgUrl(message.attachment_url || '');
+    if (!isImageAttachment || !isHeicAttachment || !message.attachment_url) {
+      setConvertingHeic(false);
+      return undefined;
+    }
+    let cancelled = false;
+    let objectUrl = '';
+    setConvertingHeic(true);
+    fetch(message.attachment_url)
+      .then((res) => {
+        if (!res.ok) throw new Error('Failed to fetch HEIC image');
+        return res.blob();
+      })
+      .then((blob) => convertHeicBlobToJpeg(blob, 0.85))
+      .then((jpegBlob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(jpegBlob);
+        setResolvedImgUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setImgFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setConvertingHeic(false);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [message.attachment_url, isImageAttachment, isHeicAttachment]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setLightboxOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxOpen]);
 
   return (
     <div
@@ -166,21 +222,31 @@ export default function MessageCard({
         {/* Image / File Attachment */}
         {message.attachment_url && (
           <div className="mt-1 mb-1.5">
-            {isImageAttachment &&
-            !String(message.attachment_mime || '').includes('svg') &&
-            !String(message.attachment_name || '').toLowerCase().endsWith('.svg') ? (
-              <a
-                href={message.attachment_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block"
-              >
-                <img
-                  src={message.attachment_url}
-                  alt={message.attachment_name || 'Attachment'}
-                  className="max-h-64 rounded-xl object-contain border border-[var(--border-subtle)] bg-black/20"
-                />
-              </a>
+            {isImageAttachment && !imgFailed ? (
+              convertingHeic ? (
+                <div className="flex items-center gap-2 px-3 py-4 rounded-xl bg-black/25 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+                  <span className="w-3.5 h-3.5 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0" />
+                  <span>Rendering photo preview...</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  className="group/img relative block w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-black/25 cursor-zoom-in text-left"
+                >
+                  <img
+                    src={resolvedImgUrl || message.attachment_url}
+                    alt={message.attachment_name || 'Photo'}
+                    loading="lazy"
+                    onError={() => setImgFailed(true)}
+                    className="w-full max-h-72 object-cover transition-transform duration-200 group-hover/img:scale-[1.02]"
+                  />
+                  <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/65 backdrop-blur-sm text-white text-[10px] font-medium opacity-0 group-hover/img:opacity-100 transition">
+                    <ZoomIn className="w-3 h-3" />
+                    Preview
+                  </span>
+                </button>
+              )
             ) : (
               <a
                 href={message.attachment_url}
@@ -194,6 +260,64 @@ export default function MessageCard({
                 </span>
                 <Download className="w-3.5 h-3.5 opacity-70 shrink-0" />
               </a>
+            )}
+          </div>
+        )}
+
+        {/* WhatsApp-style Full-Screen Image Lightbox */}
+        {lightboxOpen && isImageAttachment && !imgFailed && (
+          <div
+            onClick={() => setLightboxOpen(false)}
+            className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-3 sm:p-6"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl flex items-center justify-between gap-3 pb-3 text-white"
+            >
+              <span className="text-xs sm:text-sm font-medium truncate text-slate-200">
+                {message.attachment_name || 'Photo'}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={resolvedImgUrl || message.attachment_url}
+                  download={message.attachment_name || 'photo.webp'}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download
+                </a>
+                <a
+                  href={resolvedImgUrl || message.attachment_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition"
+                  title="Open in new tab"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(false)}
+                  aria-label="Close image preview"
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-500/80 text-white transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <img
+              src={resolvedImgUrl || message.attachment_url}
+              alt={message.attachment_name || 'Photo'}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl"
+            />
+            {message.content && (
+              <p
+                onClick={(e) => e.stopPropagation()}
+                className="mt-3 max-w-2xl text-center text-sm text-slate-200 whitespace-pre-wrap break-words"
+              >
+                {message.content}
+              </p>
             )}
           </div>
         )}

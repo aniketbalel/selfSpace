@@ -35,6 +35,7 @@ import {
 } from '../src/lib/passwordCrypto.js';
 import { PERSONAL_SUPABASE_SQL } from '../src/lib/supabaseSchema.js';
 import { DICTATION_LANGS, transliterateToRoman } from '../src/lib/transliterate.js';
+import { isCompressibleImage, isHeicFile, replaceFileExt } from '../src/lib/imageCompress.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -384,4 +385,19 @@ test('15. DICTATION_LANGS defaults to en-IN and supports English, Hindi & Bengal
   assert.ok(DICTATION_LANGS.some((l) => l.id === 'hi-roman' && l.romanize));
   assert.ok(DICTATION_LANGS.some((l) => l.id === 'bn-roman' && l.romanize));
   assert.equal(DICTATION_LANGS.some((l) => l.id.startsWith('or-')), false);
+});
+
+test('16. imageCompress detects HEIC/HEIF, compressible images, and skips SVG/GIF/PDF', () => {
+  assert.equal(isHeicFile('20261215_160317.heic', ''), true);
+  assert.equal(isHeicFile('photo.jpg', 'image/heif'), true);
+  assert.equal(isHeicFile('photo.jpg', 'image/jpeg'), false);
+
+  assert.equal(isCompressibleImage({ name: '20261215_160317.heic', type: '' }), true);
+  assert.equal(isCompressibleImage({ name: 'pic.png', type: 'image/png' }), true);
+  assert.equal(isCompressibleImage({ name: 'anim.gif', type: 'image/gif' }), false);
+  assert.equal(isCompressibleImage({ name: 'icon.svg', type: 'image/svg+xml' }), false);
+  assert.equal(isCompressibleImage({ name: 'doc.pdf', type: 'application/pdf' }), false);
+
+  assert.equal(replaceFileExt('20261215_160317.heic', '.webp'), '20261215_160317.webp');
+  assert.equal(replaceFileExt('photo', '.jpg'), 'photo.jpg');
 });
