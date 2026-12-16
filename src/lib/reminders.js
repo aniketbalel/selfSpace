@@ -287,6 +287,25 @@ export async function openExactAlarmSettings() {
   }
 }
 
+export async function checkFullScreenAlarmStatus() {
+  if (!isNativeApp()) return true;
+  try {
+    const res = await TaskChatAlarm.checkFullScreenIntentPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return true;
+  }
+}
+
+export async function openFullScreenAlarmSettings() {
+  if (!isNativeApp()) return;
+  try {
+    await TaskChatAlarm.openFullScreenIntentSettings();
+  } catch {
+    // ignore
+  }
+}
+
 export function syncNativeReminders(messages = []) {
   if (!isNativeApp()) return Promise.resolve();
   nativeSyncChain = nativeSyncChain

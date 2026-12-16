@@ -152,34 +152,57 @@ export default function App() {
     showSettingsModal,
   };
 
-  // WhatsApp-style mobile hardware-back / swipe-back navigation (prevents closing PWA/tab from chat or modals)
+  // WhatsApp-style mobile hardware-back / swipe-back navigation (prevents closing PWA/tab/APK from chat or modals)
   useEffect(() => {
+    const handleBackAction = () => {
+      const st = navStateRef.current;
+      if (st.showStorageModal) {
+        setShowStorageModal(false);
+        return true;
+      }
+      if (st.projectModalOpen) {
+        setProjectModal({ open: false, project: null, defaultCategoryId: null });
+        return true;
+      }
+      if (st.categoryModalOpen) {
+        setCategoryModal({ open: false, category: null });
+        return true;
+      }
+      if (st.showSearchModal) {
+        setShowSearchModal(false);
+        return true;
+      }
+      if (st.cloudModalOpen) {
+        markCloudPromptHandled();
+        setCloudModal({ open: false, promptMode: 'setup' });
+        return true;
+      }
+      if (st.showSettingsModal) {
+        setShowSettingsModal(false);
+        return true;
+      }
+      if (st.mobileShowChat) {
+        setMobileShowChat(false);
+        return true;
+      }
+      return false;
+    };
+
     const handlePopState = () => {
       if (ignoringPopCountRef.current > 0) {
         ignoringPopCountRef.current -= 1;
         return;
       }
       historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
-      const st = navStateRef.current;
-      if (st.showStorageModal) {
-        setShowStorageModal(false);
-      } else if (st.projectModalOpen) {
-        setProjectModal({ open: false, project: null, defaultCategoryId: null });
-      } else if (st.categoryModalOpen) {
-        setCategoryModal({ open: false, category: null });
-      } else if (st.showSearchModal) {
-        setShowSearchModal(false);
-      } else if (st.cloudModalOpen) {
-        markCloudPromptHandled();
-        setCloudModal({ open: false, promptMode: 'setup' });
-      } else if (st.showSettingsModal) {
-        setShowSettingsModal(false);
-      } else if (st.mobileShowChat) {
-        setMobileShowChat(false);
-      }
+      handleBackAction();
     };
+
+    window.__taskchatHandleBack = handleBackAction;
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      delete window.__taskchatHandleBack;
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, []);
 
   const modalNavDepth =

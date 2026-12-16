@@ -4,6 +4,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -45,5 +46,24 @@ public class MainActivity extends BridgeActivity {
             });
             ViewCompat.requestApplyInsets(content);
         }
+
+        // Route Android hardware/gesture back to React (chat/modals -> root -> background)
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(
+                            "window.__taskchatHandleBack ? window.__taskchatHandleBack() : false",
+                            value -> {
+                                if (!"true".equals(value)) {
+                                    moveTaskToBack(true);
+                                }
+                            }
+                    );
+                } else {
+                    moveTaskToBack(true);
+                }
+            }
+        });
     }
 }

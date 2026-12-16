@@ -27,9 +27,11 @@ import {
 } from '../lib/constants.js';
 import {
   checkExactAlarmStatus,
+  checkFullScreenAlarmStatus,
   getNotificationPermissionStatus,
   isNativeApp,
   openExactAlarmSettings,
+  openFullScreenAlarmSettings,
   requestNotificationPermission,
 } from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
@@ -562,6 +564,7 @@ export function SettingsModal({
         : 'unsupported'
   );
   const [exactAlarmState, setExactAlarmState] = useState('web');
+  const [fullScreenAlarmGranted, setFullScreenAlarmGranted] = useState(true);
   const [backupMsg, setBackupMsg] = useState('');
   const importRef = useRef(null);
 
@@ -571,9 +574,20 @@ export function SettingsModal({
       if (active) setNotifState(status);
     });
     if (isNativeApp()) {
-      checkExactAlarmStatus().then((status) => {
-        if (active) setExactAlarmState(status);
-      });
+      const refreshAndroidPerms = () => {
+        checkExactAlarmStatus().then((status) => {
+          if (active) setExactAlarmState(status);
+        });
+        checkFullScreenAlarmStatus().then((granted) => {
+          if (active) setFullScreenAlarmGranted(granted);
+        });
+      };
+      refreshAndroidPerms();
+      window.addEventListener('focus', refreshAndroidPerms);
+      return () => {
+        active = false;
+        window.removeEventListener('focus', refreshAndroidPerms);
+      };
     }
     return () => {
       active = false;
@@ -794,29 +808,55 @@ export function SettingsModal({
           </div>
 
           {isNativeApp() && (
-            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-medium text-[var(--text-primary)]">
-                  Exact Alarm Access (Android)
+            <>
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-[var(--text-primary)]">
+                    Exact Alarm Access (Android)
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {exactAlarmState === 'granted'
+                      ? 'Granted — fires on exact minute even when app is closed'
+                      : 'Allow Alarms & reminders so battery saver never delays alerts'}
+                  </div>
                 </div>
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  {exactAlarmState === 'granted'
-                    ? 'Granted — fires on exact minute even when app is closed'
-                    : 'Allow Alarms & reminders so battery saver never delays alerts'}
-                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenExactAlarm}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0 ${
+                    exactAlarmState === 'granted'
+                      ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                      : 'bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)]'
+                  }`}
+                >
+                  {exactAlarmState === 'granted' ? 'Exact On' : 'Configure'}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleOpenExactAlarm}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0 ${
-                  exactAlarmState === 'granted'
-                    ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
-                    : 'bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)]'
-                }`}
-              >
-                {exactAlarmState === 'granted' ? 'Exact On' : 'Configure'}
-              </button>
-            </div>
+
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-[var(--text-primary)]">
+                    Lock-Screen Full-Screen Alarm
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {fullScreenAlarmGranted
+                      ? 'Allowed — alarm pops up automatically over your lock screen'
+                      : 'Required on Android 14+ so Alarm mode opens over your lock screen'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openFullScreenAlarmSettings()}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0 ${
+                    fullScreenAlarmGranted
+                      ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                      : 'bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)]'
+                  }`}
+                >
+                  {fullScreenAlarmGranted ? 'Allowed' : 'Allow'}
+                </button>
+              </div>
+            </>
           )}
         </div>
 

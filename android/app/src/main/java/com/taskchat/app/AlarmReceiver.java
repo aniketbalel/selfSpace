@@ -11,6 +11,8 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import androidx.core.app.NotificationCompat;
 import org.json.JSONObject;
 import java.util.Map;
@@ -80,10 +82,26 @@ public class AlarmReceiver extends BroadcastReceiver {
             nm.notify(id, builder.build());
         }
 
+        // Briefly wake screen so lock-screen fullScreenIntent renders visibly on OEM phones
         try {
-            context.startActivity(fullScreenIntent);
-        } catch (Exception ignored) {
-            // FullScreenIntent notification handles lock-screen presentation when background launch is restricted
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                @SuppressWarnings("deprecation")
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.FULL_WAKE_LOCK
+                                | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                                | PowerManager.ON_AFTER_RELEASE,
+                        "taskchat:alarm_wakeup"
+                );
+                wl.acquire(3000L);
+            }
+        } catch (Exception ignored) {}
+
+        // Only invoke direct startActivity when allowed without background-launch black screen
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(context)) {
+            try {
+                context.startActivity(fullScreenIntent);
+            } catch (Exception ignored) {}
         }
     }
 
