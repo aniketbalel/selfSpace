@@ -22,6 +22,9 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 public class AlarmActivity extends AppCompatActivity {
     private MediaPlayer mediaPlayer;
@@ -173,7 +176,22 @@ public class AlarmActivity extends AppCompatActivity {
         });
         root.addView(dismissBtn);
 
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()
+            );
+            v.setPadding(
+                    dp(28) + insets.left,
+                    dp(36) + insets.top,
+                    dp(28) + insets.right,
+                    dp(36) + insets.bottom
+            );
+            return WindowInsetsCompat.CONSUMED;
+        });
+
         setContentView(root);
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void startAlarmSoundAndVibration() {
