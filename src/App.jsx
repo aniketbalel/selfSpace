@@ -33,10 +33,15 @@ import {
   verifyPassword,
 } from './lib/passwordCrypto.js';
 import {
+  drainPendingNativeAlarmActions,
+  ensureNativeNotificationPermission,
+  getDefaultRemindType,
+  getMessageRemindType,
   initNativeReminders,
   isNativeApp,
   playReminderChime,
   sendBrowserNotification,
+  setMessageRemindType,
   subscribeNativeReminderActions,
   syncNativeReminders,
 } from './lib/reminders.js';
@@ -467,22 +472,50 @@ export default function App() {
     }
   }, [isCloudConnected, unlocked, manager, refreshSidebar]);
 
+  const lastCloudAutoSyncRef = useRef(0);
+
   useEffect(() => {
     if (!bootReady || !unlocked || !isCloudConnected) return;
     flushOfflineOutbox();
-    const onOnline = async () => {
-      await flushOfflineOutbox();
+
+    const syncFromCloud = async (force = false) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (!force && now - lastCloudAutoSyncRef.current < 4000) return;
+      if (!force && now - lastLocalWriteTsRef.current < 1500) return;
+      lastCloudAutoSyncRef.current = now;
       try {
+        await flushOfflineOutbox();
         await loadWorkspace();
         await refreshMessages();
       } catch {
-        // ignore transient errors right on reconnect
+        // ignore transient errors during background sync
       }
     };
+
+    const onOnline = () => syncFromCloud(true);
+    const onFocus = () => syncFromCloud(false);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncFromCloud(false);
+      }
+    };
+
     window.addEventListener('online', onOnline);
-    const id = setInterval(flushOfflineOutbox, 15000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const id = setInterval(() => {
+      flushOfflineOutbox();
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        syncFromCloud(false);
+      }
+    }, 20000);
+
     return () => {
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(id);
     };
   }, [bootReady, unlocked, isCloudConnected, flushOfflineOutbox, loadWorkspace, refreshMessages]);
@@ -559,10 +592,11 @@ export default function App() {
       for (const item of due) {
         if (!notifiedIdsRef.current.has(item.id)) {
           notifiedIdsRef.current.add(item.id);
-          playReminderChime();
-          if (!isNativeApp()) {
+          const rType = getMessageRemindType(item.id);
+          playReminderChime(rType === 'alarm');
+          if (!isNativeApp() && rType !== 'in_app') {
             sendBrowserNotification(
-              `TaskChat Reminder${item.project_name ? ` — ${item.project_name}` : ''}`,
+              `TaskChat ${rType === 'alarm' ? 'Alarm' : 'Reminder'}${item.project_name ? ` — ${item.project_name}` : ''}`,
               item.content || (item.type === 'voice' ? 'Voice task due now' : 'Scheduled task')
             );
           }
@@ -581,13 +615,36 @@ export default function App() {
   useEffect(() => {
     if (!isNativeApp()) return undefined;
     initNativeReminders().catch(() => {});
-    return subscribeNativeReminderActions({
+    const unsub = subscribeNativeReminderActions({
       onOpen: (projectId, messageId) => {
         if (projectId) nativeActionHandlersRef.current.onOpen?.(projectId, messageId);
       },
       onMarkDone: (messageId) => nativeActionHandlersRef.current.onMarkDone?.(messageId),
       onSnooze: (messageId, mins) => nativeActionHandlersRef.current.onSnooze?.(messageId, mins),
     });
+
+    const processPendingAlarmActions = async () => {
+      const actions = await drainPendingNativeAlarmActions();
+      for (const act of actions) {
+        if (act?.action === 'done' && act.messageId) {
+          nativeActionHandlersRef.current.onMarkDone?.(act.messageId);
+        } else if (act?.action === 'snooze_15' && act.messageId) {
+          nativeActionHandlersRef.current.onSnooze?.(act.messageId, 15);
+        }
+      }
+    };
+    processPendingAlarmActions();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') processPendingAlarmActions();
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      unsub();
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, []);
 
   // Keyboard shortcut Ctrl+K / Cmd+K
@@ -879,6 +936,13 @@ export default function App() {
 
       if (saved) {
         lastLocalWriteTsRef.current = Date.now();
+        if (saved.remind_at) {
+          const rType = payload.remind_type || getDefaultRemindType();
+          setMessageRemindType(saved.id, rType);
+          if (rType !== 'in_app') {
+            ensureNativeNotificationPermission().catch(() => {});
+          }
+        }
         const enrichedSaved = {
           ...saved,
           project_name: saved.project_name || currentProject.name,

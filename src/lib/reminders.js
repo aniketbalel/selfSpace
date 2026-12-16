@@ -1,8 +1,14 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 
 export const NATIVE_REMINDER_CHANNEL_ID = 'taskchat_alarms';
 export const NATIVE_REMINDER_ACTION_TYPE_ID = 'TASKCHAT_REMINDER_ACTIONS';
+
+const REMIND_TYPES_STORAGE_KEY = 'taskchat_remind_types_v1';
+const DEFAULT_REMIND_TYPE_KEY = 'taskchat_default_remind_type_v1';
+export const VALID_REMIND_TYPES = ['in_app', 'notification', 'alarm'];
+
+const TaskChatAlarm = registerPlugin('TaskChatAlarm');
 
 let nativeInitPromise = null;
 let nativeSyncChain = Promise.resolve();
@@ -16,6 +22,62 @@ export function isNativeApp() {
 }
 
 export const isNativeAndroid = isNativeApp;
+
+export function getDefaultRemindType() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(DEFAULT_REMIND_TYPE_KEY);
+      if (VALID_REMIND_TYPES.includes(saved)) return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return isNativeApp() ? 'alarm' : 'notification';
+}
+
+export function setDefaultRemindType(type) {
+  const clean = VALID_REMIND_TYPES.includes(type) ? type : 'notification';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DEFAULT_REMIND_TYPE_KEY, clean);
+    }
+  } catch {
+    // ignore
+  }
+  return clean;
+}
+
+export function readRemindTypesMap() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(REMIND_TYPES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getMessageRemindType(messageId) {
+  if (!messageId) return getDefaultRemindType();
+  const map = readRemindTypesMap();
+  const val = map[String(messageId)];
+  return VALID_REMIND_TYPES.includes(val) ? val : getDefaultRemindType();
+}
+
+export function setMessageRemindType(messageId, type) {
+  if (!messageId) return;
+  const clean = VALID_REMIND_TYPES.includes(type) ? type : getDefaultRemindType();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const map = readRemindTypesMap();
+      map[String(messageId)] = clean;
+      localStorage.setItem(REMIND_TYPES_STORAGE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * Deterministic positive 31-bit integer (1..2147483646) for Android NotificationCompat IDs.
@@ -31,16 +93,23 @@ export function messageIdToNotificationId(messageId) {
 }
 
 /**
- * Build normalized list of future active reminders to schedule natively on Android.
+ * Build normalized list of future active reminders split by remindType ('notification' | 'alarm').
+ * 'in_app' reminders stay inside the app and are excluded from OS scheduling.
  */
-export function buildNativeReminderPlan(messages = [], nowMs = Date.now()) {
+export function buildNativeReminderPlan(messages = [], nowMs = Date.now(), remindTypeMap = null) {
   if (!Array.isArray(messages)) return [];
+  const typeMap = remindTypeMap || readRemindTypesMap();
+  const defaultType = getDefaultRemindType();
   const plan = [];
   const seenIds = new Set();
 
   for (const m of messages) {
     if (!m || !m.id || !m.remind_at || m.reminded_at) continue;
     if (m.status === 'done' || m.status === 'not_happened') continue;
+
+    const rawType = m.remind_type || typeMap[String(m.id)] || defaultType;
+    const remindType = VALID_REMIND_TYPES.includes(rawType) ? rawType : defaultType;
+    if (remindType === 'in_app') continue;
 
     const atMs = Date.parse(m.remind_at);
     if (!Number.isFinite(atMs) || atMs <= nowMs + 1000) continue;
@@ -51,9 +120,10 @@ export function buildNativeReminderPlan(messages = [], nowMs = Date.now()) {
     }
     seenIds.add(id);
 
-    const title = m.project_name
-      ? `TaskChat Alarm — ${m.project_name}`
-      : 'TaskChat Alarm & Reminder';
+    const title =
+      remindType === 'alarm'
+        ? `TaskChat Alarm${m.project_name ? ` — ${m.project_name}` : ''}`
+        : `TaskChat Reminder${m.project_name ? ` — ${m.project_name}` : ''}`;
     const body =
       String(m.content || '').trim() ||
       (m.type === 'voice' ? 'Voice task reminder' : 'Scheduled task reminder');
@@ -65,26 +135,27 @@ export function buildNativeReminderPlan(messages = [], nowMs = Date.now()) {
       title,
       body,
       atMs,
+      remindType,
     });
   }
 
   return plan;
 }
 
-export function playReminderChime() {
+export function playReminderChime(isAlarm = false) {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
-    const playNote = (freq, start, duration) => {
+    const playNote = (freq, start, duration, peak = 0.14) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
+      osc.type = isAlarm ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, start);
       gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -92,9 +163,18 @@ export function playReminderChime() {
       osc.stop(start + duration);
     };
 
-    playNote(660, now, 0.2);
-    playNote(880, now + 0.16, 0.28);
-    setTimeout(() => ctx.close().catch(() => {}), 700);
+    if (isAlarm) {
+      for (let i = 0; i < 3; i++) {
+        const offset = i * 0.45;
+        playNote(880, now + offset, 0.18, 0.24);
+        playNote(1046, now + offset + 0.18, 0.2, 0.24);
+      }
+      setTimeout(() => ctx.close().catch(() => {}), 1800);
+    } else {
+      playNote(660, now, 0.2);
+      playNote(880, now + 0.16, 0.28);
+      setTimeout(() => ctx.close().catch(() => {}), 700);
+    }
   } catch {
     // ignore Web Audio blocks before user gesture
   }
@@ -114,7 +194,7 @@ export async function initNativeReminders() {
         await LocalNotifications.createChannel({
           id: NATIVE_REMINDER_CHANNEL_ID,
           name: 'TaskChat Alarms & Reminders',
-          description: 'Exact scheduled task alarms and voice note reminders',
+          description: 'Scheduled task reminders and lock-screen alerts',
           importance: 5,
           visibility: 1,
           vibration: true,
@@ -179,6 +259,14 @@ export async function requestNotificationPermission() {
   }
 }
 
+export async function ensureNativeNotificationPermission() {
+  const status = await getNotificationPermissionStatus();
+  if (status === 'default') {
+    return requestNotificationPermission();
+  }
+  return status;
+}
+
 export async function checkExactAlarmStatus() {
   if (!isNativeApp()) return 'web';
   try {
@@ -204,12 +292,31 @@ export function syncNativeReminders(messages = []) {
   nativeSyncChain = nativeSyncChain
     .then(async () => {
       await initNativeReminders();
+      const plan = buildNativeReminderPlan(messages, Date.now());
+      const notificationPlan = plan.filter((item) => item.remindType === 'notification');
+      const alarmPlan = plan.filter((item) => item.remindType === 'alarm');
+
+      // 1. Sync full-screen AlarmManager alarms (TaskChatAlarm plugin)
+      try {
+        await TaskChatAlarm.syncAlarms({
+          alarms: alarmPlan.map((a) => ({
+            id: a.id,
+            messageId: a.messageId,
+            projectId: a.projectId || '',
+            title: a.title,
+            body: a.body,
+            atMs: a.atMs,
+          })),
+        });
+      } catch {
+        // ignore if native alarm plugin unavailable
+      }
+
+      // 2. Sync lock-screen notifications (LocalNotifications plugin)
       const perm = await LocalNotifications.checkPermissions().catch(() => null);
       if (perm?.display !== 'granted') return;
 
-      const plan = buildNativeReminderPlan(messages, Date.now());
-      const desiredById = new Map(plan.map((item) => [item.id, item]));
-
+      const desiredById = new Map(notificationPlan.map((item) => [item.id, item]));
       const pendingRes = await LocalNotifications.getPending().catch(() => ({ notifications: [] }));
       const pendingList = Array.isArray(pendingRes?.notifications) ? pendingRes.notifications : [];
       const pendingById = new Map(pendingList.map((n) => [n.id, n]));
@@ -234,7 +341,7 @@ export function syncNativeReminders(messages = []) {
       }
 
       const toSchedule = [];
-      for (const item of plan) {
+      for (const item of notificationPlan) {
         const existing = pendingById.get(item.id);
         const existingAt = existing?.schedule?.at ? Date.parse(existing.schedule.at) : NaN;
         const alreadyMatching =
@@ -273,6 +380,16 @@ export function syncNativeReminders(messages = []) {
     .catch(() => {});
 
   return nativeSyncChain;
+}
+
+export async function drainPendingNativeAlarmActions() {
+  if (!isNativeApp()) return [];
+  try {
+    const res = await TaskChatAlarm.drainPendingActions();
+    return Array.isArray(res?.actions) ? res.actions : [];
+  } catch {
+    return [];
+  }
 }
 
 export function subscribeNativeReminderActions({ onOpen, onMarkDone, onSnooze } = {}) {

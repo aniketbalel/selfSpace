@@ -448,12 +448,25 @@ test('17. Native reminder planning & ID hashing work cleanly outside native Andr
       status: 'pending',
       remind_at: '2026-12-16T09:50:00.000Z',
     },
+    {
+      id: 'm5',
+      project_id: 'p1',
+      project_name: 'Office',
+      content: 'Quiet in-app reminder',
+      status: 'pending',
+      remind_at: '2026-12-16T10:30:00.000Z',
+    },
   ];
 
-  const plan = buildNativeReminderPlan(msgs, now);
-  assert.equal(plan.length, 1);
-  assert.equal(plan[0].messageId, 'm1');
-  assert.equal(plan[0].projectId, 'p1');
-  assert.equal(plan[0].title, 'TaskChat Alarm — Office');
-  assert.equal(plan[0].body, 'Call client');
+  const notifyPlan = buildNativeReminderPlan(msgs, now, { m1: 'notification', m5: 'in_app' });
+  assert.equal(notifyPlan.length, 1);
+  assert.equal(notifyPlan[0].messageId, 'm1');
+  assert.equal(notifyPlan[0].remindType, 'notification');
+  assert.equal(notifyPlan[0].title, 'TaskChat Reminder — Office');
+  assert.equal(notifyPlan[0].body, 'Call client');
+
+  const alarmPlan = buildNativeReminderPlan(msgs, now, { m1: 'alarm', m5: 'in_app' });
+  assert.equal(alarmPlan.length, 1);
+  assert.equal(alarmPlan[0].remindType, 'alarm');
+  assert.equal(alarmPlan[0].title, 'TaskChat Alarm — Office');
 });

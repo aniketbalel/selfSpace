@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlarmClock,
   AlertCircle,
   ArrowRightLeft,
   Bell,
@@ -12,6 +13,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  Monitor,
   MoreVertical,
   Pin,
   Plus,
@@ -40,6 +42,12 @@ import StickerPicker from './StickerPicker.jsx';
 import VoicePlayer from './VoicePlayer.jsx';
 import StatusIcon from './StatusIcon.jsx';
 import { convertHeicBlobToJpeg, isHeicFile } from '../lib/imageCompress.js';
+import {
+  ensureNativeNotificationPermission,
+  getMessageRemindType,
+  setDefaultRemindType,
+  setMessageRemindType,
+} from '../lib/reminders.js';
 
 export default function MessageCard({
   message,
@@ -66,6 +74,7 @@ export default function MessageCard({
   const [showMoveMenu, setShowMoveMenu] = useState(false);
   const [showDueMenu, setShowDueMenu] = useState(false);
   const [showRemindMenu, setShowRemindMenu] = useState(false);
+  const [remindTypeDraft, setRemindTypeDraft] = useState(() => getMessageRemindType(message.id));
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [resolvedImgUrl, setResolvedImgUrl] = useState(message.attachment_url || '');
   const [convertingHeic, setConvertingHeic] = useState(false);
@@ -631,7 +640,40 @@ export default function MessageCard({
             </button>
 
             {showRemindMenu && (
-              <div className="w-full mt-1.5 pt-1.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5">
+              <div className="w-full mt-1.5 pt-1.5 border-t border-[var(--border-subtle)] space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { id: 'in_app', label: 'In-App', icon: Monitor },
+                    { id: 'notification', label: 'Notify', icon: Bell },
+                    { id: 'alarm', label: 'Alarm', icon: AlarmClock },
+                  ].map((mode) => {
+                    const ModeIcon = mode.icon;
+                    const active = remindTypeDraft === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => {
+                          setRemindTypeDraft(mode.id);
+                          setMessageRemindType(message.id, mode.id);
+                          setDefaultRemindType(mode.id);
+                          if (mode.id !== 'in_app') {
+                            ensureNativeNotificationPermission().catch(() => {});
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/25 border-amber-500/50 text-[var(--fg-amber)] font-semibold'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <ModeIcon className="w-3 h-3" />
+                        <span>{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { id: '15m', label: 'In 15m' },
                   { id: '1h', label: 'In 1h' },
@@ -641,15 +683,19 @@ export default function MessageCard({
                   <button
                     key={preset.id}
                     type="button"
-                      onClick={() => {
-                        onUpdate(message.id, {
-                          remind_at: reminderPresetIso(preset.id),
-                          reminded_at: null,
-                        });
-                        setMenuOpen(false);
-                      }}
-                      className="px-2 py-1 rounded bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
-                    >
+                    onClick={() => {
+                      setMessageRemindType(message.id, remindTypeDraft);
+                      if (remindTypeDraft !== 'in_app') {
+                        ensureNativeNotificationPermission().catch(() => {});
+                      }
+                      onUpdate(message.id, {
+                        remind_at: reminderPresetIso(preset.id),
+                        reminded_at: null,
+                      });
+                      setMenuOpen(false);
+                    }}
+                    className="px-2 py-1 rounded bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
+                  >
                     {preset.label}
                   </button>
                 ))}
@@ -657,6 +703,10 @@ export default function MessageCard({
                   type="datetime-local"
                   value={toLocalDateTimeInputValue(message.remind_at)}
                   onChange={(e) => {
+                    setMessageRemindType(message.id, remindTypeDraft);
+                    if (e.target.value && remindTypeDraft !== 'in_app') {
+                      ensureNativeNotificationPermission().catch(() => {});
+                    }
                     onUpdate(message.id, {
                       remind_at: e.target.value ? new Date(e.target.value).toISOString() : null,
                       reminded_at: null,
@@ -677,6 +727,7 @@ export default function MessageCard({
                     Clear
                   </button>
                 )}
+                </div>
               </div>
             )}
 
