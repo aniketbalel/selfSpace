@@ -13,8 +13,10 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  MessageCircle,
   Monitor,
   MoreVertical,
+  Phone,
   Pin,
   Plus,
   Reply,
@@ -42,6 +44,7 @@ import StickerPicker from './StickerPicker.jsx';
 import VoicePlayer from './VoicePlayer.jsx';
 import StatusIcon from './StatusIcon.jsx';
 import { convertHeicBlobToJpeg, isHeicFile } from '../lib/imageCompress.js';
+import { tokenizeTaskContent } from '../lib/helpers.js';
 import {
   ensureNativeNotificationPermission,
   getMessageRemindType,
@@ -79,6 +82,7 @@ export default function MessageCard({
   const [resolvedImgUrl, setResolvedImgUrl] = useState(message.attachment_url || '');
   const [convertingHeic, setConvertingHeic] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [phoneAction, setPhoneAction] = useState(null);
 
   const statusMeta = STATUS_MAP[message.status] || STATUS_MAP.pending;
   const statusPillClass = theme === 'light' ? statusMeta.lightBgClass : statusMeta.bgClass;
@@ -170,13 +174,16 @@ export default function MessageCard({
   }, [message.attachment_url, isImageAttachment, isHeicAttachment]);
 
   useEffect(() => {
-    if (!lightboxOpen) return undefined;
+    if (!lightboxOpen && !phoneAction) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape') setLightboxOpen(false);
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+        setPhoneAction(null);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxOpen]);
+  }, [lightboxOpen, phoneAction]);
 
   return (
     <div
@@ -370,7 +377,38 @@ export default function MessageCard({
                   message.type === 'voice' ? 'mt-1.5' : ''
                 } ${isDone ? 'line-through opacity-75' : ''}`}
               >
-                {message.content}
+                {tokenizeTaskContent(message.content).map((tok, idx) =>
+                  tok.type === 'url' ? (
+                    <a
+                      key={idx}
+                      href={tok.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-[var(--fg-sky)] underline decoration-sky-400/50 hover:opacity-85 break-all"
+                    >
+                      {tok.value}
+                    </a>
+                  ) : tok.type === 'phone' ? (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPhoneAction({
+                          display: tok.value.trim(),
+                          telHref: tok.href,
+                          waHref: tok.waHref,
+                        });
+                      }}
+                      className="text-[var(--fg-emerald)] underline decoration-emerald-400/50 hover:opacity-85 cursor-pointer inline text-left"
+                    >
+                      {tok.value}
+                    </button>
+                  ) : (
+                    tok.value
+                  )
+                )}
               </p>
             ) : (
               message.type === 'voice' && (
@@ -879,6 +917,58 @@ export default function MessageCard({
           onCreateSticker={onCreateSticker}
           onClose={() => setPickerOpen(false)}
         />
+      )}
+
+      {phoneAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[1px] p-3"
+          onClick={() => setPhoneAction(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  Open number
+                </div>
+                <div className="text-sm font-semibold text-[var(--text-primary)] truncate tabular-nums">
+                  {phoneAction.display}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhoneAction(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
+              <a
+                href={phoneAction.telHref}
+                onClick={() => setPhoneAction(null)}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[var(--fg-sky)] transition"
+              >
+                <Phone className="w-4 h-4 shrink-0" />
+                <span>Call</span>
+              </a>
+              <a
+                href={phoneAction.waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPhoneAction(null)}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[var(--fg-emerald)] transition"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>WhatsApp</span>
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

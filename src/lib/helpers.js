@@ -527,3 +527,100 @@ export function sanitizeUploadContentType(mime, ext = '') {
   }
   return cleanMime;
 }
+
+const DATE_LIKE_RE = /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/;
+const TOKEN_RE =
+  /((?:https?:\/\/|www\.)[^\s<>"'`]+)|((?<![\w/.+-])(?:\+?\d[\d\s()-]{5,}\d)(?![\w/]))/gi;
+
+function trimTrailingUrlPunct(raw) {
+  let url = raw;
+  let trail = '';
+  while (url.length > 0) {
+    const ch = url[url.length - 1];
+    if (/[.,;:!?'"}\]]/.test(ch)) {
+      trail = ch + trail;
+      url = url.slice(0, -1);
+    } else if (ch === ')') {
+      const opens = (url.match(/\(/g) || []).length;
+      const closes = (url.match(/\)/g) || []).length;
+      if (closes > opens) {
+        trail = ch + trail;
+        url = url.slice(0, -1);
+      } else {
+        break;
+      }
+    } else {
+      break;
+    }
+  }
+  return { url, trail };
+}
+
+export function tokenizeTaskContent(text) {
+  const input = String(text || '');
+  if (!input) return [];
+
+  const tokens = [];
+  let lastIdx = 0;
+  TOKEN_RE.lastIndex = 0;
+
+  let match;
+  while ((match = TOKEN_RE.exec(input)) !== null) {
+    if (match.index > lastIdx) {
+      tokens.push({ type: 'text', value: input.slice(lastIdx, match.index) });
+    }
+
+    const urlMatch = match[1];
+    const phoneMatch = match[2];
+
+    if (urlMatch) {
+      const { url, trail } = trimTrailingUrlPunct(urlMatch);
+      const candidateHref = /^www\./i.test(url) ? `https://${url}` : url;
+      let validHref = '';
+      try {
+        const parsed = new URL(candidateHref);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          validHref = parsed.href;
+        }
+      } catch {
+        validHref = '';
+      }
+
+      if (validHref && url) {
+        tokens.push({ type: 'url', value: url, href: validHref });
+        if (trail) tokens.push({ type: 'text', value: trail });
+      } else {
+        tokens.push({ type: 'text', value: urlMatch });
+      }
+    } else if (phoneMatch) {
+      const trimmed = phoneMatch.trim();
+      const digits = trimmed.replace(/\D/g, '');
+      const isDateLike = DATE_LIKE_RE.test(trimmed);
+      if (!isDateLike && digits.length >= 7 && digits.length <= 15) {
+        const hasPlus = trimmed.startsWith('+');
+        const waDigits = hasPlus
+          ? digits
+          : digits.length === 10
+            ? `91${digits}`
+            : digits.length === 11 && digits.startsWith('0')
+              ? `91${digits.slice(1)}`
+              : digits;
+        tokens.push({
+          type: 'phone',
+          value: phoneMatch,
+          href: `tel:${hasPlus ? '+' : ''}${digits}`,
+          waHref: `https://wa.me/${waDigits}`,
+        });
+      } else {
+        tokens.push({ type: 'text', value: phoneMatch });
+      }
+    }
+
+    lastIdx = TOKEN_RE.lastIndex;
+  }
+
+  if (lastIdx < input.length) {
+    tokens.push({ type: 'text', value: input.slice(lastIdx) });
+  }
+  return tokens;
+}
