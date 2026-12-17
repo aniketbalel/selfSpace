@@ -1,4 +1,5 @@
 import { ArrowLeft, Bell, Clock, Mic, Star } from 'lucide-react';
+import ChatWallpaperLayer from './ChatWallpaperLayer.jsx';
 import MessageCard from './MessageCard.jsx';
 
 const VIEW_META = {
@@ -35,6 +36,7 @@ export default function SmartViewPane({
   stickers = [],
   loading = false,
   theme = 'dark',
+  wallpaperPrefs = null,
   onBackMobile,
   onJumpToProject,
   onUpdateMessage,
@@ -75,7 +77,9 @@ export default function SmartViewPane({
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4">
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-chat)]">
+        <ChatWallpaperLayer prefs={wallpaperPrefs} theme={theme} />
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4">
         <div className="max-w-5xl mx-auto w-full space-y-3">
         {loading && messages.length === 0 ? (
           <div className="py-16 text-center text-xs text-[var(--text-secondary)]">
@@ -112,6 +116,7 @@ export default function SmartViewPane({
             />
           ))
         )}
+        </div>
         </div>
       </div>
     </section>

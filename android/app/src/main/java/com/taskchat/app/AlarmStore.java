@@ -29,31 +29,146 @@ public final class AlarmStore {
             Iterator<String> keys = obj.keys();
             while (keys.hasNext()) {
                 String k = keys.next();
-                int id = Integer.parseInt(k);
-                JSONObject item = obj.optJSONObject(k);
-                if (item != null) map.put(id, item);
+                try {
+                    int id = Integer.parseInt(k);
+                    JSONObject item = obj.optJSONObject(k);
+                    if (item != null) map.put(id, item);
+                } catch (NumberFormatException ignored) {
+                    // Ignore malformed key without dropping remaining alarms
+                }
             }
         } catch (Exception ignored) {}
         return map;
     }
 
     public static synchronized void saveAlarms(Context ctx, Map<Integer, JSONObject> map) {
+        saveAlarmsInternal(ctx, map, false);
+    }
+
+    private static void saveAlarmsInternal(Context ctx, Map<Integer, JSONObject> map, boolean synchronous) {
         JSONObject obj = new JSONObject();
         for (Map.Entry<Integer, JSONObject> entry : map.entrySet()) {
             try {
                 obj.put(String.valueOf(entry.getKey()), entry.getValue());
             } catch (Exception ignored) {}
         }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        SharedPreferences.Editor editor = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_ALARMS, obj.toString())
-                .apply();
+                .putString(KEY_ALARMS, obj.toString());
+        if (synchronous) {
+            editor.commit();
+        } else {
+            editor.apply();
+        }
+    }
+
+    public static synchronized void syncAlarms(Context ctx, JSONArray incoming) {
+        Map<Integer, JSONObject> existing = loadAlarms(ctx);
+        Map<Integer, JSONObject> next = new HashMap<>();
+        long now = System.currentTimeMillis();
+
+        if (incoming != null) {
+            for (int i = 0; i < incoming.length(); i++) {
+                JSONObject item = incoming.optJSONObject(i);
+                if (item == null) continue;
+                int id = item.optInt("id", 0);
+                long atMs = item.optLong("atMs", 0L);
+                if (id <= 0 || atMs <= now + 1000L) continue;
+
+                String messageId = item.optString("messageId", "");
+                String projectId = item.optString("projectId", "");
+                String title = item.optString("title", "TaskChat Alarm");
+                String body = item.optString("body", "Scheduled task");
+
+                JSONObject prev = existing.get(id);
+                boolean unchanged = prev != null
+                        && Math.abs(prev.optLong("atMs", 0L) - atMs) <= 1000L
+                        && messageId.equals(prev.optString("messageId", ""))
+                        && projectId.equals(prev.optString("projectId", ""))
+                        && title.equals(prev.optString("title", ""))
+                        && body.equals(prev.optString("body", ""));
+
+                if (!unchanged) {
+                    scheduleSystemAlarm(ctx, id, messageId, projectId, title, body, atMs);
+                }
+                next.put(id, item);
+            }
+        }
+
+        for (Integer oldId : existing.keySet()) {
+            if (!next.containsKey(oldId)) {
+                cancelSystemAlarm(ctx, oldId);
+            }
+        }
+
+        saveAlarmsInternal(ctx, next, false);
+    }
+
+    public static synchronized void cancelAllAlarms(Context ctx) {
+        Map<Integer, JSONObject> existing = loadAlarms(ctx);
+        for (Integer id : existing.keySet()) {
+            cancelSystemAlarm(ctx, id);
+        }
+        saveAlarmsInternal(ctx, new HashMap<>(), false);
+    }
+
+    public static synchronized void upsertAlarmRecord(
+            Context ctx,
+            int id,
+            String messageId,
+            String projectId,
+            String title,
+            String body,
+            long atMs
+    ) {
+        Map<Integer, JSONObject> map = loadAlarms(ctx);
+        try {
+            JSONObject item = new JSONObject();
+            item.put("id", id);
+            item.put("messageId", messageId != null ? messageId : "");
+            item.put("projectId", projectId != null ? projectId : "");
+            item.put("title", title != null ? title : "TaskChat Alarm");
+            item.put("body", body != null ? body : "Scheduled task");
+            item.put("atMs", atMs);
+            map.put(id, item);
+            saveAlarmsInternal(ctx, map, true);
+        } catch (Exception ignored) {}
     }
 
     public static synchronized void removeAlarmRecord(Context ctx, int id) {
         Map<Integer, JSONObject> map = loadAlarms(ctx);
         if (map.remove(id) != null) {
-            saveAlarms(ctx, map);
+            saveAlarmsInternal(ctx, map, true);
+        }
+    }
+
+    public static synchronized void rescheduleAfterBoot(Context ctx) {
+        long now = System.currentTimeMillis();
+        Map<Integer, JSONObject> alarms = loadAlarms(ctx);
+        Map<Integer, JSONObject> active = new HashMap<>();
+        boolean pruned = false;
+
+        for (Map.Entry<Integer, JSONObject> entry : alarms.entrySet()) {
+            JSONObject obj = entry.getValue();
+            long atMs = obj.optLong("atMs", 0L);
+            if (atMs > now + 1000L) {
+                scheduleSystemAlarm(
+                        ctx,
+                        entry.getKey(),
+                        obj.optString("messageId", ""),
+                        obj.optString("projectId", ""),
+                        obj.optString("title", "TaskChat Alarm"),
+                        obj.optString("body", "Scheduled task"),
+                        atMs
+                );
+                active.put(entry.getKey(), obj);
+            } else {
+                pruned = true;
+            }
+        }
+
+        if (pruned) {
+            saveAlarmsInternal(ctx, active, true);
         }
     }
 
@@ -67,7 +182,7 @@ public final class AlarmStore {
             item.put("messageId", messageId != null ? messageId : "");
             item.put("projectId", projectId != null ? projectId : "");
             arr.put(item);
-            sp.edit().putString(KEY_ACTIONS, arr.toString()).apply();
+            sp.edit().putString(KEY_ACTIONS, arr.toString()).commit();
         } catch (Exception ignored) {}
     }
 

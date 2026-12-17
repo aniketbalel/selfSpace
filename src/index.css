@@ -2,6 +2,7 @@
 
 :root,
 [data-theme="dark"] {
+  --vvh: 100dvh;
   --bg-app: #0b141a;
   --bg-sidebar: #111b21;
   --bg-header: #202c33;
@@ -145,4 +146,176 @@ textarea:focus-visible {
 
 .sticker-pop {
   animation: stickerPop 0.18s ease-out;
+}
+
+@keyframes splashAmbientPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+}
+
+@keyframes splashBadgeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.68) translateY(10px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.06) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes splashRingOut {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+@keyframes splashBubbleIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes splashCheckDraw {
+  0% {
+    stroke-dashoffset: 68;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes splashSheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes splashWordmarkIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+    letter-spacing: 0.04em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: -0.025em;
+  }
+}
+
+@keyframes splashTaglineIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splashLoaderSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.splash-ambient {
+  animation: splashAmbientPulse 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-badge {
+  animation: splashBadgeIn 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-ring {
+  animation: splashRingOut 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+.splash-bubble {
+  transform-origin: 64px 64px;
+  animation: splashBubbleIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.splash-check {
+  stroke-dasharray: 68;
+  stroke-dashoffset: 68;
+  animation: splashCheckDraw 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.28s forwards;
+}
+
+.splash-sheen {
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: splashSheenSweep 0.65s ease-in-out 0.56s both;
+  pointer-events: none;
+}
+
+.splash-wordmark {
+  animation: splashWordmarkIn 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.36s both;
+}
+
+.splash-tagline {
+  animation: splashTaglineIn 0.42s ease-out 0.54s both;
+}
+
+.splash-loader-bar {
+  animation: splashLoaderSlide 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-ambient,
+  .splash-badge,
+  .splash-ring,
+  .splash-bubble,
+  .splash-check,
+  .splash-sheen,
+  .splash-wordmark,
+  .splash-tagline {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+  .splash-ring,
+  .splash-sheen {
+    display: none;
+  }
 }

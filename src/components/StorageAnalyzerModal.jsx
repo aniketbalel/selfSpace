@@ -20,6 +20,16 @@ import { formatDurationMs, formatTime, STATUS_MAP } from '../lib/constants';
 
 const SUPABASE_FREE_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB
 
+const STATUS_PILL_CLASSES = {
+  pending: 'bg-amber-500/15 text-[var(--fg-amber)] border border-amber-500/30',
+  working: 'bg-sky-500/15 text-[var(--fg-sky)] border border-sky-500/30',
+  done: 'bg-emerald-500/15 text-[var(--fg-emerald)] border border-emerald-500/30',
+  due: 'bg-rose-500/15 text-[var(--fg-rose)] border border-rose-500/30',
+  later: 'bg-violet-500/15 text-[var(--fg-violet)] border border-violet-500/30',
+  not_happened: 'bg-[var(--bg-active)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+  note: 'bg-emerald-500/10 text-[var(--fg-emerald)] border border-emerald-500/25',
+};
+
 export default function StorageAnalyzerModal({
   isCloudConnected,
   getStorageReport,
@@ -37,32 +47,62 @@ export default function StorageAnalyzerModal({
   const [deleting, setDeleting] = useState(false);
   const [playingId, setPlayingId] = useState(null);
   const audioRef = useRef(null);
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
   const getReportRef = useRef(getStorageReport);
   getReportRef.current = getStorageReport;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const loadReport = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError('');
     try {
       const data = await getReportRef.current();
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setReport(data);
       setSelectedIds(new Set());
     } catch (err) {
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setError(err?.message || 'Failed to analyze storage.');
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     loadReport();
     return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
       }
     };
   }, [loadReport]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onCloseRef.current?.();
+    };
+    const onOtherPlay = (e) => {
+      if (e.detail?.id !== 'storage-preview' && audioRef.current) {
+        audioRef.current.pause();
+        setPlayingId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('taskchat:play', onOtherPlay);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('taskchat:play', onOtherPlay);
+    };
+  }, []);
 
   const filteredItems = useMemo(() => {
     if (!report?.items) return [];
@@ -133,11 +173,17 @@ export default function StorageAnalyzerModal({
     setDeleting(true);
     try {
       await onDeleteMessages(ids);
-      await loadReport();
+      if (mountedRef.current) {
+        await loadReport();
+      }
     } catch (err) {
-      setError(err?.message || 'Failed to delete selected items.');
+      if (mountedRef.current) {
+        setError(err?.message || 'Failed to delete selected items.');
+      }
     } finally {
-      setDeleting(false);
+      if (mountedRef.current) {
+        setDeleting(false);
+      }
     }
   };
 
@@ -151,11 +197,18 @@ export default function StorageAnalyzerModal({
     if (audioRef.current) {
       audioRef.current.pause();
     }
+    window.dispatchEvent(new CustomEvent('taskchat:play', { detail: { id: 'storage-preview' } }));
     const audio = new Audio(item.audioUrl);
     audioRef.current = audio;
-    audio.onended = () => setPlayingId(null);
-    audio.onerror = () => setPlayingId(null);
-    audio.play().catch(() => setPlayingId(null));
+    audio.onended = () => {
+      if (mountedRef.current) setPlayingId(null);
+    };
+    audio.onerror = () => {
+      if (mountedRef.current) setPlayingId(null);
+    };
+    audio.play().catch(() => {
+      if (mountedRef.current) setPlayingId(null);
+    });
     setPlayingId(item.messageId);
   };
 
@@ -168,24 +221,27 @@ export default function StorageAnalyzerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-start sm:items-center justify-center overflow-y-auto p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[92vh] bg-[#111b21] border border-[#2a3942] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Storage Analyzer"
+        className="my-auto w-full max-w-3xl max-h-[calc(var(--vvh,100dvh)-1rem)] sm:max-h-[92dvh] bg-[var(--bg-modal)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[#222e35] flex items-center justify-between gap-3 bg-[#182229]">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 bg-[var(--bg-header)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-[var(--fg-emerald)] flex items-center justify-center shrink-0">
               <HardDrive size={19} />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-semibold text-[#e9edef] truncate">
+              <h2 className="text-base font-semibold text-[var(--text-primary)] truncate">
                 Storage Analyzer
               </h2>
-              <p className="text-[11px] text-[#8696a0] truncate">
+              <p className="text-[11px] text-[var(--text-secondary)] truncate">
                 {isCloudConnected
                   ? 'Supabase Cloud Bucket (taskchat-media)'
                   : 'Local Browser IndexedDB Blob Store'}
@@ -195,17 +251,21 @@ export default function StorageAnalyzerModal({
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
+              type="button"
               onClick={loadReport}
               disabled={loading || deleting}
               title="Refresh storage scan"
-              className="p-2 rounded-lg text-[#aebac1] hover:text-white hover:bg-[#202c33] disabled:opacity-50"
+              aria-label="Refresh storage scan"
+              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             </button>
             <button
+              type="button"
               onClick={onClose}
               title="Close"
-              className="p-2 rounded-lg text-[#aebac1] hover:text-white hover:bg-[#202c33]"
+              aria-label="Close storage analyzer"
+              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
               <X size={18} />
             </button>
@@ -215,55 +275,55 @@ export default function StorageAnalyzerModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {error && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-[var(--fg-rose)] flex items-center gap-2">
               <AlertTriangle size={15} className="shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {/* Summary Card */}
-          <div className="p-4 rounded-xl bg-[#182229] border border-[#2a3942] space-y-3">
+          <div className="p-4 rounded-xl bg-[var(--bg-header)]/60 border border-[var(--border-subtle)] space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <div className="text-xs text-[#8696a0]">Total Media Used</div>
-                <div className="text-2xl font-bold text-[#e9edef]">
+                <div className="text-xs text-[var(--text-secondary)]">Total Media Used</div>
+                <div className="text-2xl font-bold text-[var(--text-primary)]">
                   {loading ? 'Scanning…' : formatBytes(totalBytes)}
                 </div>
               </div>
-              <div className="flex items-center gap-3 text-xs text-[#aebac1]">
+              <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#00a884]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                   Voice: {formatBytes(voiceBytes)} ({report?.voiceCount || 0})
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#38bdf8]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
                   Files: {formatBytes(fileBytes)} ({report?.fileCount || 0})
                 </span>
               </div>
             </div>
 
             {/* Breakdown Bar */}
-            <div className="h-2.5 w-full rounded-full bg-[#202c33] overflow-hidden flex">
+            <div className="h-2.5 w-full rounded-full bg-[var(--bg-active)] overflow-hidden flex">
               {totalBytes > 0 ? (
                 <>
                   <div
-                    className="bg-[#00a884] h-full transition-all"
+                    className="bg-emerald-500 h-full transition-all"
                     style={{ width: `${voicePct}%` }}
                     title={`Voice: ${voicePct}%`}
                   />
                   <div
-                    className="bg-[#38bdf8] h-full transition-all"
+                    className="bg-sky-500 h-full transition-all"
                     style={{ width: `${filePct}%` }}
                     title={`Files: ${filePct}%`}
                   />
                 </>
               ) : (
-                <div className="w-full h-full bg-[#202c33]" />
+                <div className="w-full h-full bg-[var(--bg-active)]" />
               )}
             </div>
 
             {isCloudConnected && (
-              <div className="pt-1 flex items-center justify-between text-[11px] text-[#8696a0]">
+              <div className="pt-1 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
                 <span>Supabase Free Tier (1 GB Storage)</span>
                 <span>{cloudQuotaPct}% used</span>
               </div>
@@ -271,13 +331,14 @@ export default function StorageAnalyzerModal({
 
             {/* Quick Cleanup Action */}
             {!loading && (report?.items || []).some((i) => i.status === 'done') && (
-              <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#222e35]">
-                <span className="text-[11px] text-[#8696a0]">
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)]">
+                <span className="text-[11px] text-[var(--text-secondary)]">
                   Tip: Media on completed (&quot;Done&quot;) tasks can be cleaned up safely.
                 </span>
                 <button
+                  type="button"
                   onClick={selectDoneMedia}
-                  className="text-xs px-2.5 py-1 rounded-lg bg-[#00a884]/15 text-[#00a884] hover:bg-[#00a884]/25 font-medium"
+                  className="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-[var(--fg-emerald)] hover:bg-emerald-500/25 font-medium cursor-pointer"
                 >
                   Review Done Tasks Media
                 </button>
@@ -287,7 +348,7 @@ export default function StorageAnalyzerModal({
 
           {/* Navigation Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 bg-[#182229] p-1 rounded-xl border border-[#222e35]">
+            <div className="flex items-center gap-1 bg-[var(--bg-header)]/70 p-1 rounded-xl border border-[var(--border-subtle)]">
               {[
                 { id: 'projects', label: 'Projects', icon: FolderOpen },
                 { id: 'categories', label: 'Categories', icon: Layers },
@@ -298,11 +359,12 @@ export default function StorageAnalyzerModal({
                 return (
                   <button
                     key={t.id}
+                    type="button"
                     onClick={() => setTab(t.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                       active
-                        ? 'bg-[#00a884] text-[#0b141a]'
-                        : 'text-[#aebac1] hover:text-white hover:bg-[#202c33]'
+                        ? 'bg-emerald-500 text-slate-950 font-semibold shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                     }`}
                   >
                     <Icon size={14} />
@@ -314,9 +376,10 @@ export default function StorageAnalyzerModal({
 
             {selectedIds.size > 0 && (
               <button
+                type="button"
                 onClick={() => handleDeleteIds(Array.from(selectedIds))}
                 disabled={deleting}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 text-xs font-medium disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-[var(--fg-rose)] hover:bg-rose-500/25 text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
                 <Trash2 size={14} />
                 <span>
@@ -328,14 +391,14 @@ export default function StorageAnalyzerModal({
 
           {/* Tab Content */}
           {loading ? (
-            <div className="py-12 text-center text-sm text-[#8696a0]">
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">
               Scanning media storage…
             </div>
           ) : (report?.items?.length || 0) === 0 ? (
             <div className="py-12 text-center space-y-2">
-              <HardDrive size={32} className="mx-auto text-[#8696a0]/50" />
-              <div className="text-sm text-[#e9edef] font-medium">Storage is clean</div>
-              <div className="text-xs text-[#8696a0]">
+              <HardDrive size={32} className="mx-auto text-[var(--text-muted)]" />
+              <div className="text-sm text-[var(--text-primary)] font-medium">Storage is clean</div>
+              <div className="text-xs text-[var(--text-secondary)]">
                 No voice notes or file attachments are currently stored.
               </div>
             </div>
@@ -346,39 +409,40 @@ export default function StorageAnalyzerModal({
                 return (
                   <button
                     key={p.id}
+                    type="button"
                     onClick={() => {
                       setProjectFilter({ id: p.id, name: p.name, icon: p.icon });
                       setCategoryFilter(null);
                       setTab('files');
                     }}
-                    className="w-full text-left p-3 rounded-xl bg-[#182229] hover:bg-[#202c33] border border-[#222e35] transition space-y-2"
+                    className="w-full text-left p-3 rounded-xl bg-[var(--bg-header)]/50 hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] transition space-y-2 cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-base">{p.icon || '📁'}</span>
-                        <span className="text-sm font-medium text-[#e9edef] truncate">
+                        <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {p.name}
                         </span>
-                        <span className="text-[11px] text-[#8696a0] shrink-0">
+                        <span className="text-[11px] text-[var(--text-secondary)] shrink-0">
                           {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
                         </span>
                       </div>
-                      <span className="text-xs font-semibold text-[#00a884] shrink-0">
+                      <span className="text-xs font-semibold text-[var(--fg-emerald)] shrink-0">
                         {formatBytes(p.totalBytes)}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#111b21] overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-[var(--bg-active)] overflow-hidden">
                       <div
-                        className="h-full bg-[#00a884] rounded-full"
+                        className="h-full bg-emerald-500 rounded-full"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-[#8696a0]">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
                       <span>
                         Voice {formatBytes(p.voiceBytes)} • Files {formatBytes(p.fileBytes)}
                       </span>
                       {p.doneMediaCount > 0 && (
-                        <span className="text-emerald-400">
+                        <span className="text-[var(--fg-emerald)] font-medium">
                           {p.doneMediaCount} on Done tasks
                         </span>
                       )}
@@ -394,34 +458,35 @@ export default function StorageAnalyzerModal({
                 return (
                   <button
                     key={c.id}
+                    type="button"
                     onClick={() => {
                       setCategoryFilter({ id: c.id, name: c.name, icon: c.icon });
                       setProjectFilter(null);
                       setTab('files');
                     }}
-                    className="w-full text-left p-3 rounded-xl bg-[#182229] hover:bg-[#202c33] border border-[#222e35] transition space-y-2"
+                    className="w-full text-left p-3 rounded-xl bg-[var(--bg-header)]/50 hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] transition space-y-2 cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-base">{c.icon || '🗂️'}</span>
-                        <span className="text-sm font-medium text-[#e9edef] truncate">
+                        <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {c.name}
                         </span>
-                        <span className="text-[11px] text-[#8696a0] shrink-0">
+                        <span className="text-[11px] text-[var(--text-secondary)] shrink-0">
                           {c.projectCount} {c.projectCount === 1 ? 'project' : 'projects'} • {c.itemCount} media
                         </span>
                       </div>
-                      <span className="text-xs font-semibold text-[#38bdf8] shrink-0">
+                      <span className="text-xs font-semibold text-[var(--fg-sky)] shrink-0">
                         {formatBytes(c.totalBytes)}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#111b21] overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-[var(--bg-active)] overflow-hidden">
                       <div
-                        className="h-full bg-[#38bdf8] rounded-full"
+                        className="h-full bg-sky-500 rounded-full"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="text-[11px] text-[#8696a0]">
+                    <div className="text-[11px] text-[var(--text-secondary)]">
                       Voice {formatBytes(c.voiceBytes)} • Files {formatBytes(c.fileBytes)}
                     </div>
                   </button>
@@ -441,11 +506,12 @@ export default function StorageAnalyzerModal({
                   ].map((f) => (
                     <button
                       key={f.id}
+                      type="button"
                       onClick={() => setMediaFilter(f.id)}
-                      className={`px-2.5 py-1 rounded-full text-xs border transition ${
+                      className={`px-2.5 py-1 rounded-full text-xs border transition cursor-pointer ${
                         mediaFilter === f.id
-                          ? 'bg-[#00a884]/20 border-[#00a884] text-[#00a884]'
-                          : 'bg-[#182229] border-[#2a3942] text-[#aebac1] hover:text-white'
+                          ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)] font-semibold'
+                          : 'bg-[var(--bg-input-field)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                       }`}
                     >
                       {f.label}
@@ -454,8 +520,9 @@ export default function StorageAnalyzerModal({
 
                   {projectFilter && (
                     <button
+                      type="button"
                       onClick={() => setProjectFilter(null)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-[#202c33] border border-[#00a884]/50 text-[#e9edef]"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-[var(--bg-active)] border border-emerald-500/45 text-[var(--text-primary)] cursor-pointer"
                     >
                       <Filter size={11} />
                       <span>
@@ -467,8 +534,9 @@ export default function StorageAnalyzerModal({
 
                   {categoryFilter && (
                     <button
+                      type="button"
                       onClick={() => setCategoryFilter(null)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-[#202c33] border border-[#38bdf8]/50 text-[#e9edef]"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-[var(--bg-active)] border border-sky-500/45 text-[var(--text-primary)] cursor-pointer"
                     >
                       <Filter size={11} />
                       <span>
@@ -481,11 +549,12 @@ export default function StorageAnalyzerModal({
 
                 {filteredItems.length > 0 && (
                   <button
+                    type="button"
                     onClick={selectAllVisible}
-                    className="flex items-center gap-1.5 text-xs text-[#aebac1] hover:text-white"
+                    className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     {filteredItems.every((i) => selectedIds.has(i.messageId)) ? (
-                      <CheckSquare size={15} className="text-[#00a884]" />
+                      <CheckSquare size={15} className="text-[var(--fg-emerald)]" />
                     ) : (
                       <Square size={15} />
                     )}
@@ -496,7 +565,7 @@ export default function StorageAnalyzerModal({
 
               {/* Media Items List */}
               {filteredItems.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#8696a0]">
+                <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
                   No media items match the current filter.
                 </div>
               ) : (
@@ -504,6 +573,8 @@ export default function StorageAnalyzerModal({
                   {filteredItems.map((item) => {
                     const checked = selectedIds.has(item.messageId);
                     const statusInfo = STATUS_MAP[item.status] || STATUS_MAP.pending;
+                    const statusPillClass =
+                      STATUS_PILL_CLASSES[item.status] || STATUS_PILL_CLASSES.pending;
                     const isVoice = item.type === 'voice';
                     const isPlaying = playingId === item.messageId;
 
@@ -512,17 +583,19 @@ export default function StorageAnalyzerModal({
                         key={item.messageId}
                         className={`p-3 rounded-xl border transition flex items-center gap-3 ${
                           checked
-                            ? 'bg-[#00a884]/10 border-[#00a884]/50'
-                            : 'bg-[#182229] border-[#222e35] hover:border-[#2a3942]'
+                            ? 'bg-emerald-500/10 border-emerald-500/45'
+                            : 'bg-[var(--bg-header)]/50 border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
                         }`}
                       >
                         <button
+                          type="button"
                           onClick={() => toggleSelect(item.messageId)}
-                          className="text-[#aebac1] hover:text-white shrink-0"
+                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
                           title={checked ? 'Deselect' : 'Select'}
+                          aria-label={checked ? 'Deselect item' : 'Select item'}
                         >
                           {checked ? (
-                            <CheckSquare size={18} className="text-[#00a884]" />
+                            <CheckSquare size={18} className="text-[var(--fg-emerald)]" />
                           ) : (
                             <Square size={18} />
                           )}
@@ -531,8 +604,8 @@ export default function StorageAnalyzerModal({
                         <div
                           className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                             isVoice
-                              ? 'bg-[#00a884]/15 text-[#00a884]'
-                              : 'bg-[#38bdf8]/15 text-[#38bdf8]'
+                              ? 'bg-emerald-500/15 text-[var(--fg-emerald)]'
+                              : 'bg-sky-500/15 text-[var(--fg-sky)]'
                           }`}
                         >
                           {isVoice ? <Mic size={17} /> : <FileText size={17} />}
@@ -540,43 +613,47 @@ export default function StorageAnalyzerModal({
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs sm:text-sm font-medium text-[#e9edef] truncate">
+                            <span className="text-xs sm:text-sm font-medium text-[var(--text-primary)] truncate">
                               {isVoice
                                 ? `Voice Note (${formatDurationMs(item.durationMs || 0)})`
                                 : item.attachmentName || 'Attachment'}
                             </span>
                             <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${statusInfo.badgeClass}`}
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${statusPillClass}`}
                             >
                               {statusInfo.label}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#8696a0] truncate mt-0.5">
+                          <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
                             {item.projectIcon} {item.projectName} • {formatTime(item.createdAt)}
                             {item.content ? ` • "${item.content}"` : ''}
                           </div>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-xs font-semibold text-[#e9edef] mr-1">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] mr-1 tabular-nums">
                             {formatBytes(item.sizeBytes)}
                           </span>
 
                           {isVoice && item.audioUrl && (
                             <button
+                              type="button"
                               onClick={() => togglePlayAudio(item)}
                               title={isPlaying ? 'Pause' : 'Play voice note'}
-                              className="p-1.5 rounded-lg bg-[#202c33] text-[#00a884] hover:bg-[#2a3942]"
+                              aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
+                              className="p-1.5 rounded-lg bg-[var(--bg-active)] text-[var(--fg-emerald)] hover:bg-emerald-500/20 cursor-pointer"
                             >
                               {isPlaying ? <Pause size={14} /> : <Play size={14} />}
                             </button>
                           )}
 
                           <button
+                            type="button"
                             onClick={() => handleDeleteIds([item.messageId])}
                             disabled={deleting}
                             title="Delete media & chat message"
-                            className="p-1.5 rounded-lg text-[#8696a0] hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+                            aria-label="Delete media and chat message"
+                            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--fg-rose)] hover:bg-rose-500/15 disabled:opacity-50 cursor-pointer"
                           >
                             <Trash2 size={15} />
                           </button>

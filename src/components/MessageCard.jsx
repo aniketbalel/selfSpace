@@ -85,6 +85,7 @@ export default function MessageCard({
   const overdue = isOverdueDate(message.due_at, message.status);
   const remindDue = isReminderDue(message.remind_at, message.status);
   const isDone = message.status === 'done';
+  const isQueuedOffline = Boolean(message.__queuedOffline);
 
   const bubbleBg =
     message.status === 'done'
@@ -94,16 +95,19 @@ export default function MessageCard({
         : 'bg-[var(--bg-bubble)]';
 
   const handleQuickDone = () => {
+    if (isQueuedOffline) return;
     onUpdate(message.id, { status: isDone ? 'pending' : 'done' });
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
+    if (isQueuedOffline) return;
     await onUpdate(message.id, { content: draftContent });
     setEditing(false);
   };
 
   const handleToggleChecklistItem = (idx) => {
+    if (isQueuedOffline) return;
     const next = (message.checklist || []).map((item, i) =>
       i === idx ? { ...item, done: !item.done } : item
     );
@@ -112,6 +116,7 @@ export default function MessageCard({
 
   const handleAddChecklistItem = async (e) => {
     e.preventDefault();
+    if (isQueuedOffline) return;
     const text = newStepText.trim();
     if (!text) return;
     const next = [...(message.checklist || []), { text, done: false }];
@@ -121,6 +126,7 @@ export default function MessageCard({
   };
 
   const handleRemoveChecklistItem = (idx) => {
+    if (isQueuedOffline) return;
     const next = (message.checklist || []).filter((_, i) => i !== idx);
     onUpdate(message.id, { checklist: next });
   };
@@ -261,6 +267,7 @@ export default function MessageCard({
               <a
                 href={message.attachment_url}
                 download={message.attachment_name || true}
+                target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-black/20 hover:bg-black/30 border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
               >
@@ -319,7 +326,7 @@ export default function MessageCard({
               src={resolvedImgUrl || message.attachment_url}
               alt={message.attachment_name || 'Photo'}
               onClick={(e) => e.stopPropagation()}
-              className="max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl"
+              className="max-h-[calc(var(--vvh,100dvh)-7rem)] sm:max-h-[82dvh] max-w-full rounded-xl object-contain shadow-2xl"
             />
             {message.content && (
               <p
@@ -373,7 +380,7 @@ export default function MessageCard({
                 {message.content}
               </p>
             ) : (
-              message.type === 'voice' && (
+              message.type === 'voice' && !isQueuedOffline && !message.__pending && !message.__failed && (
                 <button
                   type="button"
                   onClick={() => {
@@ -397,8 +404,9 @@ export default function MessageCard({
               <div key={idx} className="flex items-center gap-2 text-xs group/chk">
                 <button
                   type="button"
+                  disabled={isQueuedOffline}
                   onClick={() => handleToggleChecklistItem(idx)}
-                  className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 cursor-pointer ${
+                  className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     item.done
                       ? 'bg-emerald-500 border-emerald-500 text-slate-950'
                       : 'border-[var(--text-secondary)]/60 hover:border-emerald-400'
@@ -411,8 +419,9 @@ export default function MessageCard({
                 </span>
                 <button
                   type="button"
+                  disabled={isQueuedOffline}
                   onClick={() => handleRemoveChecklistItem(idx)}
-                  className="opacity-0 group-hover/chk:opacity-100 text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
+                  className="opacity-0 group-hover/chk:opacity-100 text-[var(--text-muted)] hover:text-rose-400 cursor-pointer disabled:hidden"
                   aria-label="Remove step"
                 >
                   <X className="w-3 h-3" />
@@ -544,86 +553,102 @@ export default function MessageCard({
           <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] flex flex-wrap gap-1 text-xs">
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 onReply(message);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Reply className="w-3.5 h-3.5" /> Reply
             </button>
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 setShowRemindMenu((v) => !v);
                 setShowDueMenu(false);
                 setShowMoveMenu(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--fg-amber)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--fg-amber)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Bell className="w-3.5 h-3.5" /> Remind
             </button>
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 setShowDueMenu((v) => !v);
                 setShowRemindMenu(false);
                 setShowMoveMenu(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Calendar className="w-3.5 h-3.5" /> Due
             </button>
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 onUpdate(message.id, { is_pinned: !message.is_pinned });
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Pin className="w-3.5 h-3.5" /> {message.is_pinned ? 'Unpin' : 'Pin'}
             </button>
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 onUpdate(message.id, { is_starred: !message.is_starred });
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Star className="w-3.5 h-3.5" /> {message.is_starred ? 'Unstar' : 'Star'}
             </button>
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 setAddingStep(true);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckSquare className="w-3.5 h-3.5" /> + Step
             </button>
             <button
               type="button"
+              disabled={isQueuedOffline}
               onClick={() => {
+                if (isQueuedOffline) return;
                 setDraftContent(message.content || '');
                 setEditing(true);
                 setMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Edit3 className="w-3.5 h-3.5" /> Edit
             </button>
             {projects.length > 1 && (
               <button
                 type="button"
+                disabled={isQueuedOffline}
                 onClick={() => {
+                  if (isQueuedOffline) return;
                   setShowMoveMenu((v) => !v);
                   setShowDueMenu(false);
                   setShowRemindMenu(false);
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" /> Move
               </button>
@@ -817,10 +842,11 @@ export default function MessageCard({
         <div className="flex flex-wrap items-center gap-1.5 pl-1 sm:pl-0">
         <button
           type="button"
+          disabled={isQueuedOffline}
           onClick={handleQuickDone}
-          title={isDone ? 'Mark as Pending' : 'Mark as Done'}
+          title={isQueuedOffline ? 'Waiting for sync before updating' : isDone ? 'Mark as Pending' : 'Mark as Done'}
           aria-label={isDone ? 'Mark task as pending' : 'Mark task as done'}
-          className={`w-7 h-7 rounded-full border flex items-center justify-center transition cursor-pointer ${
+          className={`w-7 h-7 rounded-full border flex items-center justify-center transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
             isDone
               ? 'bg-emerald-500 border-emerald-400 text-slate-950 shadow-sm'
               : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 text-[var(--text-secondary)] hover:border-emerald-400 hover:text-emerald-400'
@@ -831,9 +857,12 @@ export default function MessageCard({
 
         <button
           type="button"
-          onClick={() => setPickerOpen(true)}
-          title="Change task status"
-          className={`sticker-pop inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium transition cursor-pointer ${statusPillClass}`}
+          disabled={isQueuedOffline}
+          onClick={() => {
+            if (!isQueuedOffline) setPickerOpen(true);
+          }}
+          title={isQueuedOffline ? 'Waiting for sync before changing status' : 'Change task status'}
+          className={`sticker-pop inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${statusPillClass}`}
         >
           <StatusIcon status={message.status || 'pending'} className="w-3 h-3 shrink-0" />
           <span>{statusMeta.shortLabel}</span>
@@ -843,13 +872,16 @@ export default function MessageCard({
           <button
             key={st.id}
             type="button"
-            onClick={() => onToggleReaction(message.id, st.id)}
-            title={`${st.label} (click to remove)`}
+            disabled={isQueuedOffline}
+            onClick={() => {
+              if (!isQueuedOffline) onToggleReaction(message.id, st.id);
+            }}
+            title={isQueuedOffline ? 'Waiting for sync' : `${st.label} (click to remove)`}
             style={{
               borderColor: `${st.color || '#64748b'}55`,
               backgroundColor: `${st.color || '#64748b'}22`,
             }}
-            className="sticker-pop inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-medium text-[var(--text-primary)] hover:opacity-80 transition cursor-pointer"
+            className="sticker-pop inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-medium text-[var(--text-primary)] hover:opacity-80 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <span>{st.emoji}</span>
             <span>{st.label}</span>
@@ -858,17 +890,20 @@ export default function MessageCard({
 
         <button
           type="button"
-          onClick={() => setPickerOpen(true)}
-          title="React with sticker"
+          disabled={isQueuedOffline}
+          onClick={() => {
+            if (!isQueuedOffline) setPickerOpen(true);
+          }}
+          title={isQueuedOffline ? 'Waiting for sync before reacting' : 'React with sticker'}
           aria-label="React with sticker"
-          className="w-7 h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/70 hover:bg-[var(--bg-active)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center transition cursor-pointer"
+          className="w-7 h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/70 hover:bg-[var(--bg-active)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
         >
           <SmilePlus className="w-3.5 h-3.5" />
         </button>
         </div>
       )}
 
-      {pickerOpen && (
+      {pickerOpen && !isQueuedOffline && (
         <StickerPicker
           currentStatus={message.status}
           activeReactionIds={activeReactionIds}

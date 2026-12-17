@@ -13,13 +13,18 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
@@ -29,6 +34,7 @@ import androidx.core.view.WindowInsetsCompat;
 public class AlarmActivity extends AppCompatActivity {
     private MediaPlayer mediaPlayer;
     private Vibrator vibrator;
+    private boolean launchingMainApp = false;
     private int alarmId = 1001;
     private String messageId = "";
     private String projectId = "";
@@ -50,6 +56,7 @@ public class AlarmActivity extends AppCompatActivity {
                 WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
         );
 
+        launchingMainApp = false;
         readExtras(getIntent());
         buildUi();
         startAlarmSoundAndVibration();
@@ -58,12 +65,29 @@ public class AlarmActivity extends AppCompatActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        stopAndClearNotification();
+        launchingMainApp = false;
         setIntent(intent);
         readExtras(intent);
         buildUi();
+        startAlarmSoundAndVibration();
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!launchingMainApp && !isChangingConfigurations()) {
+            stopAndClearNotification();
+            finish();
+        }
     }
 
     private void readExtras(Intent intent) {
+        alarmId = 1001;
+        messageId = "";
+        projectId = "";
+        title = "TaskChat Alarm";
+        body = "Scheduled task";
         if (intent == null) return;
         alarmId = intent.getIntExtra("id", 1001);
         String m = intent.getStringExtra("messageId");
@@ -105,11 +129,21 @@ public class AlarmActivity extends AppCompatActivity {
     }
 
     private void buildUi() {
+        int bgColor = Color.parseColor("#0b141a");
+
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setBackgroundColor(bgColor);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(Color.parseColor("#0b141a"));
+        root.setBackgroundColor(bgColor);
         root.setPadding(dp(28), dp(36), dp(28), dp(36));
+        root.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
 
         TextView badge = new TextView(this);
         badge.setText("TASKCHAT ALARM");
@@ -160,6 +194,7 @@ public class AlarmActivity extends AppCompatActivity {
             stopAndClearNotification();
             long nextAt = System.currentTimeMillis() + (15L * 60L * 1000L);
             AlarmStore.scheduleSystemAlarm(this, alarmId, messageId, projectId, title, body, nextAt);
+            AlarmStore.upsertAlarmRecord(this, alarmId, messageId, projectId, title, body, nextAt);
             AlarmStore.queueAction(this, "snooze_15", messageId, projectId);
             finish();
         });
@@ -172,12 +207,14 @@ public class AlarmActivity extends AppCompatActivity {
         });
         root.addView(dismissBtn);
 
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+        scrollView.addView(root);
+
+        ViewCompat.setOnApplyWindowInsetsListener(scrollView, (v, windowInsets) -> {
             Insets insets = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout()
             );
-            v.setPadding(
+            root.setPadding(
                     dp(28) + insets.left,
                     dp(36) + insets.top,
                     dp(28) + insets.right,
@@ -186,72 +223,135 @@ public class AlarmActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
-        setContentView(root);
-        ViewCompat.requestApplyInsets(root);
+        setContentView(scrollView);
+        ViewCompat.requestApplyInsets(scrollView);
+    }
+
+    private void releaseMediaPlayer() {
+        MediaPlayer player = mediaPlayer;
+        mediaPlayer = null;
+        if (player == null) return;
+        try {
+            if (player.isPlaying()) player.stop();
+        } catch (Exception ignored) {}
+        try {
+            player.release();
+        } catch (Exception ignored) {}
+    }
+
+    private void cancelVibrator() {
+        Vibrator current = vibrator;
+        vibrator = null;
+        if (current == null) return;
+        try {
+            current.cancel();
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressWarnings("deprecation")
+    private Vibrator resolveVibrator() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            return vm != null ? vm.getDefaultVibrator() : null;
+        }
+        return (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void vibratePreTiramisu(Vibrator target, long[] pattern) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AudioAttributes alarmAttrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            target.vibrate(VibrationEffect.createWaveform(pattern, 0), alarmAttrs);
+        } else {
+            target.vibrate(pattern, 0);
+        }
     }
 
     private void startAlarmSoundAndVibration() {
+        releaseMediaPlayer();
         try {
             Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
             if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
             if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             if (uri != null) {
-                mediaPlayer = new MediaPlayer();
-                mediaPlayer.setDataSource(this, uri);
-                mediaPlayer.setAudioAttributes(
+                MediaPlayer player = new MediaPlayer();
+                mediaPlayer = player;
+                player.setDataSource(this, uri);
+                player.setAudioAttributes(
                         new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_ALARM)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                                 .build()
                 );
-                mediaPlayer.setLooping(true);
-                mediaPlayer.prepare();
-                mediaPlayer.start();
+                player.setLooping(true);
+                player.prepare();
+                player.start();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            releaseMediaPlayer();
+        }
 
+        cancelVibrator();
         try {
-            vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            vibrator = resolveVibrator();
             if (vibrator != null && vibrator.hasVibrator()) {
                 long[] pattern = new long[]{0, 600, 400, 600, 400};
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    VibrationAttributes vibAttrs = new VibrationAttributes.Builder()
+                            .setUsage(VibrationAttributes.USAGE_ALARM)
+                            .build();
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0), vibAttrs);
                 } else {
-                    vibrator.vibrate(pattern, 0);
+                    vibratePreTiramisu(vibrator, pattern);
                 }
             }
         } catch (Exception ignored) {}
     }
 
     private void stopAndClearNotification() {
-        try {
-            if (mediaPlayer != null) {
-                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
-                mediaPlayer.release();
-                mediaPlayer = null;
-            }
-        } catch (Exception ignored) {}
-        try {
-            if (vibrator != null) {
-                vibrator.cancel();
-                vibrator = null;
-            }
-        } catch (Exception ignored) {}
+        releaseMediaPlayer();
+        cancelVibrator();
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(alarmId);
         } catch (Exception ignored) {}
     }
 
-    private void launchMainApp() {
-        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-        if (km != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            km.requestDismissKeyguard(this, null);
-        }
+    private void startMainActivityAndFinish() {
         Intent main = new Intent(this, MainActivity.class);
         main.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(main);
         finish();
+    }
+
+    private void launchMainApp() {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        if (km != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && km.isKeyguardLocked()) {
+            launchingMainApp = true;
+            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                @Override
+                public void onDismissSucceeded() {
+                    startMainActivityAndFinish();
+                }
+
+                @Override
+                public void onDismissCancelled() {
+                    launchingMainApp = false;
+                    finish();
+                }
+
+                @Override
+                public void onDismissError() {
+                    launchingMainApp = false;
+                    startMainActivityAndFinish();
+                }
+            });
+            return;
+        }
+        startMainActivityAndFinish();
     }
 
     @Override

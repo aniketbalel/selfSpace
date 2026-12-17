@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve annotations, generics, and inner classes needed by Capacitor reflection
+-keepattributes RuntimeVisibleAnnotations,Signature,InnerClasses
+
+# Keep TaskChat native classes, Capacitor plugins (@CapacitorPlugin/@PluginMethod),
+# Activities, and BroadcastReceivers intact in minified release builds.
+-keep class com.taskchat.app.** { *; }

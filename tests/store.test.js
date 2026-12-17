@@ -22,6 +22,15 @@ import {
   validateAttachmentFile,
 } from '../src/lib/helpers.js';
 import {
+  APP_PREFS_ID,
+  computeWallpaperLayers,
+  isSafeWallpaperStorageKey,
+  isSafeWallpaperUrl,
+  normalizeWallpaperPrefs,
+  parseAppPrefsRow,
+  serializeAppPrefsRow,
+} from '../src/lib/wallpapers.js';
+import {
   computeSessionFingerprint,
   decryptBlobRecord,
   decryptJsonValue,
@@ -359,12 +368,22 @@ test('12. isOfflineOrNetworkError detects offline/network failures without catch
   assert.equal(isOfflineOrNetworkError(new Error('new row violates row-level security policy'), true), false);
 });
 
-test('13. Upload sanitization blocks executable SVG/HTML MIME types and oversized files', () => {
+test('13. Upload sanitization blocks executable SVG/HTML/XML MIME types and oversized files', () => {
   assert.equal(sanitizeSafeExt('bad/path/logo.svg', 'image/svg+xml', '.bin'), '.svg');
   assert.equal(sanitizeSafeExt('weird.ext<>?', 'application/pdf', '.bin'), '.pdf');
   assert.equal(sanitizeSafeExt('weird.ext<>?', 'application/octet-stream', '.bin'), '.bin');
   assert.equal(sanitizeUploadContentType('image/svg+xml', '.svg'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('image/svg', '.svgz'), 'application/octet-stream');
   assert.equal(sanitizeUploadContentType('text/html', '.html'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/xml', '.xml'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('application/xml', '.xml'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('application/octet-stream', '.svgz'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/plain', '.xml'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/plain', '.xsl'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/plain', '.xslt'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/plain', '.mhtml'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/plain', '.mht'), 'application/octet-stream');
+  assert.equal(sanitizeUploadContentType('text/plain', '.shtml'), 'application/octet-stream');
   assert.equal(sanitizeUploadContentType('image/png', '.png'), 'image/png');
 
   assert.equal(validateAttachmentFile({ name: 'small.pdf', size: 1024 }).ok, true);
@@ -372,10 +391,17 @@ test('13. Upload sanitization blocks executable SVG/HTML MIME types and oversize
   assert.equal(big.ok, false);
 });
 
-test('14. Supabase URL and pairing hash reject non-Supabase or non-HTTPS hosts', () => {
+test('14. Supabase URL and pairing hash enforce strict host/path and bucket validation', () => {
   assert.equal(isValidSupabaseUrl('https://abc123.supabase.co'), true);
+  assert.equal(isValidSupabaseUrl('https://abc-123.supabase.in/'), true);
   assert.equal(isValidSupabaseUrl('http://abc123.supabase.co'), false);
   assert.equal(isValidSupabaseUrl('https://evil.example.com'), false);
+  assert.equal(isValidSupabaseUrl('https://user:pass@abc123.supabase.co'), false);
+  assert.equal(isValidSupabaseUrl('https://abc123.supabase.co:8443'), false);
+  assert.equal(isValidSupabaseUrl('https://abc123.supabase.co/rest/v1'), false);
+  assert.equal(isValidSupabaseUrl('https://abc123.supabase.co/?x=1'), false);
+  assert.equal(isValidSupabaseUrl('https://abc123.supabase.co/#frag'), false);
+  assert.equal(isValidSupabaseUrl('https://nested.sub.supabase.co'), false);
 
   const evilHash = encodeConnectHash({
     url: 'https://evil.example.com',
@@ -383,6 +409,29 @@ test('14. Supabase URL and pairing hash reject non-Supabase or non-HTTPS hosts',
     bucket: 'taskchat-media',
   });
   assert.equal(decodeConnectHash(evilHash), null);
+
+  const validBucketHash = encodeConnectHash({
+    url: 'https://abc123.supabase.co',
+    anonKey: 'valid-anon-key',
+    bucket: 'custom_bucket-1.0',
+  });
+  assert.equal(decodeConnectHash(validBucketHash)?.bucket, 'custom_bucket-1.0');
+
+  const emptyBucketHash = encodeConnectHash({
+    url: 'https://abc123.supabase.co',
+    anonKey: 'valid-anon-key',
+    bucket: '',
+  });
+  assert.equal(decodeConnectHash(emptyBucketHash)?.bucket, 'taskchat-media');
+
+  for (const badBucket of ['../secret', 'bad/bucket', 'has space', 'bad?query', 'a'.repeat(65)]) {
+    const badHash = encodeConnectHash({
+      url: 'https://abc123.supabase.co',
+      anonKey: 'valid-anon-key',
+      bucket: badBucket,
+    });
+    assert.equal(decodeConnectHash(badHash), null, `Expected bucket "${badBucket}" to be rejected`);
+  }
 });
 
 test('15. DICTATION_LANGS defaults to en-IN and supports English, Hindi & Bengali only', () => {
@@ -469,4 +518,78 @@ test('17. Native reminder planning & ID hashing work cleanly outside native Andr
   assert.equal(alarmPlan.length, 1);
   assert.equal(alarmPlan[0].remindType, 'alarm');
   assert.equal(alarmPlan[0].title, 'TaskChat Alarm — Office');
+});
+
+test('18. Wallpaper preferences serialize/parse safely and compute darken/lighten scrims', () => {
+  const row = serializeAppPrefsRow({
+    theme: 'light',
+    kind: 'custom',
+    storageKey: 'wallpapers/w1.webp',
+    customUrl: 'blob:local-only',
+    dim: -0.45,
+  });
+  assert.equal(row.id, APP_PREFS_ID);
+  const parsed = parseAppPrefsRow(row);
+  assert.equal(parsed.theme, 'light');
+  assert.equal(parsed.kind, 'custom');
+  assert.equal(parsed.storageKey, 'wallpapers/w1.webp');
+  assert.equal(parsed.customUrl, null);
+  assert.equal(parsed.dim, -0.45);
+
+  const validSupabaseBg =
+    'https://abc123.supabase.co/storage/v1/object/public/taskchat-media/wallpapers/w1.webp';
+  const customLayers = computeWallpaperLayers({ ...parsed, customUrl: validSupabaseBg }, 'light');
+  assert.equal(customLayers.useDefaultPattern, false);
+  assert.ok(customLayers.backgroundStyle.backgroundImage.includes(validSupabaseBg));
+  assert.equal(customLayers.scrimStyle.backgroundColor, 'rgba(11, 20, 26, 0.45)');
+
+  const blobLayers = computeWallpaperLayers(
+    { kind: 'custom', storageKey: 'wallpapers/w2.webp', customUrl: 'blob:https://app.local/1234' },
+    'dark'
+  );
+  assert.equal(blobLayers.useDefaultPattern, false);
+  assert.ok(blobLayers.backgroundStyle.backgroundImage.includes('blob:https://app.local/1234'));
+
+  const lightLayers = computeWallpaperLayers({ kind: 'preset', presetId: 'deep-forest', dim: 0.4 }, 'dark');
+  assert.equal(lightLayers.useDefaultPattern, false);
+  assert.equal(lightLayers.scrimStyle.backgroundColor, 'rgba(248, 250, 252, 0.4)');
+
+  assert.equal(normalizeWallpaperPrefs({ dim: 9 }).dim, 0.75);
+  assert.equal(normalizeWallpaperPrefs({ dim: -9 }).dim, -0.75);
+});
+
+test('19. Wallpaper storageKey and customUrl block traversal and CSS/URL injection', () => {
+  assert.equal(isSafeWallpaperStorageKey('wallpapers/abc_123-test.webp'), true);
+  for (const badKey of [
+    '../wallpapers/a.webp',
+    'wallpapers/../secret.webp',
+    'wallpapers/sub/dir.webp',
+    'audio/voice.webm',
+    'wallpapers/a b.webp',
+    'wallpapers/a"b.webp',
+  ]) {
+    assert.equal(isSafeWallpaperStorageKey(badKey), false, `Expected key "${badKey}" rejected`);
+    const norm = normalizeWallpaperPrefs({ kind: 'custom', storageKey: badKey });
+    assert.equal(norm.storageKey, null);
+    assert.equal(norm.kind, 'default');
+  }
+
+  for (const badUrl of [
+    'https://cdn.example/w1.webp',
+    'http://abc123.supabase.co/storage/v1/object/public/taskchat-media/wallpapers/w1.webp',
+    'https://abc123.supabase.co/w1.webp");background:url("https://evil.com',
+    "https://abc123.supabase.co/w1.webp')",
+    'https://abc123.supabase.co/w1.webp\\n',
+    'https://abc123.supabase.co/w1.webp\nbackground:red',
+    'https://abc123.supabase.co/w1.webp?a=1 b=2',
+    'https://user:pass@abc123.supabase.co/w1.webp',
+    'https://abc123.supabase.co:8443/w1.webp',
+    'javascript:alert(1)',
+    'data:image/svg+xml,<svg/>',
+  ]) {
+    assert.equal(isSafeWallpaperUrl(badUrl), false, `Expected URL "${badUrl}" rejected`);
+    const layers = computeWallpaperLayers({ kind: 'custom', customUrl: badUrl }, 'dark');
+    assert.equal(layers.useDefaultPattern, true);
+    assert.equal(layers.backgroundStyle.backgroundImage, undefined);
+  }
 });

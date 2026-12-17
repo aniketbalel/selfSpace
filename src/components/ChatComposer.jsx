@@ -146,6 +146,11 @@ export default function ChatComposer({
   const langFallbackTriedRef = useRef(false);
   const speechPulseRef = useRef(18);
   const sarvamAnimRef = useRef(null);
+  const mountedRef = useRef(true);
+  const startingRecordingRef = useRef(false);
+  const attachSeqRef = useRef(0);
+  const recordingRef = useRef(false);
+  recordingRef.current = recording;
 
   // WhatsApp-style auto-growing textarea: scales cleanly up to MAX_COMPOSER_HEIGHT, then scrolls
   useLayoutEffect(() => {
@@ -160,7 +165,10 @@ export default function ChatComposer({
   }, [text, recording, dictating]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      attachSeqRef.current += 1;
       cleanupRecorder(true);
     };
   }, []);
@@ -220,17 +228,32 @@ export default function ChatComposer({
   };
 
   const cleanupRecorder = (discard = false) => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    if (timerRef.current) clearInterval(timerRef.current);
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     stopSpeech(false);
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {
-        // ignore
+    const rec = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (rec) {
+      rec.ondataavailable = null;
+      rec.onstop = null;
+      rec.onerror = null;
+      if (rec.state !== 'inactive') {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
       }
     }
+    chunksRef.current = [];
+    samplesRef.current = [];
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
@@ -248,6 +271,7 @@ export default function ChatComposer({
   };
 
   const startLiveRecording = async () => {
+    if (startingRecordingRef.current || recordingRef.current) return;
     setMicError('');
     stopSpeech(false);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -263,8 +287,13 @@ export default function ChatComposer({
       return;
     }
 
+    startingRecordingRef.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
       chunksRef.current = [];
       samplesRef.current = [];
@@ -321,12 +350,16 @@ export default function ChatComposer({
 
       recorder.start(250);
     } catch (err) {
-      setMicError(
-        err?.name === 'NotAllowedError'
-          ? 'Microphone permission denied. Allow mic access or use Audio Capture.'
-          : 'Could not start microphone. You can still attach/record audio with the audio button.'
-      );
+      if (mountedRef.current) {
+        setMicError(
+          err?.name === 'NotAllowedError'
+            ? 'Microphone permission denied. Allow mic access or use Audio Capture.'
+            : 'Could not start microphone. You can still attach/record audio with the audio button.'
+        );
+      }
       cleanupRecorder(true);
+    } finally {
+      startingRecordingRef.current = false;
     }
   };
 
@@ -495,6 +528,7 @@ export default function ChatComposer({
 
       // On Android/mobile, avoid restarting in a loop on no-speech (prevents repeated OS start beep)
       if (isMobileTouchDevice() && noSpeechFlagRef.current && !hadSpeechInSessionRef.current) {
+        stopSpeechVisuals();
         setDictationPaused(true);
         speechPulseRef.current = 12;
         return;
@@ -527,7 +561,8 @@ export default function ChatComposer({
       stopSpeech(false);
       return;
     }
-    if (speechRef.current || dictatingIntentRef.current) {
+    const wasActive = Boolean(speechRef.current || dictatingIntentRef.current);
+    if (wasActive) {
       stopSpeech(false);
     }
     setMicError('');
@@ -541,7 +576,16 @@ export default function ChatComposer({
     resetSilenceTimer();
     setDictating(true);
     startSarvamVisuals();
-    startSpeechSession(langMeta);
+    if (wasActive && overrideLangId) {
+      if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = setTimeout(() => {
+        if (dictatingIntentRef.current && mountedRef.current) {
+          startSpeechSession(langMeta);
+        }
+      }, 80);
+    } else {
+      startSpeechSession(langMeta);
+    }
   };
 
   const sendVoiceRecording = async () => {
@@ -556,14 +600,27 @@ export default function ChatComposer({
         : accumulatedMsRef.current;
 
     const blob = await new Promise((resolve) => {
-      rec.onstop = () => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fallbackTimer);
+        rec.onstop = null;
+        rec.onerror = null;
         const mime = rec.mimeType || 'audio/webm';
         resolve(new Blob(chunksRef.current, { type: mime }));
       };
+      const fallbackTimer = setTimeout(finish, 1000);
+      rec.onstop = finish;
+      rec.onerror = finish;
       if (rec.state !== 'inactive') {
-        rec.stop();
+        try {
+          rec.stop();
+        } catch {
+          finish();
+        }
       } else {
-        resolve(new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' }));
+        finish();
       }
     });
 
@@ -644,6 +701,7 @@ export default function ChatComposer({
   }, [attachmentFile]);
 
   const clearAttachment = () => {
+    attachSeqRef.current += 1;
     setAttachmentFile(null);
     setAttachmentMeta(null);
     setCompressingImage(false);
@@ -687,12 +745,14 @@ export default function ChatComposer({
       setMicError(check.error);
       return;
     }
+    const seq = ++attachSeqRef.current;
     setMicError('');
     if (isCompressibleImage(file)) {
       setCompressingImage(true);
       setAttachmentMeta(null);
       try {
         const res = await compressImageFile(file, { maxDimension: 1600, quality: 0.8 });
+        if (seq !== attachSeqRef.current || !mountedRef.current) return;
         setAttachmentFile(res.file);
         setAttachmentMeta({
           originalSize: res.originalSize,
@@ -701,7 +761,9 @@ export default function ChatComposer({
           convertedFromHeic: res.convertedFromHeic,
         });
       } finally {
-        setCompressingImage(false);
+        if (seq === attachSeqRef.current && mountedRef.current) {
+          setCompressingImage(false);
+        }
       }
       return;
     }
@@ -762,6 +824,7 @@ export default function ChatComposer({
   // WhatsApp Web-style global Ctrl+V / Cmd+V image paste anywhere inside the chat screen
   useEffect(() => {
     const onWindowPaste = (e) => {
+      if (recordingRef.current) return;
       // If paste happened inside our own textarea, onPaste already handles it
       if (e.target === textareaRef.current || e.target === captionTextareaRef.current) return;
       // Don't hijack paste inside other text inputs (e.g., edit task, modals, search)
@@ -1211,6 +1274,7 @@ export default function ChatComposer({
                 type="button"
                 onClick={() => {
                   resetSilenceTimer();
+                  startSarvamVisuals();
                   startSpeechSession(activeLangMeta);
                 }}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-[var(--fg-amber)] text-xs font-semibold cursor-pointer"
@@ -1346,10 +1410,10 @@ export default function ChatComposer({
               onClick={() => toggleDictation()}
               title="Dictate text task (Beta) — EN / Hinglish / Banglish"
               aria-label="Dictate text task (Beta)"
-              className="relative w-10 h-10 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center transition cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-full bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex flex-col items-center justify-center gap-[1px] transition cursor-pointer shrink-0"
             >
-              <AudioLines className="w-5 h-5" />
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1 py-[0.5px] rounded bg-[var(--bg-header)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[7px] font-semibold uppercase leading-none pointer-events-none">
+              <AudioLines className="w-4 h-4 shrink-0" />
+              <span className="text-[7px] font-bold uppercase tracking-wider leading-none text-[var(--text-secondary)] pointer-events-none">
                 Beta
               </span>
             </button>

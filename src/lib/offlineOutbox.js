@@ -17,58 +17,81 @@ function openOutboxDb() {
         store.createIndex('created_at', 'created_at', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
+  });
+}
+
+function runOutboxTx(db, mode, fn) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let result;
+    const done = (cb, val) => {
+      if (settled) return;
+      settled = true;
+      try {
+        db.close();
+      } catch {
+        // ignore close errors
+      }
+      cb(val);
+    };
+    try {
+      const tx = db.transaction(OUTBOX_STORE, mode);
+      const maybeReq = fn(tx.objectStore(OUTBOX_STORE), (val) => {
+        result = val;
+      });
+      if (maybeReq) {
+        maybeReq.onerror = () => done(reject, maybeReq.error || new Error('Outbox request failed'));
+      }
+      tx.oncomplete = () => done(resolve, result);
+      tx.onerror = () => done(reject, tx.error || new Error('Outbox transaction failed'));
+      tx.onabort = () => done(reject, tx.error || new Error('Outbox transaction aborted'));
+    } catch (err) {
+      done(reject, err);
+    }
   });
 }
 
 export async function enqueueOutboxItem(item) {
   const db = await openOutboxDb();
   if (!db) return item;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-    tx.objectStore(OUTBOX_STORE).put(item);
-    tx.oncomplete = () => resolve(item);
-    tx.onerror = () => reject(tx.error);
+  return runOutboxTx(db, 'readwrite', (store, setResult) => {
+    setResult(item);
+    return store.put(item);
   });
 }
 
 export async function listOutboxItems(projectId = null) {
   const db = await openOutboxDb();
   if (!db) return [];
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX_STORE, 'readonly');
-    const req = tx.objectStore(OUTBOX_STORE).getAll();
+  return runOutboxTx(db, 'readonly', (store, setResult) => {
+    setResult([]);
+    const req = store.getAll();
     req.onsuccess = () => {
       let items = req.result || [];
       if (projectId) {
         items = items.filter((i) => i.project_id === projectId);
       }
       items.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-      resolve(items);
+      setResult(items);
     };
-    req.onerror = () => reject(req.error);
+    return req;
   });
 }
 
 export async function removeOutboxItem(id) {
   const db = await openOutboxDb();
   if (!db) return;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-    tx.objectStore(OUTBOX_STORE).delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
+  await runOutboxTx(db, 'readwrite', (store) => store.delete(id));
 }
 
 export async function clearOutbox() {
   const db = await openOutboxDb();
   if (!db) return;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-    tx.objectStore(OUTBOX_STORE).clear();
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
+  await runOutboxTx(db, 'readwrite', (store) => store.clear());
 }

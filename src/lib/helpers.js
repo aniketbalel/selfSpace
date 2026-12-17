@@ -261,8 +261,10 @@ export function isValidSupabaseUrl(rawUrl) {
   try {
     const u = new URL(String(rawUrl || '').trim());
     if (u.protocol !== 'https:') return false;
-    const host = u.hostname.toLowerCase();
-    return host.endsWith('.supabase.co') || host.endsWith('.supabase.in');
+    if (u.username || u.password || u.port) return false;
+    if (u.pathname && u.pathname !== '/') return false;
+    if (u.search || u.hash) return false;
+    return /^[a-z0-9-]+\.supabase\.(co|in)$/i.test(u.hostname);
   } catch {
     return false;
   }
@@ -287,10 +289,15 @@ export function decodeConnectHash(hash) {
     ) {
       return null;
     }
+    const rawBucket = parsed.bucket == null ? '' : String(parsed.bucket).trim();
+    const bucket = rawBucket || 'taskchat-media';
+    if (!/^[a-z0-9._-]{1,64}$/i.test(bucket) || bucket.includes('..')) {
+      return null;
+    }
     return {
       url: parsed.url.trim().replace(/\/+$/, ''),
       anonKey: parsed.anonKey.trim(),
-      bucket: String(parsed.bucket || 'taskchat-media').trim() || 'taskchat-media',
+      bucket,
     };
   } catch {
     return null;
@@ -510,14 +517,31 @@ export function sanitizeSafeExt(filename, mime, fallbackExt = '.bin') {
 
 const UNSAFE_INLINE_MIMES = new Set([
   'image/svg+xml',
+  'image/svg',
   'text/html',
+  'text/xml',
+  'application/xml',
   'application/xhtml+xml',
   'text/javascript',
   'application/javascript',
   'application/x-javascript',
 ]);
 
-const UNSAFE_INLINE_EXTS = new Set(['.svg', '.html', '.htm', '.xhtml', '.js', '.mjs']);
+const UNSAFE_INLINE_EXTS = new Set([
+  '.svg',
+  '.svgz',
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.shtml',
+  '.xml',
+  '.xsl',
+  '.xslt',
+  '.mhtml',
+  '.mht',
+  '.js',
+  '.mjs',
+]);
 
 export function sanitizeUploadContentType(mime, ext = '') {
   const cleanMime = String(mime || '').split(';')[0].trim().toLowerCase();

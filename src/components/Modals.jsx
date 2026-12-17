@@ -6,6 +6,7 @@ import {
   Download,
   Eraser,
   HardDrive,
+  Image as ImageIcon,
   Info,
   KeyRound,
   Lock,
@@ -28,10 +29,13 @@ import {
 import {
   checkExactAlarmStatus,
   checkFullScreenAlarmStatus,
+  checkOverlayAlarmStatus,
   getNotificationPermissionStatus,
   isNativeApp,
   openExactAlarmSettings,
   openFullScreenAlarmSettings,
+  openOemPopupSettings,
+  openOverlayAlarmSettings,
   requestNotificationPermission,
 } from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
@@ -56,13 +60,16 @@ export function CategoryModal({ category, onSave, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/55 p-3"
       onClick={onClose}
     >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={category ? 'Edit Category' : 'Create Category'}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4"
+        className="my-auto w-full max-w-md max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-3 sm:space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[var(--text-primary)]">
@@ -71,6 +78,7 @@ export function CategoryModal({ category, onSave, onClose }) {
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -125,9 +133,10 @@ export function CategoryModal({ category, onSave, onClose }) {
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
+                  aria-label={`Select color ${c}`}
                   style={{ backgroundColor: c }}
                   className={`w-7 h-7 rounded-full cursor-pointer transition ${
-                    color === c ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--bg-modal)]' : ''
+                    color === c ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-modal)]' : ''
                   }`}
                 />
               ))}
@@ -135,7 +144,7 @@ export function CategoryModal({ category, onSave, onClose }) {
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="sticky bottom-0 -mx-4 px-4 sm:mx-0 sm:px-0 pt-2.5 pb-0.5 bg-[var(--bg-modal)] border-t border-[var(--border-subtle)] sm:border-t-0 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -146,7 +155,7 @@ export function CategoryModal({ category, onSave, onClose }) {
           <button
             type="submit"
             disabled={!name.trim() || saving}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-60 disabled:bg-[var(--bg-active)] disabled:text-[var(--text-secondary)] disabled:hover:bg-[var(--bg-active)] disabled:cursor-not-allowed cursor-pointer"
           >
             {saving ? 'Saving...' : category ? 'Save Category' : 'Create Category'}
           </button>
@@ -198,22 +207,26 @@ export function ProjectModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/55 p-3"
       onClick={onClose}
     >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={project ? 'Project Info & Edit' : 'Create New Project'}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+        className="my-auto w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-3 sm:space-y-4 max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
-            {project ? <Info className="w-4 h-4 text-emerald-400" /> : null}
+            {project ? <Info className="w-4 h-4 text-[var(--fg-emerald)]" /> : null}
             <span>{project ? 'Project Info & Edit' : 'Create New Project'}</span>
           </h3>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -229,19 +242,19 @@ export function ProjectModal({
               <div className="text-[10px] text-[var(--text-secondary)]">Total</div>
             </div>
             <div>
-              <div className="text-sm font-bold text-amber-300 tabular-nums">
+              <div className="text-sm font-bold text-[var(--fg-amber)] tabular-nums">
                 {project.pending_count || 0}
               </div>
               <div className="text-[10px] text-[var(--text-secondary)]">Active</div>
             </div>
             <div>
-              <div className="text-sm font-bold text-emerald-300 tabular-nums">
+              <div className="text-sm font-bold text-[var(--fg-emerald)] tabular-nums">
                 {project.done_count || 0}
               </div>
               <div className="text-[10px] text-[var(--text-secondary)]">Done</div>
             </div>
             <div>
-              <div className="text-sm font-bold text-sky-300 tabular-nums">
+              <div className="text-sm font-bold text-[var(--fg-sky)] tabular-nums">
                 {project.voice_count || 0}
               </div>
               <div className="text-[10px] text-[var(--text-secondary)]">Voice</div>
@@ -332,9 +345,10 @@ export function ProjectModal({
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
+                  aria-label={`Select color ${c}`}
                   style={{ backgroundColor: c }}
                   className={`w-7 h-7 rounded-full cursor-pointer transition ${
-                    color === c ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--bg-modal)]' : ''
+                    color === c ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-modal)]' : ''
                   }`}
                 />
               ))}
@@ -352,7 +366,7 @@ export function ProjectModal({
           </label>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="sticky bottom-0 -mx-4 px-4 sm:mx-0 sm:px-0 pt-2.5 pb-0.5 bg-[var(--bg-modal)] border-t border-[var(--border-subtle)] sm:border-t-0 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -363,7 +377,7 @@ export function ProjectModal({
           <button
             type="submit"
             disabled={!name.trim() || saving}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-60 disabled:bg-[var(--bg-active)] disabled:text-[var(--text-secondary)] disabled:hover:bg-[var(--bg-active)] disabled:cursor-not-allowed cursor-pointer"
           >
             {saving ? 'Saving...' : project ? 'Save Changes' : 'Create Project'}
           </button>
@@ -435,100 +449,165 @@ export function ProjectModal({
   );
 }
 
-export function GlobalSearchModal({ onSearch, onJumpToProject, onClose }) {
+export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, onClose }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  const trimmed = q.trim().toLowerCase();
+  const matchingProjects = trimmed
+    ? projects.filter(
+        (p) =>
+          p.name?.toLowerCase().includes(trimmed) ||
+          p.description?.toLowerCase().includes(trimmed)
+      )
+    : [];
+
   useEffect(() => {
+    let cancelled = false;
+    const query = q.trim();
+    if (!query) {
+      setResults([]);
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
     const timer = setTimeout(async () => {
-      if (!q.trim()) {
-        setResults([]);
-        return;
-      }
       setLoading(true);
       try {
-        const list = await onSearch(q.trim());
-        setResults(list || []);
+        const list = await onSearch(query);
+        if (!cancelled) {
+          setResults(list || []);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [q, onSearch]);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-3 pt-12 sm:pt-20"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3 pt-3 sm:pt-20"
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Global Search"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl max-h-[calc(var(--vvh,100dvh)-1.5rem)] sm:max-h-[calc(var(--vvh,100dvh)-6rem)] flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl overflow-hidden"
       >
         <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-subtle)]">
-          <Search className="w-4 h-4 text-emerald-400 shrink-0" />
+          <Search className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
           <input
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search tasks, voice captions, projects, or sticker labels..."
+            placeholder="Search projects, tasks, voice notes, or stickers..."
             autoFocus
             className="flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none"
           />
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto divide-y divide-[var(--border-subtle)]">
-          {loading ? (
-            <div className="p-6 text-center text-xs text-[var(--text-secondary)]">Searching...</div>
-          ) : !q.trim() ? (
+        <div className="flex-1 min-h-0 sm:max-h-[60dvh] overflow-y-auto divide-y divide-[var(--border-subtle)]">
+          {!q.trim() ? (
             <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
-              Type a keyword to search across every project folder.
+              Type a keyword to find any project folder, task, or voice note.
             </div>
-          ) : results.length === 0 ? (
+          ) : loading && matchingProjects.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[var(--text-secondary)]">Searching...</div>
+          ) : matchingProjects.length === 0 && results.length === 0 ? (
             <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
-              No matching tasks found for &quot;{q}&quot;.
+              No matching projects or tasks found for &quot;{q}&quot;.
             </div>
           ) : (
-            results.map((m) => {
-              const st = STATUS_MAP[m.status] || STATUS_MAP.pending;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    onJumpToProject(m.project_id, m.id);
-                    onClose();
-                  }}
-                  className="w-full text-left px-4 py-3 hover:bg-[var(--bg-hover)] transition flex items-start justify-between gap-3 cursor-pointer"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-                      <span>{m.project_icon || '📁'}</span>
-                      <span className="font-semibold text-[var(--text-primary)]">
-                        {m.project_name}
-                      </span>
-                      <span>·</span>
-                      <span>
-                        {st.emoji} {st.shortLabel}
-                      </span>
-                    </div>
-                    <div className="text-sm text-[var(--text-primary)] line-clamp-2">
-                      {m.type === 'voice'
-                        ? `🎤 Voice (${formatDurationMs(m.duration_ms)})${m.content ? ` — ${m.content}` : ''}`
-                        : m.content || m.attachment_name || 'Attachment'}
-                    </div>
+            <>
+              {matchingProjects.length > 0 && (
+                <div className="p-2 space-y-1 bg-[var(--bg-hover)]/35">
+                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Projects ({matchingProjects.length})
                   </div>
-                </button>
-              );
-            })
+                  {matchingProjects.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        onJumpToProject(p.id, null);
+                        onClose();
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[var(--bg-hover)] transition flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-base shrink-0">{p.icon || '📁'}</span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                            {p.name}
+                          </div>
+                          {p.description && (
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                              {p.description}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {Number(p.pending_count || 0) > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-[10px] font-bold tabular-nums shrink-0">
+                          {p.pending_count} active
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {results.map((m) => {
+                const st = STATUS_MAP[m.status] || STATUS_MAP.pending;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      onJumpToProject(m.project_id, m.id);
+                      onClose();
+                    }}
+                    className="w-full text-left px-4 py-3 hover:bg-[var(--bg-hover)] transition flex items-start justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                        <span>{m.project_icon || '📁'}</span>
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {m.project_name}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {st.emoji} {st.shortLabel}
+                        </span>
+                      </div>
+                      <div className="text-sm text-[var(--text-primary)] line-clamp-2">
+                        {m.type === 'voice'
+                          ? `🎤 Voice (${formatDurationMs(m.duration_ms)})${m.content ? ` — ${m.content}` : ''}`
+                          : m.content || m.attachment_name || 'Attachment'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </>
           )}
         </div>
       </div>
@@ -543,6 +622,7 @@ export function SettingsModal({
   dictationLangId = 'en-IN',
   onChangeDictationLang,
   onToggleTheme,
+  onOpenWallpaper,
   stickers = [],
   onDeleteSticker,
   onOpenStorage,
@@ -565,7 +645,10 @@ export function SettingsModal({
   );
   const [exactAlarmState, setExactAlarmState] = useState('web');
   const [fullScreenAlarmGranted, setFullScreenAlarmGranted] = useState(true);
+  const [overlayAlarmState, setOverlayAlarmState] = useState({ granted: true, isXiaomiOem: false });
   const [backupMsg, setBackupMsg] = useState('');
+  const [backupIsError, setBackupIsError] = useState(false);
+  const [importing, setImporting] = useState(false);
   const importRef = useRef(null);
 
   useEffect(() => {
@@ -580,6 +663,9 @@ export function SettingsModal({
         });
         checkFullScreenAlarmStatus().then((granted) => {
           if (active) setFullScreenAlarmGranted(granted);
+        });
+        checkOverlayAlarmStatus().then((st) => {
+          if (active) setOverlayAlarmState(st);
         });
       };
       refreshAndroidPerms();
@@ -625,14 +711,21 @@ export function SettingsModal({
   const handleImportFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || importing) return;
+    setImporting(true);
+    setBackupMsg('');
+    setBackupIsError(false);
     try {
       const text = await file.text();
       const json = JSON.parse(text);
       await onImportBackup(json);
+      setBackupIsError(false);
       setBackupMsg('Backup imported successfully!');
     } catch (err) {
-      setBackupMsg(err.message || 'Invalid backup file');
+      setBackupIsError(true);
+      setBackupMsg(err?.message || 'Invalid backup file');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -641,8 +734,8 @@ export function SettingsModal({
     if (authBusy) return;
     setAuthError('');
     setAuthMsg('');
-    if (newPassword.length < 4) {
-      setAuthError('Password must be at least 4 characters.');
+    if (newPassword.length < 6) {
+      setAuthError('Password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -671,8 +764,8 @@ export function SettingsModal({
     if (authBusy) return;
     setAuthError('');
     setAuthMsg('');
-    if (newPassword.length < 4) {
-      setAuthError('New password must be at least 4 characters.');
+    if (newPassword.length < 6) {
+      setAuthError('New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -719,40 +812,59 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/60 p-3"
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings and Backup"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto"
+        className="my-auto w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-4 max-h-[calc(var(--vvh,100dvh)-1.5rem)] sm:max-h-[88dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[var(--text-primary)]">Settings &amp; Backup</h3>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Theme */}
-        <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50">
-          <div>
-            <div className="text-sm font-medium text-[var(--text-primary)]">Appearance</div>
-            <div className="text-xs text-[var(--text-secondary)]">
-              Switch between WhatsApp Dark &amp; Light modes
+        {/* Theme & Chat Wallpaper */}
+        <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium text-[var(--text-primary)]">Theme &amp; Wallpaper</div>
+              <div className="text-xs text-[var(--text-secondary)]">
+                Dark / Light mode, chat wallpaper, photo &amp; opacity
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-active)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer shrink-0"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-active)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
+          {onOpenWallpaper && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenWallpaper();
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/25 text-[var(--fg-emerald)] text-xs font-semibold cursor-pointer"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Customize Chat Wallpaper &amp; Opacity</span>
+            </button>
+          )}
         </div>
 
         {/* Voice Dictation Language */}
@@ -856,6 +968,50 @@ export function SettingsModal({
                   {fullScreenAlarmGranted ? 'Allowed' : 'Allow'}
                 </button>
               </div>
+
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-[var(--text-primary)]">
+                    Auto-Open Alarm Over Any Screen
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {overlayAlarmState.granted
+                      ? 'Allowed — alarm opens automatically even when phone is unlocked'
+                      : 'Allow "Display over other apps" so Alarm opens automatically without tapping'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openOverlayAlarmSettings()}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0 ${
+                    overlayAlarmState.granted
+                      ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                      : 'bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)]'
+                  }`}
+                >
+                  {overlayAlarmState.granted ? 'Allowed' : 'Allow'}
+                </button>
+              </div>
+
+              {overlayAlarmState.isXiaomiOem && (
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-medium text-[var(--text-primary)]">
+                      Xiaomi / HyperOS Pop-up Permissions
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      Enable &quot;Show on Lock screen&quot; &amp; &quot;Display pop-up windows in background&quot;
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openOemPopupSettings()}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0 bg-sky-500/20 hover:bg-sky-500/30 text-[var(--fg-sky)]"
+                  >
+                    Open
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -897,7 +1053,7 @@ export function SettingsModal({
               onClose();
               onOpenCloud();
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-[var(--fg-sky)] text-xs font-semibold cursor-pointer"
           >
             <Cloud className="w-4 h-4" />
             {isCloudConnected ? 'Manage' : 'Connect'}
@@ -909,9 +1065,9 @@ export function SettingsModal({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {hasPassword ? (
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <ShieldCheck className="w-4 h-4 text-[var(--fg-emerald)]" />
               ) : (
-                <KeyRound className="w-4 h-4 text-sky-400" />
+                <KeyRound className="w-4 h-4 text-[var(--fg-sky)]" />
               )}
               <div>
                 <div className="text-sm font-medium text-[var(--text-primary)]">
@@ -932,7 +1088,7 @@ export function SettingsModal({
                   onClose();
                   onLockNow?.();
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-[var(--fg-amber)] text-xs font-semibold cursor-pointer"
               >
                 <Lock className="w-3 h-3" />
                 Lock Now
@@ -1100,8 +1256,8 @@ export function SettingsModal({
             </div>
           )}
 
-          {authError && <div className="text-xs text-rose-300">{authError}</div>}
-          {authMsg && <div className="text-xs text-emerald-300">{authMsg}</div>}
+          {authError && <div className="text-xs text-[var(--fg-rose)]">{authError}</div>}
+          {authMsg && <div className="text-xs text-[var(--fg-emerald)]">{authMsg}</div>}
         </div>
 
         {/* Custom Stickers */}
@@ -1154,23 +1310,28 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => importRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-sky-500/20 text-xs font-semibold text-sky-300 cursor-pointer"
+                  disabled={importing}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-sky-500/20 text-xs font-semibold text-[var(--fg-sky)] disabled:opacity-50 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Import
+                  {importing ? 'Importing...' : 'Import'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={onExportBackup}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-emerald-500/20 text-xs font-semibold text-emerald-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-emerald-500/20 text-xs font-semibold text-[var(--fg-emerald)] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 Export
               </button>
             </div>
           </div>
-          {backupMsg && <div className="text-xs text-emerald-300">{backupMsg}</div>}
+          {backupMsg && (
+            <div className={`text-xs ${backupIsError ? 'text-[var(--fg-rose)]' : 'text-[var(--fg-emerald)]'}`}>
+              {backupMsg}
+            </div>
+          )}
           {!isCloudConnected && onResetLocalData && (
             <div className="pt-2 flex items-center justify-between border-t border-[var(--border-subtle)]">
               <span className="text-[11px] text-[var(--text-muted)]">
@@ -1179,13 +1340,17 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={onResetLocalData}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-medium cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Reset Local Data
               </button>
             </div>
           )}
+        </div>
+
+        <div className="text-center text-[11px] text-[var(--text-muted)] pt-1">
+          TaskChat v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0'}
         </div>
       </div>
     </div>

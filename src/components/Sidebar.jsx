@@ -60,7 +60,10 @@ export default function Sidebar({
   const [menuProjectId, setMenuProjectId] = useState(null);
   const [activeCategoryTab, setActiveCategoryTab] = useState(readSavedCategoryTab);
   const [catDropdownOpen, setCatDropdownOpen] = useState(false);
+  const [mobileSmartOpen, setMobileSmartOpen] = useState(false);
   const catDropdownRef = useRef(null);
+  const catToggleBtnRef = useRef(null);
+  const mobileSmartRef = useRef(null);
 
   useEffect(() => {
     const onStorage = (e) => {
@@ -75,7 +78,14 @@ export default function Sidebar({
   useEffect(() => {
     if (!catDropdownOpen) return undefined;
     const onPointerDown = (e) => {
-      if (catDropdownRef.current && !catDropdownRef.current.contains(e.target)) {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const inContainer =
+        catDropdownRef.current &&
+        (catDropdownRef.current.contains(e.target) || path.includes(catDropdownRef.current));
+      const inToggle =
+        catToggleBtnRef.current &&
+        (catToggleBtnRef.current.contains(e.target) || path.includes(catToggleBtnRef.current));
+      if (!inContainer && !inToggle) {
         setCatDropdownOpen(false);
       }
     };
@@ -90,8 +100,27 @@ export default function Sidebar({
     };
   }, [catDropdownOpen]);
 
+  useEffect(() => {
+    if (!mobileSmartOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (mobileSmartRef.current && !mobileSmartRef.current.contains(e.target)) {
+        setMobileSmartOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileSmartOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileSmartOpen]);
+
   const selectCategoryTab = (nextTab) => {
     setActiveCategoryTab(nextTab);
+    setCatDropdownOpen(false);
     try {
       localStorage.setItem(ACTIVE_CAT_TAB_KEY, nextTab);
     } catch {
@@ -421,9 +450,12 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Filter + Quick Create Row (Clean 2-row responsive stack: never squishes filter input on mobile/tablet) */}
-      <div className="px-3 py-2 border-b border-[var(--border-subtle)] space-y-2">
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus-within:border-emerald-500 transition">
+      {/* Quick Create + Smart Views (Mobile: 3-button bar + dropdown, Desktop: filter + 2-button bar) */}
+      <div
+        ref={mobileSmartRef}
+        className="relative px-3 py-2 border-b border-[var(--border-subtle)] space-y-2"
+      >
+        <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus-within:border-emerald-500 transition">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
           <input
             type="text"
@@ -443,7 +475,9 @@ export default function Sidebar({
             </button>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-2">
+
+        {/* Desktop 2-button row */}
+        <div className="hidden md:grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => onNewCategory()}
@@ -463,11 +497,159 @@ export default function Sidebar({
             <span>New Project</span>
           </button>
         </div>
+
+        {/* Mobile 3-button row: New Category, New Project, Smart Views dropdown */}
+        <div className="grid grid-cols-3 gap-1.5 md:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSmartOpen(false);
+              onNewCategory();
+            }}
+            title="Create Category"
+            className="px-2 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)] hover:bg-[var(--bg-active)] text-[11px] font-semibold text-[var(--text-primary)] inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <FolderPlus className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <span className="truncate">Category</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSmartOpen(false);
+              onNewProject(activeCategoryObj?.id || null);
+            }}
+            title="Create Project"
+            className="px-2 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer shadow-xs whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+            <span className="truncate">Project</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCatDropdownOpen(false);
+              setMobileSmartOpen((v) => !v);
+            }}
+            aria-expanded={mobileSmartOpen}
+            aria-label="Smart Views"
+            className={`px-2 py-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition touch-manipulation ${
+              mobileSmartOpen || activeView?.kind === 'smart'
+                ? 'border-amber-500/45 bg-amber-500/15 text-[var(--fg-amber)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-input-field)] text-[var(--text-primary)] hover:bg-[var(--bg-active)]'
+            }`}
+          >
+            <span className="truncate pointer-events-none">Smart Views</span>
+            {Number(smartCounts.pending || 0) > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[10px] font-bold tabular-nums shrink-0 pointer-events-none">
+                {smartCounts.pending}
+              </span>
+            )}
+            <ChevronDown
+              className={`w-3 h-3 shrink-0 transition-transform pointer-events-none ${
+                mobileSmartOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Mobile Smart Views Dropdown Panel */}
+        {mobileSmartOpen && (
+          <div className="md:hidden pt-1 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSmartOpen(false);
+                onSelectSmartView('pending');
+              }}
+              className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                activeView?.kind === 'smart' && activeView.view === 'pending'
+                  ? 'border-amber-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/75 text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate">Pending</span>
+              </span>
+              {Number(smartCounts.pending || 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[10px] font-bold tabular-nums shrink-0">
+                  {smartCounts.pending}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSmartOpen(false);
+                onSelectSmartView('reminders');
+              }}
+              className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                activeView?.kind === 'smart' && activeView.view === 'reminders'
+                  ? 'border-sky-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/75 text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Bell className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                <span className="truncate">Reminders</span>
+              </span>
+              {Number(smartCounts.reminders || 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-[10px] font-bold tabular-nums shrink-0">
+                  {smartCounts.reminders}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSmartOpen(false);
+                onSelectSmartView('starred');
+              }}
+              className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                activeView?.kind === 'smart' && activeView.view === 'starred'
+                  ? 'border-yellow-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/75 text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate">Starred</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSmartOpen(false);
+                onSelectSmartView('voice');
+              }}
+              className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                activeView?.kind === 'smart' && activeView.view === 'voice'
+                  ? 'border-emerald-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/75 text-[var(--text-secondary)]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Mic className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span className="truncate">Voice Hub</span>
+              </span>
+              {Number(smartCounts.voice || 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-[10px] font-bold tabular-nums shrink-0">
+                  {smartCounts.voice}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {/* Smart Views: compact 2x2 grid on mobile, full list on desktop, collapsible anytime */}
-        <div className="px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)]">
+        {/* Desktop Smart Views (mobile uses the compact Smart Views button + dropdown above) */}
+        <div className="hidden md:block px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={toggleSmartCollapsed}
@@ -476,7 +658,7 @@ export default function Sidebar({
             <span>Smart Views</span>
             <span className="inline-flex items-center gap-1">
               {smartCollapsed && Number(smartCounts.pending || 0) > 0 && (
-                <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-[var(--fg-amber)] text-[10px] font-semibold tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[10px] font-semibold tabular-nums">
                   {smartCounts.pending}
                 </span>
               )}
@@ -506,7 +688,7 @@ export default function Sidebar({
                     <span className="truncate">Pending</span>
                   </span>
                   {Number(smartCounts.pending || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[10px] font-bold tabular-nums shrink-0">
                       {smartCounts.pending}
                     </span>
                   )}
@@ -584,7 +766,7 @@ export default function Sidebar({
                     <span>All Pending &amp; Due</span>
                   </span>
                   {Number(smartCounts.pending || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[11px] font-semibold tabular-nums">
                       {smartCounts.pending}
                     </span>
                   )}
@@ -712,19 +894,25 @@ export default function Sidebar({
           </div>
 
           <button
+            ref={catToggleBtnRef}
             type="button"
-            onClick={() => setCatDropdownOpen((v) => !v)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMobileSmartOpen(false);
+              setCatDropdownOpen((v) => !v);
+            }}
             title="Select or manage categories"
             aria-label="Category dropdown"
             aria-expanded={catDropdownOpen}
-            className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer ${
+            className={`relative z-40 w-8 h-8 md:w-7 md:h-7 rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer touch-manipulation ${
               catDropdownOpen
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-[var(--fg-emerald)]'
                 : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform ${catDropdownOpen ? 'rotate-180' : ''}`}
+              className={`w-3.5 h-3.5 transition-transform pointer-events-none ${catDropdownOpen ? 'rotate-180' : ''}`}
             />
           </button>
 

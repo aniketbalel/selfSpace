@@ -72,10 +72,44 @@ export function setMessageRemindType(messageId, type) {
     if (typeof localStorage !== 'undefined') {
       const map = readRemindTypesMap();
       map[String(messageId)] = clean;
-      localStorage.setItem(REMIND_TYPES_STORAGE_KEY, JSON.stringify(map));
+      const keys = Object.keys(map);
+      if (keys.length > 500) {
+        const trimmed = {};
+        for (const k of keys.slice(-400)) {
+          trimmed[k] = map[k];
+        }
+        localStorage.setItem(REMIND_TYPES_STORAGE_KEY, JSON.stringify(trimmed));
+      } else {
+        localStorage.setItem(REMIND_TYPES_STORAGE_KEY, JSON.stringify(map));
+      }
     }
   } catch {
     // ignore
+  }
+}
+
+export function pruneRemindTypesMap(messages = []) {
+  if (!Array.isArray(messages) || messages.length === 0) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const map = readRemindTypesMap();
+    const keys = Object.keys(map);
+    if (keys.length <= 50) return;
+    const validIds = new Set(messages.map((m) => (m && m.id ? String(m.id) : '')).filter(Boolean));
+    let changed = false;
+    const next = {};
+    for (const k of keys) {
+      if (validIds.has(k)) {
+        next[k] = map[k];
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      localStorage.setItem(REMIND_TYPES_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -306,7 +340,39 @@ export async function openFullScreenAlarmSettings() {
   }
 }
 
+export async function checkOverlayAlarmStatus() {
+  if (!isNativeApp()) return { granted: true, isXiaomiOem: false };
+  try {
+    const res = await TaskChatAlarm.checkOverlayPermission();
+    return {
+      granted: Boolean(res?.granted),
+      isXiaomiOem: Boolean(res?.isXiaomiOem),
+    };
+  } catch {
+    return { granted: true, isXiaomiOem: false };
+  }
+}
+
+export async function openOverlayAlarmSettings() {
+  if (!isNativeApp()) return;
+  try {
+    await TaskChatAlarm.openOverlaySettings();
+  } catch {
+    // ignore
+  }
+}
+
+export async function openOemPopupSettings() {
+  if (!isNativeApp()) return;
+  try {
+    await TaskChatAlarm.openOemPopupSettings();
+  } catch {
+    // ignore
+  }
+}
+
 export function syncNativeReminders(messages = []) {
+  pruneRemindTypesMap(messages);
   if (!isNativeApp()) return Promise.resolve();
   nativeSyncChain = nativeSyncChain
     .then(async () => {

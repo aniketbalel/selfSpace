@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Cloud, Eye, EyeOff, HelpCircle, Lock, ShieldCheck, Unlock, User } from 'lucide-react';
 import WhatIsTaskChat from './WhatIsTaskChat.jsx';
 
 export default function LoginLockScreen({
   authRecord,
   isCloudConnected = false,
+  suppressAutoFocus = false,
   onUnlock,
 }) {
   const isLocalEncrypted = !isCloudConnected && Boolean(authRecord?.enc_salt);
@@ -15,6 +16,20 @@ export default function LoginLockScreen({
   const [showHint, setShowHint] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const passwordInputRef = useRef(null);
+
+  useEffect(() => {
+    if (suppressAutoFocus) return;
+    const isTouch =
+      typeof window !== 'undefined' &&
+      Boolean(
+        window.matchMedia?.('(pointer: coarse)')?.matches ||
+          /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+      );
+    if (!isTouch) {
+      passwordInputRef.current?.focus();
+    }
+  }, [suppressAutoFocus]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -31,7 +46,7 @@ export default function LoginLockScreen({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full flex items-start md:items-center justify-center chat-wallpaper p-3 sm:p-6 overflow-y-auto">
+    <div className="h-[var(--vvh,100dvh)] w-full flex items-start md:items-center justify-center chat-wallpaper p-3 sm:p-6 overflow-y-auto">
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-stretch my-auto">
         <form
           onSubmit={handleSubmit}
@@ -85,11 +100,11 @@ export default function LoginLockScreen({
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus-within:border-emerald-500">
               <Lock className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
               <input
+                ref={passwordInputRef}
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
-                autoFocus
                 required
                 className="w-full bg-transparent text-sm text-[var(--text-primary)] outline-none"
               />

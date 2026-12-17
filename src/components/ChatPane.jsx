@@ -9,6 +9,7 @@ import {
   Download,
   Edit2,
   Eraser,
+  Image as ImageIcon,
   Mic,
   MoreVertical,
   Pin,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { formatDateDivider, getDateKey } from '../lib/constants.js';
 import ChatComposer from './ChatComposer.jsx';
+import ChatWallpaperLayer from './ChatWallpaperLayer.jsx';
 import MessageCard from './MessageCard.jsx';
 import StatusIcon from './StatusIcon.jsx';
 
@@ -41,9 +43,11 @@ export default function ChatPane({
   loading = false,
   stickers = [],
   theme = 'dark',
+  wallpaperPrefs = null,
   dictationLangId = 'en-IN',
   onChangeDictationLang,
   onOpenSettings,
+  onOpenWallpaper,
   filter,
   searchQuery,
   highlightMessageId,
@@ -76,6 +80,7 @@ export default function ChatPane({
   const scrollContainerRef = useRef(null);
   const prevLenRef = useRef(0);
   const prevProjectIdRef = useRef(null);
+  const pendingProjectJumpRef = useRef(true);
   const headerMenuRef = useRef(null);
 
   const handleChatScroll = () => {
@@ -93,9 +98,14 @@ export default function ChatPane({
 
   useEffect(() => {
     setReplyTo(null);
+    setShowSearchBar(false);
+    setPinsExpanded(false);
     setHeaderMenuOpen(false);
     setSelectMode(false);
     setSelectedIds(new Set());
+    setShowScrollBottom(false);
+    pendingProjectJumpRef.current = true;
+    prevLenRef.current = 0;
   }, [project?.id]);
 
   useEffect(() => {
@@ -143,14 +153,39 @@ export default function ChatPane({
   useEffect(() => {
     if (!project) return;
     const projectChanged = prevProjectIdRef.current !== project.id;
-    const added = messages.length > prevLenRef.current;
     prevProjectIdRef.current = project.id;
-    prevLenRef.current = messages.length;
-
-    if ((projectChanged || added) && !highlightMessageId) {
-      listEndRef.current?.scrollIntoView({ behavior: projectChanged ? 'auto' : 'smooth' });
+    if (projectChanged) {
+      pendingProjectJumpRef.current = true;
+      prevLenRef.current = 0;
     }
-  }, [project, messages.length, highlightMessageId]);
+
+    if (highlightMessageId) {
+      pendingProjectJumpRef.current = false;
+      prevLenRef.current = messages.length;
+      return;
+    }
+
+    if (pendingProjectJumpRef.current) {
+      if (messages.length > 0 || !loading) {
+        listEndRef.current?.scrollIntoView({ behavior: 'auto' });
+        pendingProjectJumpRef.current = false;
+        prevLenRef.current = messages.length;
+      }
+      return;
+    }
+
+    const added = messages.length > prevLenRef.current;
+    prevLenRef.current = messages.length;
+    if (added) {
+      const el = scrollContainerRef.current;
+      const distanceFromBottom = el
+        ? el.scrollHeight - el.scrollTop - el.clientHeight
+        : 0;
+      if (distanceFromBottom <= 240) {
+        listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  }, [project, messages.length, loading, highlightMessageId]);
 
   const jumpToMessage = (id) => {
     const el = document.getElementById(`msg-${id}`);
@@ -292,6 +327,17 @@ export default function ChatPane({
                 >
                   <Edit2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>Project Info &amp; Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    onOpenWallpaper?.();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer text-left"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Wallpaper &amp; Theme</span>
                 </button>
                 <button
                   type="button"
@@ -517,11 +563,13 @@ export default function ChatPane({
       )}
 
       {/* WhatsApp-Style Chat Stream */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleChatScroll}
-        className="relative flex-1 min-h-0 overflow-y-auto chat-wallpaper px-3 sm:px-5 py-4"
-      >
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-chat)]">
+        <ChatWallpaperLayer prefs={wallpaperPrefs} theme={theme} />
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleChatScroll}
+          className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4"
+        >
         <div className="max-w-5xl mx-auto w-full space-y-3">
         {loading && messages.length === 0 ? (
           <div className="py-16 text-center text-xs text-[var(--text-secondary)]">
@@ -614,10 +662,12 @@ export default function ChatPane({
             </button>
           </div>
         )}
+        </div>
       </div>
 
       {/* Chat & Voice Composer */}
       <ChatComposer
+        key={project.id}
         projectName={project.name}
         accentColor={accentColor}
         replyTo={replyTo}

@@ -10,9 +10,31 @@ import { createSupabaseStore, testSupabaseConnection } from './supabaseStore.js'
 
 const CLOUD_CONFIG_KEY = 'taskchat_cloud_config_v1';
 const CLOUD_AUTH_CACHE_KEY = 'taskchat_cloud_auth_cache_v1';
+const CLOUD_LOCK_STATE_KEY = 'taskchat_cloud_lock_state_v1';
 const SEEN_WELCOME_KEY = 'taskchat_seen_welcome_v1';
 const LAST_PROMPT_DATE_KEY = 'taskchat_cloud_prompt_date_v1';
 const SESSION_UNLOCK_KEY = 'taskchat_unlocked_fp_v1';
+
+export function getLastCloudLockState() {
+  try {
+    const val = localStorage.getItem(CLOUD_LOCK_STATE_KEY);
+    return val === 'locked' || val === 'open' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastCloudLockState(hasLock) {
+  try {
+    if (hasLock === null || hasLock === undefined) {
+      localStorage.removeItem(CLOUD_LOCK_STATE_KEY);
+    } else {
+      localStorage.setItem(CLOUD_LOCK_STATE_KEY, hasLock ? 'locked' : 'open');
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
 
 export function getCachedCloudAuth() {
   try {
@@ -191,6 +213,7 @@ export function createAppStoreManager() {
     disconnectCloud() {
       saveCloudConfig(null);
       saveCachedCloudAuth(null);
+      saveLastCloudLockState(null);
       clearSessionUnlock();
       localStore.setEncryptionKey(null);
       cloudConfig = null;

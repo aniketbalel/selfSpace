@@ -23,12 +23,11 @@ function constantTimeEqual(a, b) {
 }
 
 function randomSaltBytes(length = 16) {
-  const bytes = new Uint8Array(length);
-  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('Secure random generator unavailable');
   }
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
   return bytes;
 }
 

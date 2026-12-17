@@ -1,4 +1,4 @@
-const CACHE_NAME = 'taskchat-shell-v3';
+const CACHE_NAME = 'taskchat-shell-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -30,10 +30,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const isNavigation =
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('/index.html');
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isNavigation ? { cache: 'no-store' } : undefined)
       .then((res) => {
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && res.type === 'basic') {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }

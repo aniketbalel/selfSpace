@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Check,
@@ -38,35 +38,56 @@ export default function CloudSyncModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const copySqlTimerRef = useRef(null);
+  const copyPairTimerRef = useRef(null);
 
   const links = extractSupabaseDashboardLinks(cloudConfig);
   const pairingUrl = isConnected && cloudConfig ? buildPhonePairingUrl(cloudConfig) : '';
 
   useEffect(() => {
+    let cancelled = false;
     if (!pairingUrl) {
       setQrDataUrl('');
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     QRCode.toDataURL(pairingUrl, {
       width: 220,
       margin: 2,
       color: { dark: '#0f172a', light: '#ffffff' },
     })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(''));
+      .then((dataUrl) => {
+        if (!cancelled) setQrDataUrl(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pairingUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (copySqlTimerRef.current) clearTimeout(copySqlTimerRef.current);
+      if (copyPairTimerRef.current) clearTimeout(copyPairTimerRef.current);
+    };
+  }, []);
 
   const handleCopySql = () => {
     navigator.clipboard?.writeText(PERSONAL_SUPABASE_SQL).catch(() => {});
     setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2000);
+    if (copySqlTimerRef.current) clearTimeout(copySqlTimerRef.current);
+    copySqlTimerRef.current = setTimeout(() => setCopiedSql(false), 2000);
   };
 
   const handleCopyPairingUrl = () => {
     if (!pairingUrl) return;
     navigator.clipboard?.writeText(pairingUrl).catch(() => {});
     setCopiedPairUrl(true);
-    setTimeout(() => setCopiedPairUrl(false), 2000);
+    if (copyPairTimerRef.current) clearTimeout(copyPairTimerRef.current);
+    copyPairTimerRef.current = setTimeout(() => setCopiedPairUrl(false), 2000);
   };
 
   const handleSubmit = async (e) => {
@@ -94,18 +115,21 @@ export default function CloudSyncModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-[1px] p-3"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/65 backdrop-blur-[1px] p-3"
       onClick={handleDismiss}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Personal Cloud Storage"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+        className="my-auto w-full max-w-2xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-4 max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                isConnected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-sky-500/20 text-sky-400'
+                isConnected ? 'bg-emerald-500/20 text-[var(--fg-emerald)]' : 'bg-sky-500/20 text-[var(--fg-sky)]'
               }`}
             >
               <Cloud className="w-5 h-5" />
@@ -129,6 +153,7 @@ export default function CloudSyncModal({
           <button
             type="button"
             onClick={handleDismiss}
+            aria-label="Close"
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -141,7 +166,7 @@ export default function CloudSyncModal({
         {isReminderBanner && !isConnected && (
           <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
-              <div className="font-semibold text-amber-200">
+              <div className="font-semibold text-[var(--fg-amber)]">
                 Using Local Browser Storage Right Now
               </div>
               <p className="text-[var(--text-secondary)]">
@@ -151,7 +176,7 @@ export default function CloudSyncModal({
             <button
               type="button"
               onClick={handleDismiss}
-              className="shrink-0 px-3.5 py-2 rounded-xl bg-[var(--bg-active)] hover:bg-black/25 font-semibold text-[var(--text-primary)] cursor-pointer"
+              className="shrink-0 px-3.5 py-2 rounded-xl bg-[var(--bg-active)] hover:bg-[var(--bg-hover)] font-semibold text-[var(--text-primary)] cursor-pointer"
             >
               {promptMode === 'welcome' ? 'Continue Locally for Now' : 'Remind Me Tomorrow'}
             </button>
@@ -162,10 +187,10 @@ export default function CloudSyncModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <Database className="w-4 h-4 text-emerald-400" />
+              <Database className="w-4 h-4 text-[var(--fg-emerald)]" />
               <span>Task Database</span>
             </div>
-            <div className={isConnected ? 'text-emerald-300 font-medium' : 'text-amber-300 font-medium'}>
+            <div className={isConnected ? 'text-[var(--fg-emerald)] font-medium' : 'text-[var(--fg-amber)] font-medium'}>
               {isConnected
                 ? '● Connected to Your Supabase Postgres'
                 : '● Local Browser IndexedDB'}
@@ -174,10 +199,10 @@ export default function CloudSyncModal({
 
           <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-              <HardDrive className="w-4 h-4 text-sky-400" />
+              <HardDrive className="w-4 h-4 text-[var(--fg-sky)]" />
               <span>Voice Notes &amp; Attachments</span>
             </div>
-            <div className={isConnected ? 'text-emerald-300 font-medium' : 'text-amber-300 font-medium'}>
+            <div className={isConnected ? 'text-[var(--fg-emerald)] font-medium' : 'text-[var(--fg-amber)] font-medium'}>
               {isConnected
                 ? `● Supabase Bucket (${cloudConfig?.bucket || 'taskchat-media'})`
                 : '● Local Browser Blob Store'}
@@ -198,7 +223,7 @@ export default function CloudSyncModal({
               )}
 
               <div className="flex-1 min-w-0 space-y-2 text-xs">
-                <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+                <div className="flex items-center gap-1.5 font-bold text-[var(--fg-emerald)]">
                   <QrCode className="w-4 h-4" />
                   <span>Pair Your Phone or Tablet in 2 Seconds</span>
                 </div>
@@ -208,7 +233,7 @@ export default function CloudSyncModal({
                 <button
                   type="button"
                   onClick={handleCopyPairingUrl}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/25 hover:bg-black/35 text-emerald-200 font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-active)] hover:bg-emerald-500/20 text-[var(--fg-emerald)] font-medium cursor-pointer"
                 >
                   {copiedPairUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedPairUrl ? 'Pairing Link Copied!' : 'Copy Phone Pairing Link'}</span>
@@ -217,7 +242,7 @@ export default function CloudSyncModal({
             </div>
 
             {links && (
-              <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-black/20 space-y-2 text-xs">
+              <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2 text-xs">
                 <div className="font-semibold text-[var(--text-primary)]">
                   View Your Data Anytime in Supabase
                 </div>
@@ -226,7 +251,7 @@ export default function CloudSyncModal({
                     href={links.tableEditorUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-active)] hover:bg-emerald-500/20 text-emerald-300 font-medium"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-active)] hover:bg-emerald-500/20 text-[var(--fg-emerald)] font-medium"
                   >
                     <Database className="w-3.5 h-3.5" />
                     Open Table Editor
@@ -236,7 +261,7 @@ export default function CloudSyncModal({
                     href={links.storageUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-active)] hover:bg-sky-500/20 text-sky-300 font-medium"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-active)] hover:bg-sky-500/20 text-[var(--fg-sky)] font-medium"
                   >
                     <HardDrive className="w-3.5 h-3.5" />
                     Open Voice Recordings Bucket
@@ -253,7 +278,7 @@ export default function CloudSyncModal({
                   onDisconnect?.();
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-medium cursor-pointer"
               >
                 <CloudOff className="w-4 h-4" />
                 Disconnect Cloud &amp; Clear Keys
@@ -270,9 +295,9 @@ export default function CloudSyncModal({
         ) : (
           /* 3-Step Personal Supabase Setup Guide + Form */
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-black/20 space-y-2.5 text-xs">
+            <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5 text-xs">
               <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <Sparkles className="w-4 h-4 text-[var(--fg-emerald)]" />
                 <span>3-Step Free Setup (500 MB DB + 1 GB Voice Storage ≈ 18,000 voice notes)</span>
               </div>
 
@@ -283,14 +308,14 @@ export default function CloudSyncModal({
                     href="https://supabase.com/dashboard"
                     target="_blank"
                     rel="noreferrer"
-                    className="text-emerald-400 underline"
+                    className="text-[var(--fg-emerald)] underline"
                   >
                     supabase.com
                   </a>{' '}
                   (<strong>+ New organization → + New project</strong>). Under <em>Data access</em>, keep <strong>Enable Data API</strong> checked and leave <strong>Enable RLS</strong> unchecked.
                 </li>
                 <li>
-                  In your Supabase project, open <strong>SQL Editor → New query</strong>, paste the setup SQL below, and click <strong>Run</strong>. If Supabase asks about Row Level Security, click <strong className="text-amber-300">Run without RLS</strong>:
+                  In your Supabase project, open <strong>SQL Editor → New query</strong>, paste the setup SQL below, and click <strong>Run</strong>. If Supabase asks about Row Level Security, click <strong className="text-[var(--fg-amber)]">Run without RLS</strong>:
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -310,7 +335,7 @@ export default function CloudSyncModal({
                     </button>
                   </div>
                   {showSql && (
-                    <pre className="mt-2 p-2.5 rounded-lg bg-black/40 border border-[var(--border-subtle)] text-[10px] font-mono text-emerald-200 max-h-40 overflow-auto whitespace-pre-wrap">
+                    <pre className="mt-2 p-2.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--fg-emerald)] max-h-40 overflow-auto whitespace-pre-wrap">
                       {PERSONAL_SUPABASE_SQL}
                     </pre>
                   )}
@@ -375,12 +400,12 @@ export default function CloudSyncModal({
             </label>
 
             {error && (
-              <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-300">
+              <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-[var(--fg-rose)]">
                 {error}
               </div>
             )}
             {successMsg && (
-              <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-300">
+              <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-[var(--fg-emerald)]">
                 {successMsg}
               </div>
             )}

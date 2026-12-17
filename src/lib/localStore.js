@@ -1,11 +1,13 @@
 import {
   BUILTIN_STICKERS,
+  MAX_ATTACHMENT_BYTES,
   VALID_STATUSES,
   buildStorageReport,
   computeProjectStats,
   computeSmartViewMessages,
   filterProjectMessages,
   safeJsonArray,
+  sanitizeSafeExt,
   sanitizeUploadContentType,
   validateAttachmentFile,
 } from './helpers.js';
@@ -15,10 +17,73 @@ import {
   encryptBlobRecord,
   encryptJsonValue,
 } from './passwordCrypto.js';
+import {
+  APP_PREFS_ID,
+  parseAppPrefsRow,
+  serializeAppPrefsRow,
+} from './wallpapers.js';
 
 const DB_NAME = 'taskchat_local_v1';
 const DB_VERSION = 2;
 const SEEDED_KEY = 'taskchat_local_seeded_v1';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_DATA_URL_RE =
+  /^data:([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(;charset=[^;,]+)?;base64,/i;
+const RASTER_EXT_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+};
+
+function pickCategoryPatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if (patch.name !== undefined) out.name = String(patch.name).trim();
+  if (patch.icon !== undefined) out.icon = patch.icon;
+  if (patch.color !== undefined) out.color = patch.color;
+  if (patch.sort_order !== undefined) out.sort_order = Number(patch.sort_order) || 0;
+  return out;
+}
+
+function pickProjectPatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if (patch.category_id !== undefined) out.category_id = patch.category_id || null;
+  if (patch.name !== undefined) out.name = String(patch.name).trim();
+  if (patch.description !== undefined) out.description = String(patch.description || '').trim();
+  if (patch.icon !== undefined) out.icon = patch.icon;
+  if (patch.color !== undefined) out.color = patch.color;
+  if (patch.is_pinned !== undefined) out.is_pinned = Boolean(patch.is_pinned);
+  if (patch.is_archived !== undefined) out.is_archived = Boolean(patch.is_archived);
+  if (patch.sort_order !== undefined) out.sort_order = Number(patch.sort_order) || 0;
+  return out;
+}
+
+function pickMessagePatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if (patch.content !== undefined) out.content = String(patch.content).trim();
+  if (patch.status !== undefined && VALID_STATUSES.has(patch.status)) {
+    out.status = patch.status;
+  }
+  if (patch.due_at !== undefined) out.due_at = patch.due_at || null;
+  if (patch.remind_at !== undefined) out.remind_at = patch.remind_at || null;
+  if (patch.reminded_at !== undefined) out.reminded_at = patch.reminded_at || null;
+  if (patch.is_pinned !== undefined) out.is_pinned = Boolean(patch.is_pinned);
+  if (patch.is_starred !== undefined) out.is_starred = Boolean(patch.is_starred);
+  if (patch.checklist !== undefined) {
+    out.checklist_json = JSON.stringify(Array.isArray(patch.checklist) ? patch.checklist : []);
+  } else if (patch.checklist_json !== undefined) {
+    out.checklist_json =
+      typeof patch.checklist_json === 'string'
+        ? patch.checklist_json
+        : JSON.stringify(Array.isArray(patch.checklist_json) ? patch.checklist_json : []);
+  }
+  return out;
+}
 
 function uuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -85,6 +150,9 @@ function blobToDataUrl(blob) {
 }
 
 async function dataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || !SAFE_DATA_URL_RE.test(dataUrl)) {
+    throw new Error('Invalid backup media data URL');
+  }
   const res = await fetch(dataUrl);
   return res.blob();
 }
@@ -387,7 +455,8 @@ export function createLocalStore() {
       );
       const existing = await unsealJson(raw);
       if (!existing) throw new Error('Category not found');
-      const next = { ...existing, ...patch, id };
+      const safePatch = pickCategoryPatch(patch);
+      const next = { ...existing, ...safePatch, id };
       const sealed = await sealJson(next);
       await withStore(['categories'], 'readwrite', (tx) => tx.objectStore('categories').put(sealed));
       return next;
@@ -447,9 +516,10 @@ export function createLocalStore() {
       );
       const existing = await unsealJson(raw);
       if (!existing) throw new Error('Project not found');
+      const safePatch = pickProjectPatch(patch);
       const next = {
         ...existing,
-        ...patch,
+        ...safePatch,
         id,
         updated_at: new Date().toISOString(),
       };
@@ -506,7 +576,8 @@ export function createLocalStore() {
 
     async createMessage(projectId, payload) {
       const now = new Date().toISOString();
-      const msgId = uuid();
+      const msgId =
+        typeof payload.id === 'string' && UUID_RE.test(payload.id) ? payload.id : uuid();
       let audioKey = null;
       let audioMime = null;
       let attachKey = null;
@@ -514,9 +585,16 @@ export function createLocalStore() {
       let attachMime = null;
 
       if (payload.audioBlob) {
+        const audioCheck = validateAttachmentFile(payload.audioBlob);
+        if (!audioCheck.ok) throw new Error(audioCheck.error);
         audioKey = `audio/${uuid()}`;
-        audioMime = payload.audioBlob.type || 'audio/webm';
-        const sealedBlob = await sealBlob({ id: audioKey, blob: payload.audioBlob, mime: audioMime });
+        const audioExt = sanitizeSafeExt(payload.audioBlob.name, payload.audioBlob.type, '.webm');
+        audioMime = sanitizeUploadContentType(payload.audioBlob.type || 'audio/webm', audioExt);
+        const safeAudioBlob =
+          payload.audioBlob.type === audioMime
+            ? payload.audioBlob
+            : new Blob([payload.audioBlob], { type: audioMime });
+        const sealedBlob = await sealBlob({ id: audioKey, blob: safeAudioBlob, mime: audioMime });
         await withStore(['blobs'], 'readwrite', (tx) => tx.objectStore('blobs').put(sealedBlob));
       }
 
@@ -528,9 +606,13 @@ export function createLocalStore() {
         const dotIdx = attachName.lastIndexOf('.');
         const ext = dotIdx !== -1 ? attachName.slice(dotIdx) : '';
         attachMime = sanitizeUploadContentType(payload.attachmentFile.type, ext);
+        const safeAttachBlob =
+          payload.attachmentFile.type === attachMime
+            ? payload.attachmentFile
+            : new Blob([payload.attachmentFile], { type: attachMime });
         const sealedBlob = await sealBlob({
           id: attachKey,
-          blob: payload.attachmentFile,
+          blob: safeAttachBlob,
           mime: attachMime,
         });
         await withStore(['blobs'], 'readwrite', (tx) => tx.objectStore('blobs').put(sealedBlob));
@@ -592,27 +674,20 @@ export function createLocalStore() {
       const existing = await unsealJson(raw);
       if (!existing) throw new Error('Message not found');
       const now = new Date().toISOString();
+      const safePatch = pickMessagePatch(patch);
 
       let editedAt = existing.edited_at;
-      if (patch.content !== undefined && String(patch.content).trim() !== existing.content) {
+      if (safePatch.content !== undefined && safePatch.content !== existing.content) {
         editedAt = now;
       }
 
       const next = {
         ...existing,
-        ...patch,
+        ...safePatch,
         id,
-        content: patch.content !== undefined ? String(patch.content).trim() : existing.content,
-        checklist_json:
-          patch.checklist !== undefined
-            ? JSON.stringify(patch.checklist)
-            : existing.checklist_json,
         edited_at: editedAt,
         updated_at: now,
       };
-      delete next.checklist;
-      delete next.reactions;
-      delete next.reply_to;
 
       const sealed = await sealJson(next);
       await withStore(['messages'], 'readwrite', (tx) => tx.objectStore('messages').put(sealed));
@@ -760,9 +835,84 @@ export function createLocalStore() {
       await withStore(['app_auth'], 'readwrite', (tx) => tx.objectStore('app_auth').delete('default'));
     },
 
+    async getAppPrefs() {
+      const row = await withStore(['app_auth'], 'readonly', (tx) =>
+        reqPromise(tx.objectStore('app_auth').get(APP_PREFS_ID))
+      );
+      const parsed = parseAppPrefsRow(row);
+      if (!parsed) return null;
+      if (parsed.kind === 'custom' && parsed.storageKey) {
+        const url = await resolveBlobUrl(parsed.storageKey);
+        return { ...parsed, customUrl: url };
+      }
+      return parsed;
+    },
+
+    async saveAppPrefs(prefs) {
+      const prevRow = await withStore(['app_auth'], 'readonly', (tx) =>
+        reqPromise(tx.objectStore('app_auth').get(APP_PREFS_ID))
+      );
+      const prevPrefs = parseAppPrefsRow(prevRow);
+      const row = serializeAppPrefsRow(prefs);
+      const nextPrefs = parseAppPrefsRow(row);
+
+      await withStore(['app_auth', 'blobs'], 'readwrite', (tx) => {
+        tx.objectStore('app_auth').put(row);
+        if (
+          prevPrefs?.storageKey &&
+          prevPrefs.storageKey.startsWith('wallpapers/') &&
+          prevPrefs.storageKey !== nextPrefs?.storageKey
+        ) {
+          tx.objectStore('blobs').delete(prevPrefs.storageKey);
+        }
+      });
+
+      if (
+        prevPrefs?.storageKey &&
+        prevPrefs.storageKey !== nextPrefs?.storageKey &&
+        objectUrls.has(prevPrefs.storageKey)
+      ) {
+        try {
+          URL.revokeObjectURL(objectUrls.get(prevPrefs.storageKey));
+        } catch {
+          // ignore
+        }
+        objectUrls.delete(prevPrefs.storageKey);
+      }
+
+      const customUrl =
+        nextPrefs?.kind === 'custom' && nextPrefs?.storageKey
+          ? await resolveBlobUrl(nextPrefs.storageKey)
+          : null;
+      return nextPrefs ? { ...nextPrefs, customUrl } : null;
+    },
+
+    async uploadWallpaperBlob(file) {
+      const check = validateAttachmentFile(file);
+      if (!check.ok) throw new Error(check.error);
+      const rawExt = sanitizeSafeExt(file?.name, file?.type, '.webp');
+      const effectiveType = file?.type || RASTER_EXT_MIME[rawExt] || '';
+      const mime = sanitizeUploadContentType(effectiveType, rawExt);
+      if (!mime.startsWith('image/') || mime.includes('svg')) {
+        throw new Error('Wallpaper must be a raster image (PNG, JPG, WebP, GIF, AVIF)');
+      }
+      const key = `wallpapers/${uuid()}`;
+      const safeBlob = file?.type === mime ? file : new Blob([file], { type: mime });
+      const sealedBlob = await sealBlob({ id: key, blob: safeBlob, mime });
+      await withStore(['blobs'], 'readwrite', (tx) => tx.objectStore('blobs').put(sealedBlob));
+      const url = await resolveBlobUrl(key);
+      return { storageKey: key, url };
+    },
+
     async getRawExportData() {
       const { categories, projects, messages, stickers } = await getAllRaw();
       const authRec = await this.getAuthRecord();
+      const prefsRow = await withStore(['app_auth'], 'readonly', (tx) =>
+        reqPromise(tx.objectStore('app_auth').get(APP_PREFS_ID))
+      );
+      const authRows = [];
+      if (authRec) authRows.push(authRec);
+      if (prefsRow) authRows.push(prefsRow);
       const rawBlobs = await withStore(['blobs'], 'readonly', (tx) =>
         reqPromise(tx.objectStore('blobs').getAll())
       );
@@ -781,7 +931,7 @@ export function createLocalStore() {
         exportedAt: new Date().toISOString(),
         version: 3,
         mode: 'local',
-        app_auth: authRec ? [authRec] : [],
+        app_auth: authRows,
         categories,
         projects,
         messages,
@@ -797,10 +947,18 @@ export function createLocalStore() {
       const decodedBlobs = [];
       for (const b of data.blobs || []) {
         if (b?.id && b?.dataUrl) {
+          const blob = await dataUrlToBlob(b.dataUrl);
+          if (blob.size > MAX_ATTACHMENT_BYTES) {
+            throw new Error(
+              `Backup media "${b.id}" exceeds the ${Math.round(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB limit`
+            );
+          }
+          const safeMime = sanitizeUploadContentType(b.mime || blob.type, '');
+          const safeBlob = blob.type === safeMime ? blob : new Blob([blob], { type: safeMime });
           decodedBlobs.push({
             id: b.id,
-            mime: b.mime,
-            blob: await dataUrlToBlob(b.dataUrl),
+            mime: safeMime,
+            blob: safeBlob,
           });
         }
       }
@@ -812,11 +970,19 @@ export function createLocalStore() {
         Promise.all(decodedBlobs.map(sealBlob)),
       ]);
 
+      const safePrefsRows = (data.app_auth || [])
+        .filter((a) => a && a.id === APP_PREFS_ID)
+        .map((a) => {
+          const parsed = parseAppPrefsRow(a);
+          return parsed ? serializeAppPrefsRow(parsed) : null;
+        })
+        .filter(Boolean);
+
       await withStore(
         ['app_auth', 'categories', 'projects', 'messages', 'stickers', 'blobs'],
         'readwrite',
         (tx) => {
-          for (const a of data.app_auth || []) tx.objectStore('app_auth').put(a);
+          for (const a of safePrefsRows) tx.objectStore('app_auth').put(a);
           for (const c of sealedCats) tx.objectStore('categories').put(c);
           for (const p of sealedProjs) tx.objectStore('projects').put(p);
           for (const m of sealedMsgs) tx.objectStore('messages').put(m);

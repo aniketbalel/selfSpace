@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { STATUS_STICKERS, STICKER_QUICK_EMOJIS } from '../lib/constants.js';
 import StatusIcon from './StatusIcon.jsx';
@@ -18,6 +18,16 @@ export default function StickerPicker({
   const [label, setLabel] = useState('');
   const [color, setColor] = useState('#10b981');
   const [saving, setSaving] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onCloseRef.current?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -41,11 +51,14 @@ export default function StickerPicker({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[1px] p-2 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-y-auto bg-black/50 backdrop-blur-[1px] p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 space-y-4 max-h-[85vh] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-label="React with Task Sticker"
+        className="mt-auto sm:my-auto w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 space-y-4 max-h-[calc(var(--vvh,100dvh)-1rem)] sm:max-h-[85dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -60,6 +73,7 @@ export default function StickerPicker({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -106,7 +120,7 @@ export default function StickerPicker({
             <button
               type="button"
               onClick={() => setCreating((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--fg-emerald)] hover:opacity-80 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               New Sticker

@@ -6,12 +6,22 @@ on:
     branches:
       - main
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
+  ANDROID_VERSION_NAME: 3.0.${{ github.run_number }}
+
 jobs:
-  android-apk:
-    name: Build Debug APK
+  build:
+    name: Build Android APK
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      build_mode: ${{ steps.signing.outputs.mode }}
 
     steps:
       - name: Checkout repository
@@ -28,6 +38,32 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Configure release signing if secrets are present
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/taskchat-release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_PATH"
+            echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured."
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured; falling back to debug APK."
+          fi
+
+      - name: Persist Android debug keystore for in-place APK updates
+        if: steps.signing.outputs.mode != 'release'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: taskchat-debug-keystore-v1
 
       - name: Install dependencies
         run: npm ci
@@ -46,27 +82,61 @@ jobs:
       - name: Grant gradlew execute permission
         run: chmod +x android/gradlew
 
+      - name: Assemble Android Release APK
+        if: steps.signing.outputs.mode == 'release'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
       - name: Assemble Android Debug APK
+        if: steps.signing.outputs.mode != 'release'
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Clean up temporary release keystore
+        if: always() && steps.signing.outputs.mode == 'release'
+        run: rm -f "${{ steps.signing.outputs.keystore_path }}"
+
       - name: Prepare TaskChat.apk
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk TaskChat.apk
+        run: |
+          if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk TaskChat.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk TaskChat.apk
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TaskChat-Android-APK
+          name: TaskChat-Android-APK-v${{ env.ANDROID_VERSION_NAME }}
           path: TaskChat.apk
           retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TaskChat-Android-APK-v${{ env.ANDROID_VERSION_NAME }}
+          path: .
 
       - name: Publish direct APK to GitHub Releases (latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: TaskChat Android (Latest)
+          name: TaskChat Android v${{ env.ANDROID_VERSION_NAME }}
           make_latest: true
           files: TaskChat.apk
           body: |
-            Automated Android APK build from `${{ github.sha }}`.
+            Automated Android APK build **v${{ env.ANDROID_VERSION_NAME }}** (versionCode `${{ env.ANDROID_VERSION_CODE }}`, commit `${{ github.sha }}`, build type `${{ needs.build.outputs.build_mode }}`).
             Download `TaskChat.apk` directly on your phone and tap to install/update.

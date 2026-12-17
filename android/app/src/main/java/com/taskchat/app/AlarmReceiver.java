@@ -1,5 +1,6 @@
 package com.taskchat.app;
 
+import android.app.ActivityOptions;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -14,11 +15,10 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.app.NotificationCompat;
-import org.json.JSONObject;
-import java.util.Map;
 
 public class AlarmReceiver extends BroadcastReceiver {
     public static final String ALARM_CHANNEL_ID = "taskchat_fullscreen_alarms";
+    public static final String ALARM_CHANNEL_SILENT_ID = "taskchat_fullscreen_alarms_silent_v2";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -27,7 +27,7 @@ public class AlarmReceiver extends BroadcastReceiver {
 
         if (Intent.ACTION_BOOT_COMPLETED.equals(action) ||
                 "android.intent.action.QUICKBOOT_POWERON".equals(action)) {
-            rescheduleAfterBoot(context);
+            AlarmStore.rescheduleAfterBoot(context);
             return;
         }
 
@@ -40,13 +40,18 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (body == null || body.isEmpty()) body = "Scheduled task reminder";
 
         AlarmStore.removeAlarmRecord(context, id);
-        ensureAlarmChannel(context);
+
+        boolean canDirectAutoOpen = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                || Settings.canDrawOverlays(context);
+        String channelId = canDirectAutoOpen ? ALARM_CHANNEL_SILENT_ID : ALARM_CHANNEL_ID;
+        ensureAlarmChannel(context, canDirectAutoOpen);
 
         Intent fullScreenIntent = new Intent(context, AlarmActivity.class);
         fullScreenIntent.setFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK |
                 Intent.FLAG_ACTIVITY_CLEAR_TOP |
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                Intent.FLAG_ACTIVITY_SINGLE_TOP |
+                Intent.FLAG_ACTIVITY_NO_USER_ACTION
         );
         fullScreenIntent.putExtra("id", id);
         fullScreenIntent.putExtra("messageId", messageId);
@@ -58,14 +63,29 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent fullScreenPendingIntent = PendingIntent.getActivity(
-                context,
-                id,
-                fullScreenIntent,
-                flags
-        );
+        PendingIntent fullScreenPendingIntent;
+        if (Build.VERSION.SDK_INT >= 34) {
+            ActivityOptions opts = ActivityOptions.makeBasic();
+            opts.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            );
+            fullScreenPendingIntent = PendingIntent.getActivity(
+                    context,
+                    id,
+                    fullScreenIntent,
+                    flags,
+                    opts.toBundle()
+            );
+        } else {
+            fullScreenPendingIntent = PendingIntent.getActivity(
+                    context,
+                    id,
+                    fullScreenIntent,
+                    flags
+            );
+        }
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -98,56 +118,43 @@ public class AlarmReceiver extends BroadcastReceiver {
         } catch (Exception ignored) {}
 
         // Only invoke direct startActivity when allowed without background-launch black screen
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(context)) {
+        if (canDirectAutoOpen) {
             try {
                 context.startActivity(fullScreenIntent);
             } catch (Exception ignored) {}
         }
     }
 
-    private void rescheduleAfterBoot(Context context) {
-        long now = System.currentTimeMillis();
-        Map<Integer, JSONObject> alarms = AlarmStore.loadAlarms(context);
-        for (Map.Entry<Integer, JSONObject> entry : alarms.entrySet()) {
-            JSONObject obj = entry.getValue();
-            long atMs = obj.optLong("atMs", 0L);
-            if (atMs > now + 1000L) {
-                AlarmStore.scheduleSystemAlarm(
-                        context,
-                        entry.getKey(),
-                        obj.optString("messageId", ""),
-                        obj.optString("projectId", ""),
-                        obj.optString("title", "TaskChat Alarm"),
-                        obj.optString("body", "Scheduled task"),
-                        atMs
-                );
-            }
-        }
-    }
-
-    private void ensureAlarmChannel(Context context) {
+    private void ensureAlarmChannel(Context context, boolean silent) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null || nm.getNotificationChannel(ALARM_CHANNEL_ID) != null) return;
-
-        Uri alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-        if (alarmSound == null) {
-            alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-        }
-        AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build();
+        String channelId = silent ? ALARM_CHANNEL_SILENT_ID : ALARM_CHANNEL_ID;
+        if (nm == null || nm.getNotificationChannel(channelId) != null) return;
 
         NotificationChannel channel = new NotificationChannel(
-                ALARM_CHANNEL_ID,
-                "TaskChat Full-Screen Alarms",
+                channelId,
+                silent ? "TaskChat Full-Screen Alarms (Active)" : "TaskChat Full-Screen Alarms",
                 NotificationManager.IMPORTANCE_HIGH
         );
         channel.setDescription("Full-screen wake-up alarms for TaskChat tasks");
-        channel.enableVibration(true);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        channel.setSound(alarmSound, attrs);
+
+        if (silent) {
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+        } else {
+            Uri alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (alarmSound == null) {
+                alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            }
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            channel.enableVibration(true);
+            channel.setSound(alarmSound, attrs);
+        }
+
         nm.createNotificationChannel(channel);
     }
 }

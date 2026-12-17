@@ -12,6 +12,22 @@ import {
   sanitizeUploadContentType,
   validateAttachmentFile,
 } from './helpers.js';
+import {
+  APP_PREFS_ID,
+  parseAppPrefsRow,
+  serializeAppPrefsRow,
+} from './wallpapers.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const RASTER_EXT_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+};
 
 function uuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -22,6 +38,53 @@ function uuid() {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+function pickCategoryPatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if (patch.name !== undefined) out.name = String(patch.name).trim();
+  if (patch.icon !== undefined) out.icon = patch.icon;
+  if (patch.color !== undefined) out.color = patch.color;
+  if (patch.sort_order !== undefined) out.sort_order = Number(patch.sort_order) || 0;
+  return out;
+}
+
+function pickProjectPatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if (patch.category_id !== undefined) out.category_id = patch.category_id || null;
+  if (patch.name !== undefined) out.name = String(patch.name).trim();
+  if (patch.description !== undefined) out.description = String(patch.description || '').trim();
+  if (patch.icon !== undefined) out.icon = patch.icon;
+  if (patch.color !== undefined) out.color = patch.color;
+  if (patch.is_pinned !== undefined) out.is_pinned = Boolean(patch.is_pinned);
+  if (patch.is_archived !== undefined) out.is_archived = Boolean(patch.is_archived);
+  if (patch.sort_order !== undefined) out.sort_order = Number(patch.sort_order) || 0;
+  return out;
+}
+
+function pickMessagePatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if (patch.content !== undefined) out.content = String(patch.content).trim();
+  if (patch.status !== undefined && VALID_STATUSES.has(patch.status)) {
+    out.status = patch.status;
+  }
+  if (patch.due_at !== undefined) out.due_at = patch.due_at || null;
+  if (patch.remind_at !== undefined) out.remind_at = patch.remind_at || null;
+  if (patch.reminded_at !== undefined) out.reminded_at = patch.reminded_at || null;
+  if (patch.is_pinned !== undefined) out.is_pinned = Boolean(patch.is_pinned);
+  if (patch.is_starred !== undefined) out.is_starred = Boolean(patch.is_starred);
+  if (patch.checklist !== undefined) {
+    out.checklist_json = JSON.stringify(Array.isArray(patch.checklist) ? patch.checklist : []);
+  } else if (patch.checklist_json !== undefined) {
+    out.checklist_json =
+      typeof patch.checklist_json === 'string'
+        ? patch.checklist_json
+        : JSON.stringify(Array.isArray(patch.checklist_json) ? patch.checklist_json : []);
+  }
+  return out;
 }
 
 function getExtFromMime(mime, fallbackName, fallbackExt) {
@@ -284,9 +347,10 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
     },
 
     async updateCategory(id, patch) {
+      const safePatch = pickCategoryPatch(patch);
       const { data, error } = await client
         .from('categories')
-        .update(patch)
+        .update(safePatch)
         .eq('id', id)
         .select()
         .single();
@@ -326,21 +390,36 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
           is_archived: false,
           sort_order: 10,
         })
-        .select()
+        .select('*')
         .single();
       if (error) throw new Error(error.message);
-      const all = await this.getProjects(true);
-      return all.find((p) => p.id === data.id);
+      return {
+        ...data,
+        is_pinned: Boolean(data.is_pinned),
+        is_archived: Boolean(data.is_archived),
+        total_tasks: 0,
+        done_count: 0,
+        pending_count: 0,
+        due_count: 0,
+        voice_count: 0,
+        last_message: null,
+      };
     },
 
     async updateProject(id, patch) {
-      const { error } = await client
+      const safePatch = pickProjectPatch(patch);
+      const { data, error } = await client
         .from('projects')
-        .update({ ...patch, updated_at: new Date().toISOString() })
-        .eq('id', id);
+        .update({ ...safePatch, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('*')
+        .single();
       if (error) throw new Error(error.message);
-      const all = await this.getProjects(true);
-      return all.find((p) => p.id === id);
+      return {
+        ...data,
+        is_pinned: Boolean(data.is_pinned),
+        is_archived: Boolean(data.is_archived),
+      };
     },
 
     async deleteProject(id) {
@@ -402,15 +481,19 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
     },
 
     async createMessage(projectId, payload) {
-      const msgId = uuid();
+      const msgId =
+        typeof payload.id === 'string' && UUID_RE.test(payload.id) ? payload.id : uuid();
       const now = new Date().toISOString();
 
       let audioKey = null;
       let audioMime = null;
       if (payload.audioBlob) {
-        const ext = sanitizeSafeExt(payload.audioBlob.name, payload.audioBlob.type, '.webm');
-        audioKey = `audio/p_${projectId}/${uuid()}${ext}`;
-        audioMime = sanitizeUploadContentType(payload.audioBlob.type || 'audio/webm', ext);
+        const audioCheck = validateAttachmentFile(payload.audioBlob);
+        if (!audioCheck.ok) throw new Error(audioCheck.error);
+        const rawExt = sanitizeSafeExt(payload.audioBlob.name, payload.audioBlob.type, '.webm');
+        audioMime = sanitizeUploadContentType(payload.audioBlob.type || 'audio/webm', rawExt);
+        const safeExt = audioMime === 'application/octet-stream' ? '.bin' : rawExt;
+        audioKey = `audio/p_${projectId}/${uuid()}${safeExt}`;
         const { error: upErr } = await client.storage
           .from(cleanBucket)
           .upload(audioKey, payload.audioBlob, { contentType: audioMime, upsert: true });
@@ -423,14 +506,15 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       if (payload.attachmentFile) {
         const check = validateAttachmentFile(payload.attachmentFile);
         if (!check.ok) throw new Error(check.error);
-        const ext = sanitizeSafeExt(
+        const rawExt = sanitizeSafeExt(
           payload.attachmentFile.name,
           payload.attachmentFile.type,
           '.bin'
         );
-        attachKey = `files/p_${projectId}/${uuid()}${ext}`;
-        attachName = payload.attachmentFile.name || `file${ext}`;
-        attachMime = sanitizeUploadContentType(payload.attachmentFile.type, ext);
+        attachMime = sanitizeUploadContentType(payload.attachmentFile.type, rawExt);
+        const safeExt = attachMime === 'application/octet-stream' ? '.bin' : rawExt;
+        attachKey = `files/p_${projectId}/${uuid()}${safeExt}`;
+        attachName = payload.attachmentFile.name || `file${safeExt}`;
         const { error: upErr } = await client.storage
           .from(cleanBucket)
           .upload(attachKey, payload.attachmentFile, { contentType: attachMime, upsert: true });
@@ -467,7 +551,7 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
         updated_at: now,
       };
 
-      const { error } = await client.from('messages').insert(row);
+      const { error } = await client.from('messages').upsert(row, { onConflict: 'id' });
       if (error) throw new Error(error.message);
 
       await client.from('projects').update({ updated_at: now }).eq('id', projectId);
@@ -485,17 +569,11 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
 
     async updateMessage(id, patch) {
       const now = new Date().toISOString();
-      const next = { ...patch, updated_at: now };
-      if (patch.content !== undefined) {
-        next.content = String(patch.content).trim();
+      const safePatch = pickMessagePatch(patch);
+      const next = { ...safePatch, updated_at: now };
+      if (safePatch.content !== undefined) {
         next.edited_at = now;
       }
-      if (patch.checklist !== undefined) {
-        next.checklist_json = JSON.stringify(patch.checklist);
-        delete next.checklist;
-      }
-      delete next.reactions;
-      delete next.reply_to;
 
       const { data: updatedRow, error } = await client
         .from('messages')
@@ -661,14 +739,89 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       }
     },
 
+    async getAppPrefs() {
+      const { data, error } = await client
+        .from('app_auth')
+        .select('*')
+        .eq('id', APP_PREFS_ID)
+        .maybeSingle();
+      if (error) {
+        if (
+          String(error.message || '').includes('does not exist') ||
+          error.code === '42P01' ||
+          error.code === 'PGRST205'
+        ) {
+          return null;
+        }
+        throw new Error(error.message);
+      }
+      const parsed = parseAppPrefsRow(data);
+      if (!parsed) return null;
+      if (parsed.kind === 'custom' && parsed.storageKey) {
+        return { ...parsed, customUrl: mediaPublicUrl(parsed.storageKey) };
+      }
+      return parsed;
+    },
+
+    async saveAppPrefs(prefs) {
+      const prev = await this.getAppPrefs().catch(() => null);
+      const row = serializeAppPrefsRow(prefs);
+      const nextPrefs = parseAppPrefsRow(row);
+      const { error } = await client.from('app_auth').upsert(row, { onConflict: 'id' });
+      if (error) throw new Error(error.message);
+
+      if (
+        prev?.storageKey &&
+        prev.storageKey.startsWith('wallpapers/') &&
+        prev.storageKey !== nextPrefs?.storageKey
+      ) {
+        await client.storage.from(cleanBucket).remove([prev.storageKey]).catch(() => {});
+      }
+
+      return {
+        ...nextPrefs,
+        customUrl:
+          nextPrefs?.kind === 'custom' && nextPrefs?.storageKey
+            ? mediaPublicUrl(nextPrefs.storageKey)
+            : null,
+      };
+    },
+
+    async uploadWallpaperBlob(file) {
+      const check = validateAttachmentFile(file);
+      if (!check.ok) throw new Error(check.error);
+      const rawExt = sanitizeSafeExt(file?.name, file?.type, '.webp');
+      const effectiveType = file?.type || RASTER_EXT_MIME[rawExt] || '';
+      const mime = sanitizeUploadContentType(effectiveType, rawExt);
+      if (!mime.startsWith('image/') || mime.includes('svg')) {
+        throw new Error('Wallpaper must be a raster image (PNG, JPG, WebP, GIF, AVIF)');
+      }
+      const safeExt = mime === 'application/octet-stream' ? '.bin' : rawExt;
+      const key = `wallpapers/${uuid()}${safeExt}`;
+      const { error: upErr } = await client.storage
+        .from(cleanBucket)
+        .upload(key, file, { contentType: mime, upsert: false });
+      if (upErr) throw new Error(`Wallpaper upload failed: ${upErr.message}`);
+      return { storageKey: key, url: mediaPublicUrl(key) };
+    },
+
     async getRawExportData() {
       const data = await fetchAllData();
       const authRec = await this.getAuthRecord();
+      const { data: prefsRow } = await client
+        .from('app_auth')
+        .select('*')
+        .eq('id', APP_PREFS_ID)
+        .maybeSingle()
+        .catch(() => ({ data: null }));
+      const authRows = [];
+      if (authRec) authRows.push(authRec);
+      if (prefsRow) authRows.push(prefsRow);
       return {
         exportedAt: new Date().toISOString(),
         version: 3,
         mode: 'supabase',
-        app_auth: authRec ? [authRec] : [],
+        app_auth: authRows,
         ...data,
       };
     },
@@ -719,26 +872,33 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       const hydrated = hydrateMessages(messages, reactions, stickers, projects);
       const sizeByKey = new Map();
 
-      const projectIds = [...new Set(messages.map((m) => m.project_id).filter(Boolean))];
+      const prefixes = new Set();
+      for (const m of messages) {
+        for (const key of [m.audio_storage_key, m.attachment_storage_key]) {
+          if (!key || typeof key !== 'string') continue;
+          const slashIdx = key.lastIndexOf('/');
+          if (slashIdx > 0) {
+            prefixes.add(key.slice(0, slashIdx));
+          }
+        }
+      }
+
       await Promise.all(
-        projectIds.flatMap((pid) =>
-          ['audio', 'files'].map(async (folder) => {
-            const prefix = `${folder}/p_${pid}`;
-            for (let offset = 0; ; offset += 1000) {
-              const { data } = await client.storage
-                .from(cleanBucket)
-                .list(prefix, { limit: 1000, offset })
-                .catch(() => ({ data: [] }));
-              const items = data || [];
-              for (const item of items) {
-                if (item?.name && item.metadata?.size !== undefined) {
-                  sizeByKey.set(`${prefix}/${item.name}`, Number(item.metadata.size) || 0);
-                }
+        [...prefixes].map(async (prefix) => {
+          for (let offset = 0; ; offset += 1000) {
+            const { data } = await client.storage
+              .from(cleanBucket)
+              .list(prefix, { limit: 1000, offset })
+              .catch(() => ({ data: [] }));
+            const items = data || [];
+            for (const item of items) {
+              if (item?.name && item.metadata?.size !== undefined) {
+                sizeByKey.set(`${prefix}/${item.name}`, Number(item.metadata.size) || 0);
               }
-              if (items.length < 1000) break;
             }
-          })
-        )
+            if (items.length < 1000) break;
+          }
+        })
       );
 
       return buildStorageReport(categories, projects, hydrated, sizeByKey);
@@ -769,9 +929,37 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       const raw = await localStore.getRawExportData();
       const blobsMap = await localStore.getRawBlobsMap();
 
+      const keyRemap = new Map();
+      for (const [oldKey, rec] of blobsMap.entries()) {
+        if (!rec?.blob) continue;
+        const fallbackExt = oldKey.startsWith('audio/') ? '.webm' : '.bin';
+        const fallbackMime = oldKey.startsWith('audio/') ? 'audio/webm' : '';
+        const rawExt = getExtFromMime(rec.mime, '', fallbackExt);
+        const safeMime = sanitizeUploadContentType(rec.mime || fallbackMime, rawExt);
+        const safeExt = safeMime === 'application/octet-stream' ? '.bin' : rawExt;
+        const cloudKey = `${oldKey}${safeExt}`;
+        const { error: upErr } = await client.storage
+          .from(cleanBucket)
+          .upload(cloudKey, rec.blob, { contentType: safeMime, upsert: true });
+        if (!upErr) keyRemap.set(oldKey, cloudKey);
+      }
+
       if (Array.isArray(raw.app_auth) && raw.app_auth.length > 0) {
-        const { enc_salt: _ignored, ...cloudAuthRow } = raw.app_auth[0];
-        await client.from('app_auth').upsert(cloudAuthRow, { onConflict: 'id' }).catch(() => {});
+        for (const authItem of raw.app_auth) {
+          const { enc_salt: _ignored, ...cloudAuthRow } = authItem;
+          if (cloudAuthRow.id === APP_PREFS_ID) {
+            const parsedPrefs = parseAppPrefsRow(cloudAuthRow);
+            if (parsedPrefs?.storageKey && keyRemap.has(parsedPrefs.storageKey)) {
+              const remappedRow = serializeAppPrefsRow({
+                ...parsedPrefs,
+                storageKey: keyRemap.get(parsedPrefs.storageKey),
+              });
+              await client.from('app_auth').upsert(remappedRow, { onConflict: 'id' }).catch(() => {});
+              continue;
+            }
+          }
+          await client.from('app_auth').upsert(cloudAuthRow, { onConflict: 'id' }).catch(() => {});
+        }
       }
 
       const customStickers = (raw.stickers || []).filter((s) => !s.is_builtin);
@@ -783,17 +971,6 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       }
       if ((raw.projects || []).length > 0) {
         await client.from('projects').upsert(raw.projects, { onConflict: 'id' });
-      }
-
-      const keyRemap = new Map();
-      for (const [oldKey, rec] of blobsMap.entries()) {
-        if (!rec?.blob) continue;
-        const ext = getExtFromMime(rec.mime, '', oldKey.startsWith('audio/') ? '.webm' : '.bin');
-        const cloudKey = `${oldKey}${ext}`;
-        const { error: upErr } = await client.storage
-          .from(cleanBucket)
-          .upload(cloudKey, rec.blob, { contentType: rec.mime || 'application/octet-stream', upsert: true });
-        if (!upErr) keyRemap.set(oldKey, cloudKey);
       }
 
       const msgRows = [];
