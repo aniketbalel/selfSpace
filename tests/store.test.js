@@ -19,6 +19,7 @@ import {
   sanitizeSafeExt,
   sanitizeUploadContentType,
   shouldShowDailyCloudPrompt,
+  tokenizeTaskContent,
   validateAttachmentFile,
 } from '../src/lib/helpers.js';
 import {
@@ -469,4 +470,30 @@ test('17. Native reminder planning & ID hashing work cleanly outside native Andr
   assert.equal(alarmPlan.length, 1);
   assert.equal(alarmPlan[0].remindType, 'alarm');
   assert.equal(alarmPlan[0].title, 'TaskChat Alarm — Office');
+});
+
+test('18. tokenizeTaskContent safely extracts URLs and phone numbers without matching dates or unsafe schemes', () => {
+  const tokens = tokenizeTaskContent(
+    'Check https://example.com/docs?a=1), call +91 98765 43210 on 2026-12-17 or visit www.taskchat.app.'
+  );
+  const urls = tokens.filter((t) => t.type === 'url');
+  const phones = tokens.filter((t) => t.type === 'phone');
+  assert.equal(urls.length, 2);
+  assert.equal(urls[0].value, 'https://example.com/docs?a=1');
+  assert.equal(urls[0].href, 'https://example.com/docs?a=1');
+  assert.equal(urls[1].value, 'www.taskchat.app');
+  assert.equal(urls[1].href, 'https://www.taskchat.app/');
+
+  assert.equal(phones.length, 1);
+  assert.equal(phones[0].href, 'tel:+919876543210');
+  assert.equal(phones[0].waHref, 'https://wa.me/919876543210');
+
+  const tenDigit = tokenizeTaskContent('Call 9876543210 now');
+  const tenPhone = tenDigit.find((t) => t.type === 'phone');
+  assert.equal(tenPhone?.href, 'tel:9876543210');
+  assert.equal(tenPhone?.waHref, 'https://wa.me/919876543210');
+
+  // Unsafe javascript: scheme is not turned into a link
+  const unsafe = tokenizeTaskContent('Try javascript:alert(1) or short 1234');
+  assert.equal(unsafe.some((t) => t.type !== 'text'), false);
 });
