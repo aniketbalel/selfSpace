@@ -11,7 +11,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
   ANDROID_VERSION_NAME: 3.0.${{ github.run_number }}
 
 jobs:
@@ -22,6 +21,7 @@ jobs:
       contents: read
     outputs:
       build_mode: ${{ steps.signing.outputs.mode }}
+      version_code: ${{ steps.signing.outputs.version_code }}
 
     steps:
       - name: Checkout repository
@@ -47,6 +47,9 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "ANDROID_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             KEYSTORE_PATH="${RUNNER_TEMP}/taskchat-release.keystore"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_PATH"
@@ -138,5 +141,5 @@ jobs:
           make_latest: true
           files: TaskChat.apk
           body: |
-            Automated Android APK build **v${{ env.ANDROID_VERSION_NAME }}** (versionCode `${{ env.ANDROID_VERSION_CODE }}`, commit `${{ github.sha }}`, build type `${{ needs.build.outputs.build_mode }}`).
+            Automated Android APK build **v${{ env.ANDROID_VERSION_NAME }}** (versionCode `${{ needs.build.outputs.version_code }}`, commit `${{ github.sha }}`, build type `${{ needs.build.outputs.build_mode }}`).
             Download `TaskChat.apk` directly on your phone and tap to install/update.
