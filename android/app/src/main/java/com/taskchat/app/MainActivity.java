@@ -1,12 +1,17 @@
 package com.taskchat.app;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.View;
+import android.webkit.MimeTypeMap;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.pm.PackageInfoCompat;
@@ -18,6 +23,11 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 public class MainActivity extends BridgeActivity {
     private static final String META_PREFS = "taskchat_meta";
@@ -29,7 +39,9 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         long pendingUpgradeVersion = clearStaleWebCacheOnUpgrade();
         registerPlugin(AlarmPlugin.class);
+        registerPlugin(SharePlugin.class);
         super.onCreate(savedInstanceState);
+        handleShareIntent(getIntent());
 
         if (pendingUpgradeVersion >= 0L && getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().clearCache(true);
@@ -91,6 +103,142 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShareIntent(intent);
+    }
+
+    private void handleShareIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        String type = intent.getType();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            return;
+        }
+
+        SharePlugin.cleanupOldStagedDir(this);
+
+        String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+        String sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        if (sharedText == null) {
+            CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (cs != null) sharedText = cs.toString();
+        }
+
+        List<SharePlugin.SharedFileEntry> staged = new ArrayList<>();
+        if (type != null && type.startsWith("image/")) {
+            if (Intent.ACTION_SEND.equals(action)) {
+                Uri uri = getStreamUriCompat(intent);
+                if (uri != null) {
+                    SharePlugin.SharedFileEntry entry = copySharedUriToCache(uri, type);
+                    if (entry != null) staged.add(entry);
+                }
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+                List<Uri> uris = getStreamUrisCompat(intent);
+                if (uris != null) {
+                    int limit = Math.min(uris.size(), 10);
+                    for (int i = 0; i < limit; i++) {
+                        SharePlugin.SharedFileEntry entry = copySharedUriToCache(uris.get(i), type);
+                        if (entry != null) staged.add(entry);
+                    }
+                }
+            }
+        }
+
+        boolean hasText = (sharedText != null && !sharedText.trim().isEmpty())
+                || (sharedSubject != null && !sharedSubject.trim().isEmpty());
+        if (hasText || !staged.isEmpty()) {
+            SharePlugin.receiveSharedPayload(sharedSubject, sharedText, staged);
+            intent.removeExtra(Intent.EXTRA_TEXT);
+            intent.removeExtra(Intent.EXTRA_SUBJECT);
+            intent.removeExtra(Intent.EXTRA_STREAM);
+            intent.setAction(Intent.ACTION_MAIN);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private Uri getStreamUriCompat(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+        }
+        return intent.getParcelableExtra(Intent.EXTRA_STREAM);
+    }
+
+    @SuppressWarnings("deprecation")
+    private List<Uri> getStreamUrisCompat(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class);
+        }
+        return intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+    }
+
+    private SharePlugin.SharedFileEntry copySharedUriToCache(Uri uri, String fallbackMime) {
+        if (uri == null) return null;
+        final long maxBytes = 25L * 1024L * 1024L;
+        String mime = getContentResolver().getType(uri);
+        if (mime == null || mime.isEmpty() || "image/*".equals(mime)) {
+            mime = (fallbackMime != null && !"image/*".equals(fallbackMime)) ? fallbackMime : "image/jpeg";
+        }
+        if (!mime.toLowerCase().startsWith("image/") || mime.toLowerCase().contains("svg")) {
+            return null;
+        }
+
+        String displayName = queryDisplayName(uri);
+        if (displayName == null || displayName.trim().isEmpty()) {
+            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+            displayName = "shared_photo." + (ext != null && !ext.isEmpty() ? ext : "jpg");
+        }
+        displayName = displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
+
+        String id = UUID.randomUUID().toString().replace("-", "");
+        File dir = new File(getCacheDir(), "shared_incoming");
+        if (!dir.exists()) dir.mkdirs();
+        File outFile = new File(dir, id);
+
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(outFile)) {
+            if (in == null) return null;
+            byte[] buf = new byte[16384];
+            long total = 0L;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) {
+                    outFile.delete();
+                    return null;
+                }
+                out.write(buf, 0, n);
+            }
+            if (total <= 0L) {
+                outFile.delete();
+                return null;
+            }
+            return new SharePlugin.SharedFileEntry(id, displayName, mime, outFile);
+        } catch (Exception e) {
+            if (outFile.exists()) outFile.delete();
+            return null;
+        }
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(
+                uri,
+                new String[]{OpenableColumns.DISPLAY_NAME},
+                null,
+                null,
+                null
+        )) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return cursor.getString(idx);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     @SuppressWarnings("deprecation")

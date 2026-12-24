@@ -31,6 +31,11 @@ import {
   removeOutboxItem,
 } from './lib/offlineOutbox.js';
 import {
+  clearCloudSnapshotCache,
+  loadCloudSnapshotCache,
+  saveCloudSnapshotCache,
+} from './lib/cloudCache.js';
+import {
   deriveEncryptionKey,
   generateHexSalt,
   hashPassword,
@@ -62,8 +67,13 @@ import {
   markSessionUnlocked,
   saveCachedCloudAuth,
 } from './lib/store.js';
+import {
+  drainPendingNativeShare,
+  subscribeNativeShare,
+} from './lib/shareTarget.js';
 
 const CloudSyncModal = lazy(() => import('./components/CloudSyncModal.jsx'));
+const ShareTargetModal = lazy(() => import('./components/ShareTargetModal.jsx'));
 const StorageAnalyzerModal = lazy(() => import('./components/StorageAnalyzerModal.jsx'));
 const WallpaperModal = lazy(() => import('./components/WallpaperModal.jsx'));
 
@@ -112,6 +122,23 @@ function revokeBlobUrl(url) {
       // ignore
     }
   }
+}
+
+function withTimeout(promise, ms = 9000, message = 'Request timed out') {
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    Promise.resolve(promise).then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 export default function App() {
@@ -203,6 +230,7 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showWallpaperModal, setShowWallpaperModal] = useState(false);
+  const [pendingShare, setPendingShare] = useState(null);
   const [authRecord, setAuthRecord] = useState(null);
   const [unlocked, setUnlocked] = useState(false);
   const unlockedRef = useRef(unlocked);
@@ -217,6 +245,7 @@ export default function App() {
     setShowSearchModal(false);
     setShowStorageModal(false);
     setShowWallpaperModal(false);
+    setPendingShare(null);
     setCloudModal({ open: false, promptMode: 'setup' });
     setProjectModal({ open: false, project: null, defaultCategoryId: null });
     setCategoryModal({ open: false, category: null });
@@ -276,6 +305,7 @@ export default function App() {
     cloudModalOpen: cloudModal.open,
     showSettingsModal,
     showWallpaperModal,
+    shareModalOpen: Boolean(pendingShare),
   };
 
   // WhatsApp-style mobile hardware-back / swipe-back navigation (prevents closing PWA/tab/APK from chat or modals)
@@ -301,6 +331,10 @@ export default function App() {
       if (st.cloudModalOpen) {
         markCloudPromptHandled();
         setCloudModal({ open: false, promptMode: 'setup' });
+        return true;
+      }
+      if (st.shareModalOpen) {
+        setPendingShare(null);
         return true;
       }
       if (st.showWallpaperModal) {
@@ -342,7 +376,8 @@ export default function App() {
     (showSearchModal ? 1 : 0) +
     (cloudModal.open ? 1 : 0) +
     (showSettingsModal ? 1 : 0) +
-    (showWallpaperModal ? 1 : 0);
+    (showWallpaperModal ? 1 : 0) +
+    (pendingShare ? 1 : 0);
 
   const desiredNavDepth =
     bootReady && unlocked
@@ -373,29 +408,57 @@ export default function App() {
     });
   }, []);
 
-  const refreshSidebar = useCallback(async () => {
-    const store = manager.getStore();
-    if (typeof store.getWorkspaceSnapshot === 'function') {
-      const snap = await store.getWorkspaceSnapshot();
-      allMessagesMetaRef.current = snap.allMessages;
-      setCategories(snap.categories);
-      setProjects(snap.projects);
-      setStickers(snap.stickers);
-      setAllMessagesForMeta(snap.allMessages);
-      return snap;
-    }
-    const [cats, projs, stickList, allMsgs] = await Promise.all([
-      store.getCategories(),
-      store.getProjects(true),
-      store.getStickers(),
-      store.getAllMessages(),
-    ]);
+  const applyWorkspaceSnapshot = useCallback((snap) => {
+    if (!snap) return null;
+    const cats = Array.isArray(snap.categories) ? snap.categories : [];
+    const projs = Array.isArray(snap.projects) ? snap.projects : [];
+    const stickList = Array.isArray(snap.stickers) ? snap.stickers : [];
+    const allMsgs = Array.isArray(snap.allMessages) ? snap.allMessages : [];
     allMessagesMetaRef.current = allMsgs;
     setCategories(cats);
     setProjects(projs);
     setStickers(stickList);
     setAllMessagesForMeta(allMsgs);
+    setActiveView((prev) => {
+      if (prev.kind === 'project' && prev.projectId && projs.some((p) => p.id === prev.projectId)) {
+        return prev;
+      }
+      const firstActive = projs.find((p) => !p.is_archived) || projs[0];
+      return firstActive
+        ? { kind: 'project', projectId: firstActive.id }
+        : { kind: 'smart', view: 'pending' };
+    });
     return { categories: cats, projects: projs, stickers: stickList, allMessages: allMsgs };
+  }, []);
+
+  const refreshSidebar = useCallback(async () => {
+    const store = manager.getStore();
+    let snap;
+    if (typeof store.getWorkspaceSnapshot === 'function') {
+      snap = await store.getWorkspaceSnapshot();
+      allMessagesMetaRef.current = snap.allMessages;
+      setCategories(snap.categories);
+      setProjects(snap.projects);
+      setStickers(snap.stickers);
+      setAllMessagesForMeta(snap.allMessages);
+    } else {
+      const [cats, projs, stickList, allMsgs] = await Promise.all([
+        store.getCategories(),
+        store.getProjects(true),
+        store.getStickers(),
+        store.getAllMessages(),
+      ]);
+      allMessagesMetaRef.current = allMsgs;
+      setCategories(cats);
+      setProjects(projs);
+      setStickers(stickList);
+      setAllMessagesForMeta(allMsgs);
+      snap = { categories: cats, projects: projs, stickers: stickList, allMessages: allMsgs };
+    }
+    if (manager.isConnectedToCloud()) {
+      saveCloudSnapshotCache(snap);
+    }
+    return snap;
   }, [manager]);
 
   const refreshMessages = useCallback(async () => {
@@ -590,10 +653,12 @@ export default function App() {
   }, [theme, wallpaperPrefs, handleSaveWallpaperPrefs]);
 
   const syncAuthAndWorkspace = useCallback(
-    async (showCloudPromptIfNeeded = false) => {
+    async (showCloudPromptIfNeeded = false, { timeoutMs = 0 } = {}) => {
       const store = manager.getStore();
       const cloudMode = manager.isConnectedToCloud();
-      const rec = typeof store.getAuthRecord === 'function' ? await store.getAuthRecord() : null;
+      const authReq =
+        typeof store.getAuthRecord === 'function' ? store.getAuthRecord() : Promise.resolve(null);
+      const rec = await (timeoutMs > 0 ? withTimeout(authReq, timeoutMs) : authReq);
       if (cloudMode) {
         saveCachedCloudAuth(rec);
         saveLastCloudLockState(rec?.password_hash ? 'locked' : 'open');
@@ -602,7 +667,8 @@ export default function App() {
       const ok = await isSessionUnlocked(rec, cloudMode, manager.getLocalStore());
       setUnlocked(ok);
       if (ok) {
-        await Promise.all([loadWorkspace(), loadAppPrefsFromStore()]);
+        const wsReq = Promise.all([loadWorkspace(), loadAppPrefsFromStore()]);
+        await (timeoutMs > 0 ? withTimeout(wsReq, timeoutMs) : wsReq);
         if (showCloudPromptIfNeeded) {
           const promptMode = getInitialCloudPromptMode(cloudMode);
           if (promptMode) {
@@ -631,38 +697,96 @@ export default function App() {
     return () => clearTimeout(doneTimer);
   }, [bootReady, splashMinDone, splashVisible]);
 
-  // Initial startup + DB password check + first-time / daily cloud sync prompt
+  // Instant local-first startup + background Cloud sync (slow/offline net never blocks app opening)
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        await syncAuthAndWorkspace(true);
-      } catch (err) {
-        // Only fall back to local IndexedDB on auth/config errors, not when temporarily offline
-        if (manager.isConnectedToCloud() && !isOfflineOrNetworkError(err)) {
-          manager.disconnectCloud();
-          saveLastCloudLockState('');
-          setIsCloudConnected(false);
-          setCloudConfig(null);
-          await syncAuthAndWorkspace(true);
-        } else if (manager.isConnectedToCloud()) {
-          const cachedAuth = getCachedCloudAuth();
-          if (cachedAuth) {
+      const cloudMode = manager.isConnectedToCloud();
+      let openedFromLocalCache = false;
+
+      if (cloudMode) {
+        const cachedAuth = getCachedCloudAuth();
+        const lockState = getLastCloudLockState();
+        const hasKnownAuthState = Boolean(cachedAuth) || lockState === 'open';
+        if (hasKnownAuthState) {
+          const localUnlocked = await isSessionUnlocked(
+            cachedAuth,
+            true,
+            manager.getLocalStore()
+          );
+          if (!cancelled) {
             setAuthRecord(cachedAuth);
-            const ok = await isSessionUnlocked(cachedAuth, true, manager.getLocalStore());
-            setUnlocked(ok);
-          } else if (getLastCloudLockState() !== 'open') {
-            setAuthRecord({
-              username: 'owner',
-              password_hash: '__offline_auth_required__',
-              hint: 'Reconnect to the internet to verify your Cloud password.',
-              __offlineAuthPlaceholder: true,
-            });
-            setUnlocked(false);
-          } else {
-            setAuthRecord(null);
-            setUnlocked(true);
+            setUnlocked(localUnlocked);
           }
+          if (localUnlocked) {
+            const cachedSnap = await loadCloudSnapshotCache();
+            if (!cancelled && cachedSnap) {
+              applyWorkspaceSnapshot(cachedSnap);
+              openedFromLocalCache = true;
+              setBootReady(true);
+            } else if (!cancelled && typeof navigator !== 'undefined' && !navigator.onLine) {
+              openedFromLocalCache = true;
+              setBootReady(true);
+            }
+          } else if (!cancelled) {
+            openedFromLocalCache = true;
+            setBootReady(true);
+          }
+        }
+      }
+
+      const syncPromise = (async () => {
+        try {
+          await syncAuthAndWorkspace(true, cloudMode ? { timeoutMs: 9000 } : undefined);
+        } catch (err) {
+          if (cancelled) return;
+          // Only fall back to local IndexedDB on auth/config errors, not when temporarily offline/slow
+          if (manager.isConnectedToCloud() && !isOfflineOrNetworkError(err)) {
+            manager.disconnectCloud();
+            saveLastCloudLockState('');
+            await clearCloudSnapshotCache();
+            setIsCloudConnected(false);
+            setCloudConfig(null);
+            await syncAuthAndWorkspace(true);
+          } else if (manager.isConnectedToCloud() && !openedFromLocalCache) {
+            const cachedAuth = getCachedCloudAuth();
+            if (cachedAuth) {
+              setAuthRecord(cachedAuth);
+              const ok = await isSessionUnlocked(cachedAuth, true, manager.getLocalStore());
+              setUnlocked(ok);
+              if (ok) {
+                const cachedSnap = await loadCloudSnapshotCache();
+                if (!cancelled && cachedSnap) applyWorkspaceSnapshot(cachedSnap);
+              }
+            } else if (getLastCloudLockState() !== 'open') {
+              setAuthRecord({
+                username: 'owner',
+                password_hash: '__offline_auth_required__',
+                hint: 'Reconnect to the internet to verify your Cloud password.',
+                __offlineAuthPlaceholder: true,
+              });
+              setUnlocked(false);
+            } else {
+              setAuthRecord(null);
+              setUnlocked(true);
+            }
+          }
+        }
+      })();
+
+      if (openedFromLocalCache) {
+        return;
+      }
+
+      try {
+        if (cloudMode) {
+          // Never hang on the splash screen longer than ~3s on slow mobile networks
+          await Promise.race([
+            syncPromise,
+            new Promise((resolve) => setTimeout(resolve, 3000)),
+          ]);
+        } else {
+          await syncPromise;
         }
       } finally {
         if (!cancelled) {
@@ -673,7 +797,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [manager, syncAuthAndWorkspace]);
+  }, [manager, syncAuthAndWorkspace, applyWorkspaceSnapshot]);
 
   // Re-check Cloud auth automatically on reconnect when locked in Cloud mode
   useEffect(() => {
@@ -1022,14 +1146,30 @@ export default function App() {
         }
       }
     };
+    const processPendingShare = async () => {
+      const incoming = await drainPendingNativeShare();
+      if (incoming) {
+        setPendingShare(incoming);
+      }
+    };
     processPendingAlarmActions();
+    processPendingShare();
+    const unsubShare = subscribeNativeShare((incoming) => {
+      if (unlockedRef.current && incoming) {
+        setPendingShare(incoming);
+      }
+    });
     const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') processPendingAlarmActions();
+      if (document.visibilityState === 'visible') {
+        processPendingAlarmActions();
+        processPendingShare();
+      }
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
 
     return () => {
+      unsubShare();
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
@@ -1267,9 +1407,10 @@ export default function App() {
     }
   };
 
-  const handleSendMessage = async (payload) => {
-    if (!currentProject) return;
-    const targetProjectId = currentProject.id;
+  const handleSendMessage = async (payload, targetProjectOverride = null) => {
+    const targetProject = targetProjectOverride || currentProject;
+    if (!targetProject) return;
+    const targetProjectId = targetProject.id;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const tempAudioUrl = payload.audioBlob ? URL.createObjectURL(payload.audioBlob) : null;
     const tempAttachUrl = payload.attachmentFile
@@ -1362,9 +1503,9 @@ export default function App() {
         }
         const enrichedSaved = {
           ...saved,
-          project_name: saved.project_name || currentProject.name,
-          project_icon: saved.project_icon || currentProject.icon || '📁',
-          project_color: saved.project_color || currentProject.color || '#10b981',
+          project_name: saved.project_name || targetProject.name,
+          project_icon: saved.project_icon || targetProject.icon || '📁',
+          project_color: saved.project_color || targetProject.color || '#10b981',
         };
         const stillInTargetProject =
           activeViewRef.current.kind === 'project' &&
@@ -1396,6 +1537,29 @@ export default function App() {
             : m
         )
       );
+    }
+  };
+
+  const handleSaveSharedToProject = async ({ projectId, content, status, files = [] }) => {
+    const target = activeProjects.find((p) => p.id === projectId);
+    if (!target) throw new Error('Selected project not found');
+    setActiveView({ kind: 'project', projectId: target.id });
+    setFilter('all');
+    setSearchQuery('');
+    setMobileShowChat(true);
+    if (Array.isArray(files) && files.length > 0) {
+      for (let i = 0; i < files.length; i++) {
+        await handleSendMessage(
+          {
+            content: i === 0 ? content : '',
+            status: status || 'pending',
+            attachmentFile: files[i],
+          },
+          target
+        );
+      }
+    } else {
+      await handleSendMessage({ content, status: status || 'pending' }, target);
     }
   };
 
@@ -1612,6 +1776,7 @@ export default function App() {
 
   const handleDisconnectCloud = async () => {
     await clearOutbox();
+    await clearCloudSnapshotCache();
     allMessagesMetaRef.current = null;
     revokeAllOutboxObjectUrls();
     saveLastCloudLockState('');
@@ -1675,10 +1840,19 @@ export default function App() {
 
     await markSessionUnlocked(activeAuth, rememberDevice);
     setUnlocked(true);
-    try {
-      await Promise.all([loadWorkspace(), loadAppPrefsFromStore()]);
-    } catch (err) {
-      if (!isOfflineOrNetworkError(err)) throw err;
+    if (manager.isConnectedToCloud()) {
+      const cachedSnap = await loadCloudSnapshotCache();
+      if (cachedSnap) applyWorkspaceSnapshot(cachedSnap);
+      Promise.all([
+        withTimeout(loadWorkspace(), 9000),
+        withTimeout(loadAppPrefsFromStore(), 9000),
+      ]).catch(() => {});
+    } else {
+      try {
+        await Promise.all([loadWorkspace(), loadAppPrefsFromStore()]);
+      } catch (err) {
+        if (!isOfflineOrNetworkError(err)) throw err;
+      }
     }
     const promptMode = getInitialCloudPromptMode(manager.isConnectedToCloud());
     if (promptMode) {
@@ -2065,6 +2239,19 @@ export default function App() {
             onUploadWallpaper={handleUploadWallpaper}
             onSavePrefs={handleSaveWallpaperPrefs}
             onClose={() => setShowWallpaperModal(false)}
+          />
+        </Suspense>
+      )}
+
+      {pendingShare && (
+        <Suspense fallback={null}>
+          <ShareTargetModal
+            shareData={pendingShare}
+            projects={activeProjects}
+            categories={categories}
+            defaultProjectId={activeView.kind === 'project' ? activeView.projectId : null}
+            onSaveToProject={handleSaveSharedToProject}
+            onClose={() => setPendingShare(null)}
           />
         </Suspense>
       )}

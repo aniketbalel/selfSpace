@@ -30,6 +30,8 @@ import {
   parseAppPrefsRow,
   serializeAppPrefsRow,
 } from '../src/lib/wallpapers.js';
+import { formatSharedText } from '../src/lib/shareTarget.js';
+import { sanitizeSnapshotForCache } from '../src/lib/cloudCache.js';
 import {
   computeSessionFingerprint,
   decryptBlobRecord,
@@ -556,6 +558,36 @@ test('18. Wallpaper preferences serialize/parse safely and compute darken/lighte
 
   assert.equal(normalizeWallpaperPrefs({ dim: 9 }).dim, 0.75);
   assert.equal(normalizeWallpaperPrefs({ dim: -9 }).dim, -0.75);
+});
+
+test('20. formatSharedText combines subject and URL without duplicating titles', () => {
+  assert.equal(formatSharedText({ subject: '', text: 'https://youtu.be/abc' }), 'https://youtu.be/abc');
+  assert.equal(
+    formatSharedText({ subject: 'Cool Tutorial', text: 'https://youtu.be/abc' }),
+    'Cool Tutorial\nhttps://youtu.be/abc'
+  );
+  assert.equal(
+    formatSharedText({
+      subject: 'Cool Tutorial',
+      text: 'Cool Tutorial - https://youtu.be/abc',
+    }),
+    'Cool Tutorial - https://youtu.be/abc'
+  );
+});
+
+test('21. sanitizeSnapshotForCache normalizes workspace arrays for instant offline boot', () => {
+  assert.equal(sanitizeSnapshotForCache(null), null);
+  const snap = sanitizeSnapshotForCache({
+    categories: [{ id: 'c1', name: 'Work' }],
+    projects: [{ id: 'p1', name: 'Inbox' }],
+    stickers: [],
+    allMessages: [{ id: 'm1', content: 'Offline task' }],
+  });
+  assert.equal(snap.id, 'workspace');
+  assert.equal(snap.categories.length, 1);
+  assert.equal(snap.projects.length, 1);
+  assert.equal(snap.allMessages.length, 1);
+  assert.ok(snap.savedAt);
 });
 
 test('19. Wallpaper storageKey and customUrl block traversal and CSS/URL injection', () => {
