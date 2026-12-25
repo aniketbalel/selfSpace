@@ -157,8 +157,25 @@ export const DEFAULT_WALLPAPER_PREFS = {
   storageKey: null,
   customUrl: null,
   dim: 0, // -0.75 (darken) .. 0 .. +0.75 (lighten)
+  hiddenCategoryIds: [],
   updatedAt: '',
 };
+
+export function normalizeHiddenCategoryIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const id of raw) {
+    if (typeof id === 'string') {
+      const clean = id.trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+  }
+  return out;
+}
 
 export function clampWallpaperDim(dim) {
   const n = Number(dim);
@@ -185,6 +202,7 @@ export function normalizeWallpaperPrefs(raw) {
     storageKey,
     customUrl,
     dim: clampWallpaperDim(src.dim),
+    hiddenCategoryIds: normalizeHiddenCategoryIds(src.hiddenCategoryIds),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -198,6 +216,7 @@ export function serializeAppPrefsRow(prefs) {
     presetId: norm.presetId,
     storageKey: norm.storageKey,
     dim: norm.dim,
+    hiddenCategoryIds: norm.hiddenCategoryIds,
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -289,6 +308,7 @@ export function saveCachedWallpaperPrefs(prefs) {
         presetId: norm.presetId,
         storageKey: norm.storageKey,
         dim: norm.dim,
+        hiddenCategoryIds: norm.hiddenCategoryIds,
         updatedAt: norm.updatedAt,
       })
     );

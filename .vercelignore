@@ -1,0 +1,5 @@
+mobile
+mobile/
+.github/
+prisma/
+*.apk

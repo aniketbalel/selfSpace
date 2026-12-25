@@ -1,0 +1,124 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { Pause, Play } from 'lucide-react-native';
+import { formatDurationMs } from '../lib/constants';
+import type { ThemePalette } from '../lib/constants';
+
+interface VoicePlayerProps {
+  uri?: string | null;
+  durationMs?: number;
+  waveform?: number[];
+  palette: ThemePalette;
+}
+
+const DEFAULT_BARS = [18, 36, 54, 42, 72, 60, 32, 65, 80, 48, 28, 56, 70, 40, 26, 62, 76, 44, 34, 58, 38, 22];
+
+export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: VoicePlayerProps) {
+  const player = useAudioPlayer(uri ? { uri } : null, { updateInterval: 200 });
+  const status = useAudioPlayerStatus(player);
+  const [rate, setRate] = useState<1 | 1.5 | 2>(1);
+
+  const bars = useMemo(() => {
+    const src = Array.isArray(waveform) && waveform.length >= 8 ? waveform : DEFAULT_BARS;
+    const count = 24;
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const idx = Math.floor((i / count) * src.length);
+      const val = Number(src[idx]) || 25;
+      out.push(Math.max(16, Math.min(100, val)));
+    }
+    return out;
+  }, [waveform]);
+
+  const totalSec = status.duration > 0 ? status.duration : Math.max(0, durationMs / 1000);
+  const currentSec = status.currentTime || 0;
+  const progress = totalSec > 0 ? Math.min(1, currentSec / totalSec) : 0;
+
+  function togglePlay() {
+    if (!uri) return;
+    if (status.playing) {
+      player.pause();
+    } else {
+      if (status.didJustFinish || (totalSec > 0 && currentSec >= totalSec - 0.15)) {
+        player.seekTo(0).catch(() => {});
+      }
+      player.play();
+    }
+  }
+
+  function cycleSpeed() {
+    const next: 1 | 1.5 | 2 = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
+    setRate(next);
+    try {
+      player.setPlaybackRate(next);
+    } catch {
+      // ignore if unsupported
+    }
+  }
+
+  function seekToBar(index: number) {
+    if (!totalSec) return;
+    const target = (index / bars.length) * totalSec;
+    player.seekTo(target).catch(() => {});
+  }
+
+  return (
+    <View className="flex-row items-center gap-2.5 py-1">
+      <Pressable
+        onPress={togglePlay}
+        disabled={!uri}
+        style={{ backgroundColor: palette.accent }}
+        className="w-9 h-9 rounded-full items-center justify-center"
+        hitSlop={6}
+      >
+        {status.playing ? (
+          <Pause size={16} color="#fff" fill="#fff" />
+        ) : (
+          <Play size={16} color="#fff" fill="#fff" style={{ marginLeft: 2 }} />
+        )}
+      </Pressable>
+
+      <View className="flex-1">
+        <View className="flex-row items-center gap-[2px] h-7">
+          {bars.map((h, i) => {
+            const active = i / bars.length <= progress;
+            return (
+              <Pressable
+                key={i}
+                onPress={() => seekToBar(i)}
+                className="flex-1 h-7 justify-center items-center"
+              >
+                <View
+                  style={{
+                    height: Math.max(4, Math.round((h / 100) * 22)),
+                    width: 2.5,
+                    borderRadius: 2,
+                    backgroundColor: active ? palette.accent : palette.textMuted,
+                    opacity: active ? 1 : 0.45,
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+        <View className="flex-row items-center justify-between mt-0.5">
+          <Text style={{ color: palette.textSecondary }} className="text-[10px]">
+            {status.playing || currentSec > 0
+              ? `${formatDurationMs(currentSec * 1000)} / ${formatDurationMs(totalSec * 1000)}`
+              : formatDurationMs(totalSec * 1000)}
+          </Text>
+          <Pressable
+            onPress={cycleSpeed}
+            style={{ backgroundColor: palette.surfaceElevated }}
+            className="px-1.5 py-0.5 rounded-full"
+          >
+            <Text style={{ color: palette.textPrimary }} className="text-[10px] font-bold">
+              {rate}×
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}

@@ -8,4 +8,11 @@ android/build/
 android/app/build/
 android/local.properties
 android/.idea/
+mobile/node_modules
+mobile/.expo
+mobile/android
+mobile/ios
+mobile/dist
+mobile/*.apk
+TaskChat.apk
 

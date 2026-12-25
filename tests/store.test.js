@@ -560,6 +560,15 @@ test('18. Wallpaper preferences serialize/parse safely and compute darken/lighte
   assert.equal(normalizeWallpaperPrefs({ dim: -9 }).dim, -0.75);
 });
 
+test('22. hiddenCategoryIds persists, deduplicates, and round-trips inside app_prefs', () => {
+  const row = serializeAppPrefsRow({
+    theme: 'dark',
+    hiddenCategoryIds: ['cat-private', 'cat-private', '  cat-office  ', '', null],
+  });
+  const parsed = parseAppPrefsRow(row);
+  assert.deepEqual(parsed.hiddenCategoryIds, ['cat-private', 'cat-office']);
+});
+
 test('20. formatSharedText combines subject and URL without duplicating titles', () => {
   assert.equal(formatSharedText({ subject: '', text: 'https://youtu.be/abc' }), 'https://youtu.be/abc');
   assert.equal(

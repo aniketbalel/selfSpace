@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "TaskChat",
+    "slug": "taskchat",
+    "scheme": "taskchat",
+    "version": "3.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0b141a"
+    },
+    "android": {
+      "package": "com.taskchat.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#059669"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "color": "#10b981"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow TaskChat to scan Cloud Sync QR codes."
+        }
+      ],
+      "./plugins/withTaskChatAndroid",
+      "expo-splash-screen",
+      "expo-sharing"
+    ]
+  }
+}

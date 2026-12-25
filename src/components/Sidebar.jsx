@@ -10,6 +10,7 @@ import {
   Cloud,
   Edit2,
   Eraser,
+  EyeOff,
   FolderPlus,
   Lock,
   Mic,
@@ -37,6 +38,7 @@ export default function Sidebar({
   isCloudConnected = false,
   hasPassword = false,
   categories = [],
+  hiddenCategoryIds = [],
   projects = [],
   archivedProjects = [],
   activeView,
@@ -199,11 +201,23 @@ export default function Sidebar({
     [categories, resolvedCategoryTab]
   );
 
+  const hiddenCatSet = useMemo(
+    () => new Set(Array.isArray(hiddenCategoryIds) ? hiddenCategoryIds : []),
+    [hiddenCategoryIds]
+  );
+
+  const visibleInAllCount = useMemo(
+    () => projects.filter((p) => !p.category_id || !hiddenCatSet.has(p.category_id)).length,
+    [projects, hiddenCatSet]
+  );
+
   const displayedProjects = useMemo(() => {
-    if (resolvedCategoryTab === 'all') return visibleProjects;
+    if (resolvedCategoryTab === 'all') {
+      return visibleProjects.filter((p) => !p.category_id || !hiddenCatSet.has(p.category_id));
+    }
     if (resolvedCategoryTab === 'general') return grouped.generalUncat;
     return grouped.byCat.get(resolvedCategoryTab) || [];
-  }, [resolvedCategoryTab, visibleProjects, grouped]);
+  }, [resolvedCategoryTab, visibleProjects, grouped, hiddenCatSet]);
 
   const renderLastMessage = (last) => {
     if (!last) return 'No tasks yet — tap to start';
@@ -939,7 +953,7 @@ export default function Sidebar({
                   <span className="truncate">All Projects</span>
                 </span>
                 <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
-                  {projects.length}
+                  {visibleInAllCount}
                 </span>
               </button>
 
@@ -969,6 +983,12 @@ export default function Sidebar({
                         className={`w-3.5 h-3.5 shrink-0 ${active ? 'opacity-100' : 'opacity-0'}`}
                       />
                       <span className="truncate">{cat.name}</span>
+                      {hiddenCatSet.has(cat.id) && (
+                        <EyeOff
+                          className="w-3 h-3 text-[var(--text-muted)] shrink-0"
+                          title="Hidden from All tab"
+                        />
+                      )}
                       {stats.pending > 0 && (
                         <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
                           {stats.pending}

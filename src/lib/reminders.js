@@ -1,6 +1,3 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
-import { LocalNotifications } from '@capacitor/local-notifications';
-
 export const NATIVE_REMINDER_CHANNEL_ID = 'taskchat_alarms';
 export const NATIVE_REMINDER_ACTION_TYPE_ID = 'TASKCHAT_REMINDER_ACTIONS';
 
@@ -8,17 +5,8 @@ const REMIND_TYPES_STORAGE_KEY = 'taskchat_remind_types_v1';
 const DEFAULT_REMIND_TYPE_KEY = 'taskchat_default_remind_type_v1';
 export const VALID_REMIND_TYPES = ['in_app', 'notification', 'alarm'];
 
-const TaskChatAlarm = registerPlugin('TaskChatAlarm');
-
-let nativeInitPromise = null;
-let nativeSyncChain = Promise.resolve();
-
 export function isNativeApp() {
-  try {
-    return Boolean(Capacitor?.isNativePlatform?.());
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 export const isNativeAndroid = isNativeApp;
@@ -214,75 +202,16 @@ export function playReminderChime(isAlarm = false) {
   }
 }
 
-function normalizeCapPermission(state) {
-  if (state === 'granted') return 'granted';
-  if (state === 'denied') return 'denied';
-  return 'default';
-}
-
 export async function initNativeReminders() {
-  if (!isNativeApp()) return;
-  if (!nativeInitPromise) {
-    nativeInitPromise = (async () => {
-      try {
-        await LocalNotifications.createChannel({
-          id: NATIVE_REMINDER_CHANNEL_ID,
-          name: 'TaskChat Alarms & Reminders',
-          description: 'Scheduled task reminders and lock-screen alerts',
-          importance: 5,
-          visibility: 1,
-          vibration: true,
-          lights: true,
-          lightColor: '#10b981',
-        });
-      } catch {
-        // ignore channel errors on non-Android targets
-      }
-      try {
-        await LocalNotifications.registerActionTypes({
-          types: [
-            {
-              id: NATIVE_REMINDER_ACTION_TYPE_ID,
-              actions: [
-                { id: 'done', title: 'Mark Done' },
-                { id: 'snooze_15', title: 'Snooze 15m' },
-              ],
-            },
-          ],
-        });
-      } catch {
-        // ignore action registration errors
-      }
-    })().catch(() => {
-      nativeInitPromise = null;
-    });
-  }
-  await nativeInitPromise;
+  // Web-only build; native alarms & notifications live in the Expo app (mobile/).
 }
 
 export async function getNotificationPermissionStatus() {
-  if (isNativeApp()) {
-    try {
-      const res = await LocalNotifications.checkPermissions();
-      return normalizeCapPermission(res?.display);
-    } catch {
-      return 'default';
-    }
-  }
   if (typeof Notification === 'undefined') return 'unsupported';
   return Notification.permission;
 }
 
 export async function requestNotificationPermission() {
-  if (isNativeApp()) {
-    try {
-      await initNativeReminders();
-      const res = await LocalNotifications.requestPermissions();
-      return normalizeCapPermission(res?.display);
-    } catch {
-      return 'default';
-    }
-  }
   if (typeof Notification === 'undefined') return 'unsupported';
   if (Notification.permission === 'granted') return 'granted';
   if (Notification.permission === 'denied') return 'denied';
@@ -302,217 +231,38 @@ export async function ensureNativeNotificationPermission() {
 }
 
 export async function checkExactAlarmStatus() {
-  if (!isNativeApp()) return 'web';
-  try {
-    const res = await LocalNotifications.checkExactNotificationSetting();
-    return res?.exact_alarm || 'prompt';
-  } catch {
-    return 'prompt';
-  }
+  return 'web';
 }
 
 export async function openExactAlarmSettings() {
-  if (!isNativeApp()) return 'web';
-  try {
-    const res = await LocalNotifications.changeExactNotificationSetting();
-    return res?.exact_alarm || 'prompt';
-  } catch {
-    return 'prompt';
-  }
+  return 'web';
 }
 
 export async function checkFullScreenAlarmStatus() {
-  if (!isNativeApp()) return true;
-  try {
-    const res = await TaskChatAlarm.checkFullScreenIntentPermission();
-    return Boolean(res?.granted);
-  } catch {
-    return true;
-  }
+  return true;
 }
 
-export async function openFullScreenAlarmSettings() {
-  if (!isNativeApp()) return;
-  try {
-    await TaskChatAlarm.openFullScreenIntentSettings();
-  } catch {
-    // ignore
-  }
-}
+export async function openFullScreenAlarmSettings() {}
 
 export async function checkOverlayAlarmStatus() {
-  if (!isNativeApp()) return { granted: true, isXiaomiOem: false };
-  try {
-    const res = await TaskChatAlarm.checkOverlayPermission();
-    return {
-      granted: Boolean(res?.granted),
-      isXiaomiOem: Boolean(res?.isXiaomiOem),
-    };
-  } catch {
-    return { granted: true, isXiaomiOem: false };
-  }
+  return { granted: true, isXiaomiOem: false };
 }
 
-export async function openOverlayAlarmSettings() {
-  if (!isNativeApp()) return;
-  try {
-    await TaskChatAlarm.openOverlaySettings();
-  } catch {
-    // ignore
-  }
-}
+export async function openOverlayAlarmSettings() {}
 
-export async function openOemPopupSettings() {
-  if (!isNativeApp()) return;
-  try {
-    await TaskChatAlarm.openOemPopupSettings();
-  } catch {
-    // ignore
-  }
-}
+export async function openOemPopupSettings() {}
 
 export function syncNativeReminders(messages = []) {
   pruneRemindTypesMap(messages);
-  if (!isNativeApp()) return Promise.resolve();
-  nativeSyncChain = nativeSyncChain
-    .then(async () => {
-      await initNativeReminders();
-      const plan = buildNativeReminderPlan(messages, Date.now());
-      const notificationPlan = plan.filter((item) => item.remindType === 'notification');
-      const alarmPlan = plan.filter((item) => item.remindType === 'alarm');
-
-      // 1. Sync full-screen AlarmManager alarms (TaskChatAlarm plugin)
-      try {
-        await TaskChatAlarm.syncAlarms({
-          alarms: alarmPlan.map((a) => ({
-            id: a.id,
-            messageId: a.messageId,
-            projectId: a.projectId || '',
-            title: a.title,
-            body: a.body,
-            atMs: a.atMs,
-          })),
-        });
-      } catch {
-        // ignore if native alarm plugin unavailable
-      }
-
-      // 2. Sync lock-screen notifications (LocalNotifications plugin)
-      const perm = await LocalNotifications.checkPermissions().catch(() => null);
-      if (perm?.display !== 'granted') return;
-
-      const desiredById = new Map(notificationPlan.map((item) => [item.id, item]));
-      const pendingRes = await LocalNotifications.getPending().catch(() => ({ notifications: [] }));
-      const pendingList = Array.isArray(pendingRes?.notifications) ? pendingRes.notifications : [];
-      const pendingById = new Map(pendingList.map((n) => [n.id, n]));
-
-      const toCancel = [];
-      for (const p of pendingList) {
-        const desired = desiredById.get(p.id);
-        const pendingAt = p?.schedule?.at ? Date.parse(p.schedule.at) : NaN;
-        if (
-          !desired ||
-          !Number.isFinite(pendingAt) ||
-          Math.abs(pendingAt - desired.atMs) > 1000 ||
-          p.title !== desired.title ||
-          p.body !== desired.body
-        ) {
-          toCancel.push({ id: p.id });
-        }
-      }
-
-      if (toCancel.length > 0) {
-        await LocalNotifications.cancel({ notifications: toCancel }).catch(() => {});
-      }
-
-      const toSchedule = [];
-      for (const item of notificationPlan) {
-        const existing = pendingById.get(item.id);
-        const existingAt = existing?.schedule?.at ? Date.parse(existing.schedule.at) : NaN;
-        const alreadyMatching =
-          existing &&
-          Number.isFinite(existingAt) &&
-          Math.abs(existingAt - item.atMs) <= 1000 &&
-          existing.title === item.title &&
-          existing.body === item.body;
-
-        if (!alreadyMatching) {
-          toSchedule.push({
-            id: item.id,
-            title: item.title,
-            body: item.body,
-            channelId: NATIVE_REMINDER_CHANNEL_ID,
-            actionTypeId: NATIVE_REMINDER_ACTION_TYPE_ID,
-            foreground: true,
-            autoCancel: true,
-            isExactNotification: true,
-            schedule: {
-              at: new Date(item.atMs),
-              allowWhileIdle: true,
-            },
-            extra: {
-              messageId: item.messageId,
-              projectId: item.projectId,
-            },
-          });
-        }
-      }
-
-      if (toSchedule.length > 0) {
-        await LocalNotifications.schedule({ notifications: toSchedule });
-      }
-    })
-    .catch(() => {});
-
-  return nativeSyncChain;
+  return Promise.resolve();
 }
 
 export async function drainPendingNativeAlarmActions() {
-  if (!isNativeApp()) return [];
-  try {
-    const res = await TaskChatAlarm.drainPendingActions();
-    return Array.isArray(res?.actions) ? res.actions : [];
-  } catch {
-    return [];
-  }
+  return [];
 }
 
-export function subscribeNativeReminderActions({ onOpen, onMarkDone, onSnooze } = {}) {
-  if (!isNativeApp()) return () => {};
-  let disposed = false;
-  let handle = null;
-
-  LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
-    const extra = event?.notification?.extra || {};
-    const messageId = extra.messageId;
-    const projectId = extra.projectId;
-    const actionId = event?.actionId;
-
-    if (actionId === 'done' && messageId) {
-      onMarkDone?.(messageId);
-      return;
-    }
-    if (actionId === 'snooze_15' && messageId) {
-      onSnooze?.(messageId, 15);
-      return;
-    }
-    if (projectId || messageId) {
-      onOpen?.(projectId, messageId);
-    }
-  })
-    .then((listenerHandle) => {
-      if (disposed) {
-        listenerHandle.remove().catch(() => {});
-      } else {
-        handle = listenerHandle;
-      }
-    })
-    .catch(() => {});
-
-  return () => {
-    disposed = true;
-    handle?.remove?.().catch(() => {});
-  };
+export function subscribeNativeReminderActions() {
+  return () => {};
 }
 
 export function sendBrowserNotification(title, body) {

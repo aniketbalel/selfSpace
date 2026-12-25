@@ -1247,11 +1247,31 @@ export default function App() {
 
   const handleSaveCategory = async (payload) => {
     lastLocalWriteTsRef.current = Date.now();
+    const { showInAll = true, ...categoryPayload } = payload || {};
     const store = manager.getStore();
+    let savedCat = null;
     if (categoryModal.category) {
-      await store.updateCategory(categoryModal.category.id, payload);
+      savedCat = await store.updateCategory(categoryModal.category.id, categoryPayload);
     } else {
-      await store.createCategory(payload);
+      savedCat = await store.createCategory(categoryPayload);
+    }
+    const targetId = savedCat?.id || categoryModal.category?.id;
+    if (targetId) {
+      const currentHidden = Array.isArray(wallpaperPrefsRef.current?.hiddenCategoryIds)
+        ? wallpaperPrefsRef.current.hiddenCategoryIds
+        : [];
+      const wasHidden = currentHidden.includes(targetId);
+      const shouldHide = !showInAll;
+      if (wasHidden !== shouldHide) {
+        const nextHidden = shouldHide
+          ? [...currentHidden, targetId]
+          : currentHidden.filter((id) => id !== targetId);
+        handleSaveWallpaperPrefs({
+          ...wallpaperPrefsRef.current,
+          hiddenCategoryIds: nextHidden,
+          updatedAt: new Date().toISOString(),
+        }).catch(() => {});
+      }
     }
     await refreshSidebar();
   };
@@ -1260,6 +1280,16 @@ export default function App() {
     if (!window.confirm(`Delete category "${cat.name}"? Projects inside will move to General.`)) return;
     lastLocalWriteTsRef.current = Date.now();
     await manager.getStore().deleteCategory(cat.id);
+    const currentHidden = Array.isArray(wallpaperPrefsRef.current?.hiddenCategoryIds)
+      ? wallpaperPrefsRef.current.hiddenCategoryIds
+      : [];
+    if (currentHidden.includes(cat.id)) {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        hiddenCategoryIds: currentHidden.filter((id) => id !== cat.id),
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
     await refreshSidebar();
   };
 
@@ -2058,6 +2088,7 @@ export default function App() {
             isCloudConnected={isCloudConnected}
             hasPassword={Boolean(authRecord?.password_hash)}
             categories={categories}
+            hiddenCategoryIds={wallpaperPrefs.hiddenCategoryIds || []}
             projects={activeProjects}
             archivedProjects={archivedProjects}
             activeView={activeView}
@@ -2149,6 +2180,11 @@ export default function App() {
       {categoryModal.open && (
         <CategoryModal
           category={categoryModal.category}
+          showInAll={
+            categoryModal.category
+              ? !(wallpaperPrefs.hiddenCategoryIds || []).includes(categoryModal.category.id)
+              : true
+          }
           onSave={handleSaveCategory}
           onClose={() => setCategoryModal({ open: false, category: null })}
         />

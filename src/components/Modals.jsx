@@ -40,10 +40,11 @@ import {
 } from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
 
-export function CategoryModal({ category, onSave, onClose }) {
+export function CategoryModal({ category, showInAll = true, onSave, onClose }) {
   const [name, setName] = useState(category?.name || '');
   const [icon, setIcon] = useState(category?.icon || '📂');
   const [color, setColor] = useState(category?.color || '#10b981');
+  const [includeInAll, setIncludeInAll] = useState(Boolean(showInAll));
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -51,7 +52,7 @@ export function CategoryModal({ category, onSave, onClose }) {
     if (!name.trim() || saving) return;
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), icon, color });
+      await onSave({ name: name.trim(), icon, color, showInAll: includeInAll });
       onClose();
     } finally {
       setSaving(false);
@@ -142,6 +143,25 @@ export function CategoryModal({ category, onSave, onClose }) {
               ))}
             </div>
           </div>
+
+          <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 cursor-pointer">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                Show in &quot;All&quot; tab
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                {includeInAll
+                  ? 'Projects appear in both All and this category tab'
+                  : 'Hidden from All — visible only inside this category tab'}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={includeInAll}
+              onChange={(e) => setIncludeInAll(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
+            />
+          </label>
         </div>
 
         <div className="sticky bottom-0 -mx-4 px-4 sm:mx-0 sm:px-0 pt-2.5 pb-0.5 bg-[var(--bg-modal)] border-t border-[var(--border-subtle)] sm:border-t-0 flex justify-end gap-2">
