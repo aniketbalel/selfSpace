@@ -1,7 +1,7 @@
 import 'react-native-url-polyfill/auto';
 import '../global.css';
-import React, { useEffect, useRef } from 'react';
-import { Alert, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
@@ -12,8 +12,10 @@ import { LaunchSplash } from '../src/components/LaunchSplash';
 import { LoginLockScreen } from '../src/components/LoginLockScreen';
 import { ReminderBanner } from '../src/components/ReminderBanner';
 import { ShareTargetModal } from '../src/components/ShareTargetModal';
+import { ThemedConfirmModal } from '../src/components/ThemedSheet';
 import { TaskChatProvider, useTaskChat } from '../src/context/TaskChatContext';
 import { decodeConnectHash } from '../src/lib/helpers';
+import type { CloudConfig } from '../src/lib/types';
 
 SplashScreen.hideAsync().catch(() => {});
 
@@ -34,6 +36,7 @@ function AppShell() {
     toast,
   } = useTaskChat();
   const lastHandledUrlRef = useRef<string>('');
+  const [pendingConnectCfg, setPendingConnectCfg] = useState<CloudConfig | null>(null);
 
   useEffect(() => {
     if (!bootReady) return;
@@ -44,24 +47,7 @@ function AppShell() {
       const cfg = decodeConnectHash(rawUrl.slice(hashIdx));
       if (!cfg) return;
       lastHandledUrlRef.current = rawUrl;
-      Alert.alert(
-        'Connect to Cloud?',
-        `Pair TaskChat with this Supabase project?\n\n${cfg.url}\nBucket: ${cfg.bucket}`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Connect',
-            onPress: () => {
-              connectCloud({
-                url: cfg.url,
-                anonKey: cfg.anonKey,
-                bucket: cfg.bucket,
-                migrateLocal: true,
-              }).catch((err: any) => toast(String(err?.message || 'Cloud connection failed')));
-            },
-          },
-        ]
-      );
+      setPendingConnectCfg(cfg);
     };
     Linking.getInitialURL().then(handleUrl).catch(() => {});
     const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
@@ -114,16 +100,38 @@ function AppShell() {
         >
           <View
             style={{
-              backgroundColor: 'rgba(15, 23, 42, 0.94)',
-              borderColor: 'rgba(16,185,129,0.45)',
+              backgroundColor: palette.bgModal,
+              borderColor: palette.accent,
               borderWidth: 1,
             }}
             className="px-4 py-2.5 rounded-full"
           >
-            <Text className="text-white text-xs font-semibold text-center">{toastMessage}</Text>
+            <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold text-center">
+              {toastMessage}
+            </Text>
           </View>
         </View>
       ) : null}
+
+      <ThemedConfirmModal
+        visible={pendingConnectCfg !== null}
+        palette={palette}
+        title="Connect to Cloud?"
+        message={`Pair TaskChat with this Supabase project?\n\n${pendingConnectCfg?.url || ''}\nBucket: ${pendingConnectCfg?.bucket || ''}`}
+        confirmLabel="Connect"
+        onCancel={() => setPendingConnectCfg(null)}
+        onConfirm={() => {
+          const cfg = pendingConnectCfg;
+          setPendingConnectCfg(null);
+          if (!cfg) return;
+          connectCloud({
+            url: cfg.url,
+            anonKey: cfg.anonKey,
+            bucket: cfg.bucket,
+            migrateLocal: true,
+          }).catch((err: any) => toast(String(err?.message || 'Cloud connection failed')));
+        }}
+      />
 
       {!splashDone ? (
         <LaunchSplash ready={bootReady} onFinish={() => setSplashDone(true)} />

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -28,6 +27,7 @@ import {
   Upload,
   X,
 } from 'lucide-react-native';
+import { ThemedConfirmModal } from './ThemedSheet';
 import { useTaskChat } from '../context/TaskChatContext';
 import { APP_VERSION } from '../lib/constants';
 import {
@@ -85,6 +85,7 @@ export function SettingsModal({
   const [newPw, setNewPw] = useState('');
   const [hint, setHint] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
+  const [confirmErase, setConfirmErase] = useState(false);
 
   async function refreshPermissions() {
     const [ns, ex, fs, ov] = await Promise.all([
@@ -499,24 +500,7 @@ export function SettingsModal({
 
             {!isCloud ? (
               <Pressable
-                onPress={() => {
-                  Alert.alert(
-                    'Erase all local data?',
-                    'Deletes all local SQLite tasks, projects, voice notes and attachments on this phone.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Erase All',
-                        style: 'destructive',
-                        onPress: async () => {
-                          await clearAllLocalData();
-                          onClose();
-                          toast('Local data erased');
-                        },
-                      },
-                    ]
-                  );
-                }}
+                onPress={() => setConfirmErase(true)}
                 className="py-2.5 rounded-xl bg-rose-500/15 items-center mb-4"
               >
                 <Text className="text-rose-400 text-xs font-bold">Erase All Local Data</Text>
@@ -529,6 +513,21 @@ export function SettingsModal({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <ThemedConfirmModal
+        visible={confirmErase}
+        palette={palette}
+        title="Erase all local data?"
+        message="Deletes all local SQLite tasks, projects, folders, voice notes and attachments on this phone."
+        confirmLabel="Erase All"
+        danger
+        onCancel={() => setConfirmErase(false)}
+        onConfirm={async () => {
+          setConfirmErase(false);
+          await clearAllLocalData();
+          onClose();
+          toast('Local data erased');
+        }}
+      />
     </Modal>
   );
 }

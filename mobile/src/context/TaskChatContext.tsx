@@ -55,10 +55,12 @@ import type {
 } from '../lib/types';
 import {
   DEFAULT_WALLPAPER_PREFS,
+  isPrefsPendingSync,
   loadCachedWallpaperPrefs,
   normalizeHiddenCategoryIds,
   normalizeWallpaperPrefs,
   saveCachedWallpaperPrefs,
+  setPrefsPendingSync,
 } from '../lib/wallpapers';
 
 export interface TaskChatContextValue {
@@ -80,6 +82,7 @@ export interface TaskChatContextValue {
   isLight: boolean;
   hiddenCategoryIds: string[];
   hiddenProjectIds: string[];
+  folderProjectIds: string[];
   categories: Category[];
   projects: Project[];
   stickers: Sticker[];
@@ -118,6 +121,7 @@ export interface TaskChatContextValue {
   }>;
   setCategoryVisibleInAll: (categoryId: string, showInAll: boolean) => Promise<void>;
   setProjectVisibleInAll: (projectId: string, showInAll: boolean) => Promise<void>;
+  setProjectIsFolder: (projectId: string, isFolder: boolean) => Promise<void>;
   createCategory: (payload: {
     name: string;
     icon?: string;
@@ -137,6 +141,7 @@ export interface TaskChatContextValue {
     color?: string;
     is_pinned?: boolean;
     showInAll?: boolean;
+    isFolder?: boolean;
   }) => Promise<Project>;
   updateProject: (
     id: string,
@@ -145,7 +150,7 @@ export interface TaskChatContextValue {
         Project,
         'name' | 'description' | 'category_id' | 'icon' | 'color' | 'is_pinned' | 'is_archived' | 'sort_order'
       >
-    > & { showInAll?: boolean }
+    > & { showInAll?: boolean; isFolder?: boolean }
   ) => Promise<Project>;
   deleteProject: (id: string) => Promise<void>;
   clearProjectMessages: (projectId: string, opts?: { onlyDone?: boolean }) => Promise<void>;
@@ -258,8 +263,18 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
 
   const palette = useMemo<ThemePalette>(() => getThemePalette(prefs.theme), [prefs.theme]);
   const isLight = prefs.theme === 'light';
-  const hiddenCategoryIds = prefs.hiddenCategoryIds || [];
-  const hiddenProjectIds = prefs.hiddenProjectIds || [];
+  const hiddenCategoryIds = useMemo(
+    () => (Array.isArray(prefs.hiddenCategoryIds) ? prefs.hiddenCategoryIds : []),
+    [prefs.hiddenCategoryIds]
+  );
+  const hiddenProjectIds = useMemo(
+    () => (Array.isArray(prefs.hiddenProjectIds) ? prefs.hiddenProjectIds : []),
+    [prefs.hiddenProjectIds]
+  );
+  const folderProjectIds = useMemo(
+    () => (Array.isArray(prefs.folderProjectIds) ? prefs.folderProjectIds : []),
+    [prefs.folderProjectIds]
+  );
 
   const toast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -335,17 +350,60 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     }
   }, [allMessages, bootReady, unlocked, scheduleNativeAlarmSync]);
 
-  const refreshPrefsFromStore = useCallback(async () => {
+  const syncPrefsWithStore = useCallback(async () => {
     const store = managerRef.current.getStore();
+    const isCloudMode = managerRef.current.isConnectedToCloud();
     try {
+      const localPending = await isPrefsPendingSync();
+      const localPrefs = prefsRef.current;
+
+      // If local settings changed offline while cloud was unreachable, push local up FIRST
+      if (localPending && isCloudMode) {
+        const saved = await withTimeout(store.saveAppPrefs(localPrefs), 7000, 'Prefs upload timed out');
+        if (saved) {
+          const norm = normalizeWallpaperPrefs(saved);
+          prefsRef.current = norm;
+          setPrefs(norm);
+          await saveCachedWallpaperPrefs(norm);
+        }
+        await setPrefsPendingSync(false);
+        return;
+      }
+
       const remotePrefs = await withTimeout(store.getAppPrefs(), 7000, 'Prefs fetch timed out');
       if (remotePrefs) {
-        const norm = normalizeWallpaperPrefs(remotePrefs);
-        setPrefs(norm);
-        await saveCachedWallpaperPrefs(norm);
+        const remoteNorm = normalizeWallpaperPrefs(remotePrefs);
+        const localTs = localPrefs?.updatedAt || '';
+        const remoteTs = remoteNorm.updatedAt || '';
+        if (localTs && (!remoteTs || localTs > remoteTs)) {
+          // Local cache is newer than cloud — push local up so nothing gets lost
+          const saved = await withTimeout(store.saveAppPrefs(localPrefs), 7000, 'Prefs upload timed out');
+          if (saved) {
+            const norm = normalizeWallpaperPrefs(saved);
+            prefsRef.current = norm;
+            setPrefs(norm);
+            await saveCachedWallpaperPrefs(norm);
+          }
+          await setPrefsPendingSync(false);
+        } else if (!localTs || remoteTs >= localTs) {
+          prefsRef.current = remoteNorm;
+          setPrefs(remoteNorm);
+          await saveCachedWallpaperPrefs(remoteNorm);
+          await setPrefsPendingSync(false);
+        }
+      } else if (isCloudMode && localPrefs?.updatedAt) {
+        // Cloud has no prefs row yet — seed cloud from local settings
+        const saved = await withTimeout(store.saveAppPrefs(localPrefs), 7000, 'Prefs upload timed out');
+        if (saved) {
+          const norm = normalizeWallpaperPrefs(saved);
+          prefsRef.current = norm;
+          setPrefs(norm);
+          await saveCachedWallpaperPrefs(norm);
+        }
+        await setPrefsPendingSync(false);
       }
     } catch {
-      // keep cached prefs
+      // keep local cached prefs and pending flag intact until internet returns
     }
   }, []);
 
@@ -364,7 +422,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
         applySnapshot(snap);
         setOnline(true);
         setLastSyncedAt(new Date().toISOString());
-        await refreshPrefsFromStore();
+        await syncPrefsWithStore();
       } catch (err: any) {
         const msg = String(err?.message || 'Sync failed');
         setSyncError(msg);
@@ -378,7 +436,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [applySnapshot, refreshPrefsFromStore]
+    [applySnapshot, syncPrefsWithStore]
   );
 
   const flushOutbox = useCallback(async (): Promise<number> => {
@@ -390,7 +448,12 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       const items = await listOutboxItems();
       queuedOutboxRef.current = items;
       setPendingOutboxCount(items.length);
-      if (items.length === 0) return 0;
+      if (items.length === 0) {
+        if (await isPrefsPendingSync()) {
+          await syncPrefsWithStore();
+        }
+        return 0;
+      }
       const store = managerRef.current.getStore();
       for (const item of items) {
         try {
@@ -450,7 +513,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       flushingOutboxRef.current = false;
     }
     return flushed;
-  }, [refreshWorkspace, toast]);
+  }, [refreshWorkspace, syncPrefsWithStore, toast]);
 
   const handleNativeAlarmAction = useCallback(
     async (act: NativeAlarmAction) => {
@@ -515,7 +578,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       if (!cancelled) setDefaultRemindTypeState(defaultType);
 
       const cachedPrefs = await loadCachedWallpaperPrefs();
-      if (cachedPrefs && !cancelled) setPrefs(cachedPrefs);
+      if (cachedPrefs && !cancelled) {
+        prefsRef.current = cachedPrefs;
+        setPrefs(cachedPrefs);
+      }
 
       await managerRef.current.init();
       const mgr = managerRef.current;
@@ -928,18 +994,35 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       ...patch,
       updatedAt: new Date().toISOString(),
     });
+    // Always persist locally immediately so settings work 100% offline
+    prefsRef.current = merged;
     setPrefs(merged);
     await saveCachedWallpaperPrefs(merged);
+    const isCloudMode = managerRef.current.isConnectedToCloud();
+    if (isCloudMode) {
+      await setPrefsPendingSync(true);
+    }
     try {
-      const saved = await managerRef.current.getStore().saveAppPrefs(merged);
+      const saved = await withTimeout(
+        managerRef.current.getStore().saveAppPrefs(merged),
+        7000,
+        'Prefs sync timed out'
+      );
       if (saved) {
         const norm = normalizeWallpaperPrefs(saved);
+        prefsRef.current = norm;
         setPrefs(norm);
         await saveCachedWallpaperPrefs(norm);
+        await setPrefsPendingSync(false);
+        if (isCloudMode) setOnline(true);
         return norm;
       }
-    } catch {
-      // keep local optimistic prefs
+      await setPrefsPendingSync(false);
+    } catch (err) {
+      if (isCloudMode && isOfflineOrNetworkError(err)) {
+        setOnline(false);
+      }
+      // Keep local prefs + pending flag so they sync automatically when internet returns
     }
     return merged;
   }, []);
@@ -980,6 +1063,19 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
           ? current
           : [...current, projectId];
       await saveWallpaperPrefs({ hiddenProjectIds: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const setProjectIsFolder = useCallback(
+    async (projectId: string, isFolder: boolean) => {
+      const current = normalizeHiddenCategoryIds(prefsRef.current.folderProjectIds);
+      const next = isFolder
+        ? current.includes(projectId)
+          ? current
+          : [...current, projectId]
+        : current.filter((id) => id !== projectId);
+      await saveWallpaperPrefs({ folderProjectIds: next });
     },
     [saveWallpaperPrefs]
   );
@@ -1034,16 +1130,20 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       color?: string;
       is_pinned?: boolean;
       showInAll?: boolean;
+      isFolder?: boolean;
     }) => {
-      const { showInAll = true, ...projPayload } = payload;
+      const { showInAll = true, isFolder = false, ...projPayload } = payload;
       const created = await managerRef.current.getStore().createProject(projPayload);
       setProjects((prev) => computeProjectStats([...prev, created], allMessagesRef.current));
       if (showInAll === false) {
         await setProjectVisibleInAll(created.id, false);
       }
+      if (isFolder === true) {
+        await setProjectIsFolder(created.id, true);
+      }
       return created;
     },
-    [setProjectVisibleInAll]
+    [setProjectVisibleInAll, setProjectIsFolder]
   );
 
   const updateProject = useCallback(
@@ -1054,9 +1154,9 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
           Project,
           'name' | 'description' | 'category_id' | 'icon' | 'color' | 'is_pinned' | 'is_archived' | 'sort_order'
         >
-      > & { showInAll?: boolean }
+      > & { showInAll?: boolean; isFolder?: boolean }
     ) => {
-      const { showInAll, ...projPatch } = patch;
+      const { showInAll, isFolder, ...projPatch } = patch;
       const updated = await managerRef.current.getStore().updateProject(id, projPatch);
       setProjects((prev) =>
         computeProjectStats(
@@ -1067,9 +1167,12 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       if (typeof showInAll === 'boolean') {
         await setProjectVisibleInAll(id, showInAll);
       }
+      if (typeof isFolder === 'boolean') {
+        await setProjectIsFolder(id, isFolder);
+      }
       return updated;
     },
-    [setProjectVisibleInAll]
+    [setProjectVisibleInAll, setProjectIsFolder]
   );
 
   const deleteProject = useCallback(async (id: string) => {
@@ -1083,7 +1186,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     if ((prefsRef.current.hiddenProjectIds || []).includes(id)) {
       await setProjectVisibleInAll(id, true);
     }
-  }, [setProjectVisibleInAll]);
+    if ((prefsRef.current.folderProjectIds || []).includes(id)) {
+      await setProjectIsFolder(id, false);
+    }
+  }, [setProjectVisibleInAll, setProjectIsFolder]);
 
   const clearProjectMessages = useCallback(
     async (projectId: string, opts?: { onlyDone?: boolean }) => {
@@ -1462,6 +1568,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       isLight,
       hiddenCategoryIds,
       hiddenProjectIds,
+      folderProjectIds,
       categories,
       projects,
       stickers,
@@ -1488,6 +1595,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       uploadWallpaper,
       setCategoryVisibleInAll,
       setProjectVisibleInAll,
+      setProjectIsFolder,
       createCategory,
       updateCategory,
       deleteCategory,
@@ -1546,6 +1654,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       isLight,
       hiddenCategoryIds,
       hiddenProjectIds,
+      folderProjectIds,
       categories,
       projects,
       stickers,
@@ -1569,6 +1678,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       uploadWallpaper,
       setCategoryVisibleInAll,
       setProjectVisibleInAll,
+      setProjectIsFolder,
       createCategory,
       updateCategory,
       deleteCategory,

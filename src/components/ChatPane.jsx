@@ -216,7 +216,8 @@ export default function ChatPane({
     );
   }
 
-  const accentColor = project?.color || '#10b981';
+  const isFolder = Boolean(project && Array.isArray(wallpaperPrefs?.folderProjectIds) && wallpaperPrefs.folderProjectIds.includes(project.id));
+  const accentColor = project?.color || (isFolder ? '#0ea5e9' : '#10b981');
 
   return (
     <section className="flex-1 h-full flex flex-col min-w-0 relative bg-[var(--bg-chat)]">
@@ -268,18 +269,26 @@ export default function ChatPane({
                     <span>{projectCategory.name}</span>
                   </span>
                 )}
-                {project.total_tasks > 0 && (
-                  <span
-                    style={{ backgroundColor: `${accentColor}24`, color: accentColor }}
-                    className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums"
-                  >
-                    {project.done_count}/{project.total_tasks} Done
+                {isFolder ? (
+                  <span className="shrink-0 px-2 py-0.5 rounded-md bg-sky-500/15 text-[var(--fg-sky)] text-[11px] font-semibold tabular-nums">
+                    {project.total_tasks || 0} Saved
                   </span>
+                ) : (
+                  project.total_tasks > 0 && (
+                    <span
+                      style={{ backgroundColor: `${accentColor}24`, color: accentColor }}
+                      className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums"
+                    >
+                      {project.done_count}/{project.total_tasks} Done
+                    </span>
+                  )
                 )}
               </div>
               <p className="text-xs text-[var(--text-secondary)] truncate">
                 {project.description ||
-                  `${project.pending_count || 0} active tasks · ${project.voice_count || 0} voice notes · Tap for info`}
+                  (isFolder
+                    ? `${project.total_tasks || 0} saved links, reels & notes · Tap for info`
+                    : `${project.pending_count || 0} active tasks · ${project.voice_count || 0} voice notes · Tap for info`)}
               </p>
             </div>
           </button>

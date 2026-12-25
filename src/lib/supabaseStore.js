@@ -1010,6 +1010,9 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
               const remappedHiddenProjects = (parsedPrefs.hiddenProjectIds || [])
                 .map((pid) => mapUuid(projIdMap, pid))
                 .filter(Boolean);
+              const remappedFolderProjects = (parsedPrefs.folderProjectIds || [])
+                .map((pid) => mapUuid(projIdMap, pid))
+                .filter(Boolean);
               const remappedStorageKey =
                 parsedPrefs.storageKey && keyRemap.has(parsedPrefs.storageKey)
                   ? keyRemap.get(parsedPrefs.storageKey)
@@ -1019,6 +1022,7 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
                 storageKey: remappedStorageKey,
                 hiddenCategoryIds: remappedHidden,
                 hiddenProjectIds: remappedHiddenProjects,
+                folderProjectIds: remappedFolderProjects,
               });
               await client.from('app_auth').upsert(remappedRow, { onConflict: 'id' }).catch(() => {});
               continue;

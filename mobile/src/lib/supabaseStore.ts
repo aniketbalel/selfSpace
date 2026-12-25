@@ -1014,6 +1014,9 @@ export function createSupabaseStore({
               const remappedHiddenProjects = (parsedPrefs.hiddenProjectIds || [])
                 .map((pid) => mapUuid(projIdMap, pid))
                 .filter((x): x is string => Boolean(x));
+              const remappedFolderProjects = (parsedPrefs.folderProjectIds || [])
+                .map((pid) => mapUuid(projIdMap, pid))
+                .filter((x): x is string => Boolean(x));
               const remappedStorageKey =
                 parsedPrefs.storageKey && keyRemap.has(parsedPrefs.storageKey)
                   ? keyRemap.get(parsedPrefs.storageKey) || null
@@ -1023,6 +1026,7 @@ export function createSupabaseStore({
                 storageKey: remappedStorageKey,
                 hiddenCategoryIds: remappedHidden,
                 hiddenProjectIds: remappedHiddenProjects,
+                folderProjectIds: remappedFolderProjects,
               });
               try {
                 await client.from('app_auth').upsert(remappedRow, { onConflict: 'id' });

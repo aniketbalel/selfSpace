@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,15 +11,19 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Eye, EyeOff, Trash2, X } from 'lucide-react-native';
+import { Bookmark, CheckSquare, Eye, EyeOff, Trash2, X } from 'lucide-react-native';
 import { PROJECT_COLORS, PROJECT_ICONS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
 import type { Project } from '../lib/types';
+import { ThemedConfirmModal } from './ThemedSheet';
+
+const FOLDER_ICONS = ['🔖', '🛍️', '🎬', '🔗', '📌', '🗂️', '💡', '📚', '🎧', '🍔', '✈️', '🏷️'];
 
 interface ProjectModalProps {
   visible: boolean;
   editingProject?: Project | null;
   defaultCategoryId?: string | null;
+  defaultIsFolder?: boolean;
   onClose: () => void;
   onDeleted?: () => void;
 }
@@ -29,12 +32,22 @@ export function ProjectModal({
   visible,
   editingProject,
   defaultCategoryId = null,
+  defaultIsFolder = false,
   onClose,
   onDeleted,
 }: ProjectModalProps) {
   const insets = useSafeAreaInsets();
-  const { palette, categories, hiddenProjectIds, createProject, updateProject, deleteProject, clearProjectMessages, toast } =
-    useTaskChat();
+  const {
+    palette,
+    categories,
+    hiddenProjectIds,
+    folderProjectIds,
+    createProject,
+    updateProject,
+    deleteProject,
+    clearProjectMessages,
+    toast,
+  } = useTaskChat();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -42,10 +55,20 @@ export function ProjectModal({
   const [color, setColor] = useState('#10b981');
   const [isPinned, setIsPinned] = useState(false);
   const [showInAll, setShowInAll] = useState(true);
+  const [isFolder, setIsFolder] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmMode, setConfirmMode] = useState<'clear' | 'delete' | null>(null);
+  const initKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      initKeyRef.current = null;
+      setConfirmMode(null);
+      return;
+    }
+    const key = editingProject?.id || (defaultIsFolder ? '__new_folder__' : '__new_project__');
+    if (initKeyRef.current === key) return;
+    initKeyRef.current = key;
     if (editingProject) {
       setName(editingProject.name || '');
       setDescription(editingProject.description || '');
@@ -54,22 +77,26 @@ export function ProjectModal({
       setColor(editingProject.color || '#10b981');
       setIsPinned(Boolean(editingProject.is_pinned));
       setShowInAll(!hiddenProjectIds.includes(editingProject.id));
+      setIsFolder(folderProjectIds.includes(editingProject.id));
     } else {
       setName('');
       setDescription('');
       setCategoryId(
-        defaultCategoryId && defaultCategoryId !== 'all' ? defaultCategoryId : null
+        defaultCategoryId && defaultCategoryId !== 'all' && defaultCategoryId !== 'none'
+          ? defaultCategoryId
+          : null
       );
-      setIcon('📁');
-      setColor('#10b981');
+      setIcon(defaultIsFolder ? '🔖' : '📁');
+      setColor(defaultIsFolder ? '#0ea5e9' : '#10b981');
       setIsPinned(false);
       setShowInAll(true);
+      setIsFolder(defaultIsFolder);
     }
-  }, [visible, editingProject, defaultCategoryId, hiddenProjectIds]);
+  }, [visible, editingProject, defaultCategoryId, defaultIsFolder, hiddenProjectIds, folderProjectIds]);
 
   async function handleSave() {
     if (!name.trim()) {
-      toast('Enter a project name');
+      toast(isFolder ? 'Enter a folder name' : 'Enter a project name');
       return;
     }
     setSaving(true);
@@ -83,8 +110,9 @@ export function ProjectModal({
           color,
           is_pinned: isPinned,
           showInAll,
+          isFolder,
         });
-        toast('Project updated');
+        toast(isFolder ? 'Folder updated' : 'Project updated');
       } else {
         await createProject({
           name: name.trim(),
@@ -94,12 +122,13 @@ export function ProjectModal({
           color,
           is_pinned: isPinned,
           showInAll,
+          isFolder,
         });
-        toast('Project created');
+        toast(isFolder ? 'Folder created' : 'Project created');
       }
       onClose();
     } catch (err: any) {
-      toast(String(err?.message || 'Failed to save project'));
+      toast(String(err?.message || 'Failed to save'));
     } finally {
       setSaving(false);
     }
@@ -107,44 +136,33 @@ export function ProjectModal({
 
   function handleClearChat() {
     if (!editingProject) return;
-    Alert.alert(
-      'Clear chat?',
-      `Delete all tasks and media inside "${editingProject.name}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: async () => {
-            await clearProjectMessages(editingProject.id);
-            toast('Chat cleared');
-            onClose();
-          },
-        },
-      ]
-    );
+    setConfirmMode('clear');
   }
 
   function handleDelete() {
     if (!editingProject) return;
-    Alert.alert(
-      'Delete project?',
-      `Permanently delete "${editingProject.name}" and all its tasks?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            await deleteProject(editingProject.id);
-            toast('Project deleted');
-            onClose();
-            onDeleted?.();
-          },
-        },
-      ]
-    );
+    setConfirmMode('delete');
   }
+
+  async function executeConfirm() {
+    if (!editingProject) return;
+    const mode = confirmMode;
+    setConfirmMode(null);
+    if (mode === 'clear') {
+      await clearProjectMessages(editingProject.id);
+      toast(isFolder ? 'Folder cleared' : 'Chat cleared');
+      onClose();
+    } else if (mode === 'delete') {
+      await deleteProject(editingProject.id);
+      toast(isFolder ? 'Folder deleted' : 'Project deleted');
+      onClose();
+      onDeleted?.();
+    }
+  }
+
+  const iconChoices = isFolder
+    ? Array.from(new Set([...FOLDER_ICONS, ...PROJECT_ICONS]))
+    : PROJECT_ICONS;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -163,7 +181,13 @@ export function ProjectModal({
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">
             <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
-              {editingProject ? 'Project Details' : 'New Project'}
+              {editingProject
+                ? isFolder
+                  ? 'Folder Details'
+                  : 'Project Details'
+                : isFolder
+                  ? 'New Saved Folder'
+                  : 'New Project'}
             </Text>
             <Pressable onPress={onClose} hitSlop={8}>
               <X size={20} color={palette.textSecondary} />
@@ -171,13 +195,67 @@ export function ProjectModal({
           </View>
 
           <ScrollView className="p-4" keyboardShouldPersistTaps="handled">
+            {/* Project vs Folder Segmented Selector */}
             <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold mb-1.5">
-              Project Name
+              Thread Type
+            </Text>
+            <View
+              style={{
+                backgroundColor: palette.bgInputField,
+                borderColor: palette.borderSubtle,
+                borderWidth: 1,
+              }}
+              className="flex-row p-1 rounded-2xl mb-4 gap-1"
+            >
+              <Pressable
+                onPress={() => {
+                  setIsFolder(false);
+                  if (!editingProject && icon === '🔖') setIcon('📁');
+                }}
+                style={{
+                  backgroundColor: !isFolder ? palette.accent : 'transparent',
+                }}
+                className="flex-1 flex-row items-center justify-center gap-1.5 py-2.5 rounded-xl"
+              >
+                <CheckSquare size={15} color={!isFolder ? '#fff' : palette.textSecondary} />
+                <Text
+                  style={{ color: !isFolder ? '#fff' : palette.textSecondary }}
+                  className="text-xs font-bold"
+                >
+                  Task Project
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setIsFolder(true);
+                  if (!editingProject && icon === '📁') setIcon('🔖');
+                }}
+                style={{
+                  backgroundColor: isFolder ? '#0284c7' : 'transparent',
+                }}
+                className="flex-1 flex-row items-center justify-center gap-1.5 py-2.5 rounded-xl"
+              >
+                <Bookmark size={15} color={isFolder ? '#fff' : palette.textSecondary} />
+                <Text
+                  style={{ color: isFolder ? '#fff' : palette.textSecondary }}
+                  className="text-xs font-bold"
+                >
+                  Saved Folder
+                </Text>
+              </Pressable>
+            </View>
+
+            <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold mb-1.5">
+              {isFolder ? 'Folder Name' : 'Project Name'}
             </Text>
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder="e.g. Website Launch, Groceries"
+              placeholder={
+                isFolder
+                  ? 'e.g. Shopping Links, Reels, Watch Later'
+                  : 'e.g. Website Launch, Groceries'
+              }
               placeholderTextColor={palette.textMuted}
               style={{
                 backgroundColor: palette.bgInputField,
@@ -194,7 +272,11 @@ export function ProjectModal({
             <TextInput
               value={description}
               onChangeText={setDescription}
-              placeholder="Short goal or note"
+              placeholder={
+                isFolder
+                  ? 'Reels, product links, articles saved for later'
+                  : 'Short goal or note'
+              }
               placeholderTextColor={palette.textMuted}
               style={{
                 backgroundColor: palette.bgInputField,
@@ -248,7 +330,7 @@ export function ProjectModal({
               Icon
             </Text>
             <View className="flex-row flex-wrap gap-2 mb-4">
-              {PROJECT_ICONS.map((em) => (
+              {iconChoices.map((em) => (
                 <Pressable
                   key={em}
                   onPress={() => setIcon(em)}
@@ -329,11 +411,19 @@ export function ProjectModal({
             <Pressable
               onPress={handleSave}
               disabled={saving}
-              style={{ backgroundColor: palette.accent }}
+              style={{ backgroundColor: isFolder ? '#0284c7' : palette.accent }}
               className="py-3.5 rounded-xl items-center justify-center mb-3"
             >
               <Text className="text-white text-sm font-bold">
-                {saving ? 'Saving…' : editingProject ? 'Save Project' : 'Create Project'}
+                {saving
+                  ? 'Saving…'
+                  : editingProject
+                    ? isFolder
+                      ? 'Save Folder'
+                      : 'Save Project'
+                    : isFolder
+                      ? 'Create Folder'
+                      : 'Create Project'}
               </Text>
             </Pressable>
 
@@ -344,7 +434,7 @@ export function ProjectModal({
                   className="flex-1 py-2.5 rounded-xl bg-amber-500/15 items-center justify-center"
                 >
                   <Text style={{ color: palette.fgAmber }} className="text-xs font-bold">
-                    Clear Chat
+                    {isFolder ? 'Clear Folder' : 'Clear Chat'}
                   </Text>
                 </Pressable>
                 <Pressable
@@ -352,7 +442,9 @@ export function ProjectModal({
                   className="flex-1 py-2.5 rounded-xl bg-rose-500/15 flex-row items-center justify-center gap-1.5"
                 >
                   <Trash2 size={14} color="#fb7185" />
-                  <Text className="text-rose-400 text-xs font-bold">Delete Project</Text>
+                  <Text className="text-rose-400 text-xs font-bold">
+                    {isFolder ? 'Delete Folder' : 'Delete Project'}
+                  </Text>
                 </Pressable>
               </View>
             ) : (
@@ -361,6 +453,28 @@ export function ProjectModal({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <ThemedConfirmModal
+        visible={confirmMode !== null}
+        palette={palette}
+        title={
+          confirmMode === 'clear'
+            ? isFolder
+              ? 'Clear folder?'
+              : 'Clear chat?'
+            : isFolder
+              ? 'Delete folder?'
+              : 'Delete project?'
+        }
+        message={
+          confirmMode === 'clear'
+            ? `Delete all saved items and media inside "${editingProject?.name || ''}"?`
+            : `Permanently delete "${editingProject?.name || ''}" and all its items?`
+        }
+        confirmLabel={confirmMode === 'clear' ? 'Clear All' : 'Delete'}
+        danger
+        onCancel={() => setConfirmMode(null)}
+        onConfirm={executeConfirm}
+      />
     </Modal>
   );
 }

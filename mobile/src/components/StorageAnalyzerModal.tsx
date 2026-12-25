@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +12,7 @@ import { FileText, HardDrive, Mic, RefreshCw, Trash2, X } from 'lucide-react-nat
 import { useTaskChat } from '../context/TaskChatContext';
 import { formatBytes } from '../lib/helpers';
 import type { StorageReport } from '../lib/types';
+import { ThemedConfirmModal } from './ThemedSheet';
 
 interface StorageAnalyzerModalProps {
   visible: boolean;
@@ -43,20 +43,11 @@ export function StorageAnalyzerModal({ visible, onClose }: StorageAnalyzerModalP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
+  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; label: string } | null>(null);
+
   function handleDeleteIds(ids: string[], label: string) {
     if (!ids.length) return;
-    Alert.alert('Delete media?', `Remove ${ids.length} item(s) from ${label}? This also removes those chat tasks.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          await deleteMessagesBulk(ids);
-          toast(`Deleted ${ids.length} item(s)`);
-          scan();
-        },
-      },
-    ]);
+    setConfirmDelete({ ids, label });
   }
 
   return (
@@ -257,6 +248,23 @@ export function StorageAnalyzerModal({ visible, onClose }: StorageAnalyzerModalP
           </ScrollView>
         </View>
       </View>
+      <ThemedConfirmModal
+        visible={confirmDelete !== null}
+        palette={palette}
+        title="Delete media?"
+        message={`Remove ${confirmDelete?.ids.length || 0} item(s) from ${confirmDelete?.label || ''}? This also removes those chat items.`}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={async () => {
+          const target = confirmDelete;
+          setConfirmDelete(null);
+          if (!target) return;
+          await deleteMessagesBulk(target.ids);
+          toast(`Deleted ${target.ids.length} item(s)`);
+          scan();
+        }}
+      />
     </Modal>
   );
 }

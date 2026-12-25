@@ -159,6 +159,7 @@ export const DEFAULT_WALLPAPER_PREFS = {
   dim: 0, // -0.75 (darken) .. 0 .. +0.75 (lighten)
   hiddenCategoryIds: [],
   hiddenProjectIds: [],
+  folderProjectIds: [],
   updatedAt: '',
 };
 
@@ -205,6 +206,7 @@ export function normalizeWallpaperPrefs(raw) {
     dim: clampWallpaperDim(src.dim),
     hiddenCategoryIds: normalizeHiddenCategoryIds(src.hiddenCategoryIds),
     hiddenProjectIds: normalizeHiddenCategoryIds(src.hiddenProjectIds),
+    folderProjectIds: normalizeHiddenCategoryIds(src.folderProjectIds),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -220,6 +222,7 @@ export function serializeAppPrefsRow(prefs) {
     dim: norm.dim,
     hiddenCategoryIds: norm.hiddenCategoryIds,
     hiddenProjectIds: norm.hiddenProjectIds,
+    folderProjectIds: norm.folderProjectIds,
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -313,9 +316,32 @@ export function saveCachedWallpaperPrefs(prefs) {
         dim: norm.dim,
         hiddenCategoryIds: norm.hiddenCategoryIds,
         hiddenProjectIds: norm.hiddenProjectIds,
+        folderProjectIds: norm.folderProjectIds,
         updatedAt: norm.updatedAt,
       })
     );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const PREFS_PENDING_SYNC_KEY = 'taskchat_prefs_pending_sync_v1';
+
+export function isPrefsPendingSync() {
+  try {
+    return localStorage.getItem(PREFS_PENDING_SYNC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setPrefsPendingSync(pending) {
+  try {
+    if (pending) {
+      localStorage.setItem(PREFS_PENDING_SYNC_KEY, '1');
+    } else {
+      localStorage.removeItem(PREFS_PENDING_SYNC_KEY);
+    }
   } catch {
     // ignore storage errors
   }

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,6 +19,7 @@ import { Cloud, Copy, QrCode, RefreshCw, Unlink, X } from 'lucide-react-native';
 import { useTaskChat } from '../context/TaskChatContext';
 import { decodeConnectHash, encodeConnectHash } from '../lib/helpers';
 import { PERSONAL_SUPABASE_SQL } from '../lib/supabaseSchema';
+import { ThemedConfirmModal } from './ThemedSheet';
 
 interface CloudSyncModalProps {
   visible: boolean;
@@ -84,22 +84,10 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
     }
   }
 
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
   function handleDisconnect() {
-    Alert.alert(
-      'Disconnect Cloud?',
-      'Switches back to your device-only Local SQLite workspace. Cloud data stays safe in Supabase.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Disconnect',
-          style: 'destructive',
-          onPress: async () => {
-            await disconnectCloud();
-            onClose();
-          },
-        },
-      ]
-    );
+    setConfirmDisconnect(true);
   }
 
   async function handleStartScan() {
@@ -374,6 +362,20 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
           )}
         </View>
       </KeyboardAvoidingView>
+      <ThemedConfirmModal
+        visible={confirmDisconnect}
+        palette={palette}
+        title="Disconnect Cloud?"
+        message="Switches back to your device-only Local SQLite workspace. Cloud data stays safe in Supabase."
+        confirmLabel="Disconnect"
+        danger
+        onCancel={() => setConfirmDisconnect(false)}
+        onConfirm={async () => {
+          setConfirmDisconnect(false);
+          await disconnectCloud();
+          onClose();
+        }}
+      />
     </Modal>
   );
 }

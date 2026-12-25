@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -14,9 +13,13 @@ import { useRouter } from 'expo-router';
 import {
   AlarmClock,
   Archive,
+  Bookmark,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock,
+  Edit3,
+  Eraser,
   EyeOff,
   FolderPlus,
   Link2,
@@ -29,6 +32,7 @@ import {
   Settings,
   Sparkles,
   Star,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import { CategoryModal } from '../src/components/CategoryModal';
@@ -38,6 +42,7 @@ import { ProjectModal } from '../src/components/ProjectModal';
 import { SettingsModal } from '../src/components/SettingsModal';
 import { StorageAnalyzerModal } from '../src/components/StorageAnalyzerModal';
 import { TaskChatLogo } from '../src/components/TaskChatLogo';
+import { ThemedActionSheet, ThemedConfirmModal, type ConfirmState } from '../src/components/ThemedSheet';
 import { WallpaperModal } from '../src/components/WallpaperModal';
 import { useTaskChat } from '../src/context/TaskChatContext';
 import { formatDurationMs, formatTime } from '../src/lib/constants';
@@ -60,6 +65,7 @@ export default function HomeScreen() {
     allMessages,
     hiddenCategoryIds,
     hiddenProjectIds,
+    folderProjectIds,
     refreshWorkspace,
     lockAppNow,
     updateProject,
@@ -83,10 +89,15 @@ export default function HomeScreen() {
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [projModalOpen, setProjModalOpen] = useState(false);
+  const [projDefaultFolder, setProjDefaultFolder] = useState(false);
   const [editingProj, setEditingProj] = useState<Project | null>(null);
+  const [actionProject, setActionProject] = useState<Project | null>(null);
+  const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   const hiddenSet = useMemo(() => new Set(hiddenCategoryIds), [hiddenCategoryIds]);
   const hiddenProjSet = useMemo(() => new Set(hiddenProjectIds), [hiddenProjectIds]);
+  const folderSet = useMemo(() => new Set(folderProjectIds), [folderProjectIds]);
 
   const smartCounts = useMemo(
     () => ({
@@ -150,55 +161,7 @@ export default function HomeScreen() {
   }
 
   function showProjectActions(p: Project) {
-    Alert.alert(p.name, undefined, [
-      {
-        text: 'Edit Details',
-        onPress: () => {
-          setEditingProj(p);
-          setProjModalOpen(true);
-        },
-      },
-      {
-        text: p.is_pinned ? 'Unpin' : 'Pin to Top',
-        onPress: () => updateProject(p.id, { is_pinned: !p.is_pinned }),
-      },
-      {
-        text: p.is_archived ? 'Restore from Archive' : 'Archive Project',
-        onPress: () => updateProject(p.id, { is_archived: !p.is_archived }),
-      },
-      {
-        text: 'Clear Chat',
-        onPress: () =>
-          Alert.alert('Clear chat?', `Delete all tasks in "${p.name}"?`, [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Clear',
-              style: 'destructive',
-              onPress: async () => {
-                await clearProjectMessages(p.id);
-                toast('Chat cleared');
-              },
-            },
-          ]),
-      },
-      {
-        text: 'Delete Project',
-        style: 'destructive',
-        onPress: () =>
-          Alert.alert('Delete project?', `Permanently delete "${p.name}"?`, [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Delete',
-              style: 'destructive',
-              onPress: async () => {
-                await deleteProject(p.id);
-                toast('Project deleted');
-              },
-            },
-          ]),
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    setActionProject(p);
   }
 
   function renderSubtitle(p: Project) {
@@ -254,13 +217,14 @@ export default function HomeScreen() {
   }
 
   function renderProject({ item: p }: { item: Project }) {
+    const isFolder = folderSet.has(p.id);
     const total = p.total_tasks || 0;
     const done = p.done_count || 0;
     const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
     const pending = p.pending_count || 0;
     const due = p.due_count || 0;
     const isEmpty = !p.last_message && total === 0;
-    const isAllDone = total > 0 && done === total;
+    const isAllDone = !isFolder && total > 0 && done === total;
 
     const cardBg = isEmpty
       ? isLight
@@ -275,7 +239,11 @@ export default function HomeScreen() {
         ? '#F59E0B'
         : p.is_pinned
           ? palette.fgEmerald
-          : palette.borderSubtle;
+          : isFolder
+            ? isLight
+              ? '#7DD3FC'
+              : 'rgba(56,189,248,0.45)'
+            : palette.borderSubtle;
 
     const timeColor =
       due > 0
@@ -323,6 +291,7 @@ export default function HomeScreen() {
             <View className="flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
                 {p.is_pinned ? <Pin size={12} color={palette.fgEmerald} /> : null}
+                {isFolder ? <Bookmark size={12} color={palette.fgSky} /> : null}
                 {hiddenProjSet.has(p.id) ? <EyeOff size={12} color={palette.textMuted} /> : null}
                 <Text
                   style={{ color: palette.textPrimary }}
@@ -356,7 +325,23 @@ export default function HomeScreen() {
 
             <View className="flex-row items-center justify-between gap-2 mt-1">
               {renderSubtitle(p)}
-              {pending > 0 ? (
+              {isFolder ? (
+                total > 0 ? (
+                  <View
+                    style={{
+                      backgroundColor: isLight ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.18)',
+                    }}
+                    className="px-2 py-0.5 rounded-full items-center justify-center shrink-0"
+                  >
+                    <Text
+                      style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
+                      className="text-[11px] font-semibold"
+                    >
+                      {total} saved
+                    </Text>
+                  </View>
+                ) : null
+              ) : pending > 0 ? (
                 <View
                   style={{
                     backgroundColor: due > 0 ? '#F59E0B' : '#10B981',
@@ -376,7 +361,7 @@ export default function HomeScreen() {
               ) : null}
             </View>
 
-            {total > 0 ? (
+            {!isFolder && total > 0 ? (
               <View className="flex-row items-center gap-2.5 mt-2.5">
                 <View
                   style={{ backgroundColor: isLight ? '#DDE4DD' : '#2F3632' }}
@@ -888,31 +873,184 @@ export default function HomeScreen() {
           }
         />
 
-        {/* Thumb-Zone Floating Action Button */}
+        {/* WhatsApp-Style Floating Action Button */}
         <Pressable
-          onPress={() => {
-            setEditingProj(null);
-            setProjModalOpen(true);
-          }}
+          onPress={() => setFabMenuOpen(true)}
+          accessibilityLabel="New project or folder"
           style={({ pressed }) => ({
             position: 'absolute',
             right: 18,
-            bottom: Math.max(insets.bottom, 16) + 12,
-            backgroundColor: '#10B981',
-            transform: [{ scale: pressed ? 0.96 : 1 }],
+            bottom: Math.max(insets.bottom, 16) + 14,
+            width: 56,
+            height: 56,
+            borderRadius: 16,
+            backgroundColor: isLight ? '#006C49' : '#10B981',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transform: [{ scale: pressed ? 0.94 : 1 }],
             shadowColor: '#000',
-            shadowOpacity: 0.3,
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.32,
             shadowRadius: 8,
-            elevation: 6,
+            elevation: 7,
           })}
-          className="flex-row items-center gap-2 px-4 py-3.5 rounded-full"
         >
-          <Plus size={20} color="#00422B" strokeWidth={2.5} />
-          <Text style={{ color: '#00422B' }} className="text-[14px] font-bold">
-            New Project
-          </Text>
+          <Plus size={26} color={isLight ? '#FFFFFF' : '#003824'} strokeWidth={2.5} />
         </Pressable>
       </View>
+
+      {/* WhatsApp-Style Quick Create Sheet */}
+      <ThemedActionSheet
+        visible={fabMenuOpen}
+        palette={palette}
+        title="Create New"
+        subtitle="Start a task project, saved link folder, or category"
+        onClose={() => setFabMenuOpen(false)}
+        actions={[
+          {
+            label: 'New Project',
+            subtitle: 'Tasks, checklists, voice notes & reminders',
+            icon: CheckSquare,
+            accent: true,
+            onPress: () => {
+              setEditingProj(null);
+              setProjDefaultFolder(false);
+              setProjModalOpen(true);
+            },
+          },
+          {
+            label: 'New Folder',
+            subtitle: 'Save reels, shopping links & videos for later',
+            icon: Bookmark,
+            iconColor: palette.fgSky,
+            onPress: () => {
+              setEditingProj(null);
+              setProjDefaultFolder(true);
+              setProjModalOpen(true);
+            },
+          },
+          {
+            label: 'New Category',
+            subtitle: 'Group projects & folders into tabs',
+            icon: FolderPlus,
+            onPress: () => {
+              setEditingCat(null);
+              setCatModalOpen(true);
+            },
+          },
+        ]}
+      />
+
+      {/* Themed Project / Folder Options Sheet */}
+      <ThemedActionSheet
+        visible={actionProject !== null}
+        palette={palette}
+        title={actionProject?.name || ''}
+        subtitle={
+          actionProject
+            ? folderSet.has(actionProject.id)
+              ? `Saved Folder · ${actionProject.total_tasks || 0} saved`
+              : `${actionProject.pending_count || 0} pending · ${actionProject.done_count || 0} done`
+            : undefined
+        }
+        headerIcon={
+          actionProject ? (
+            <View
+              style={{
+                backgroundColor: `${actionProject.color || '#10B981'}26`,
+              }}
+              className="w-10 h-10 rounded-full items-center justify-center"
+            >
+              <Text className="text-lg">{actionProject.icon || '📁'}</Text>
+            </View>
+          ) : undefined
+        }
+        onClose={() => setActionProject(null)}
+        actions={
+          actionProject
+            ? [
+                {
+                  label: folderSet.has(actionProject.id)
+                    ? 'Edit Folder Details'
+                    : 'Edit Project Details',
+                  subtitle: 'Rename, change type, category or visibility',
+                  icon: Edit3,
+                  onPress: () => {
+                    setEditingProj(actionProject);
+                    setProjDefaultFolder(folderSet.has(actionProject.id));
+                    setProjModalOpen(true);
+                  },
+                },
+                {
+                  label: actionProject.is_pinned ? 'Unpin' : 'Pin to Top',
+                  icon: Pin,
+                  accent: !actionProject.is_pinned,
+                  onPress: () =>
+                    updateProject(actionProject.id, { is_pinned: !actionProject.is_pinned }),
+                },
+                {
+                  label: actionProject.is_archived
+                    ? 'Restore from Archive'
+                    : folderSet.has(actionProject.id)
+                      ? 'Archive Folder'
+                      : 'Archive Project',
+                  icon: Archive,
+                  onPress: () =>
+                    updateProject(actionProject.id, { is_archived: !actionProject.is_archived }),
+                },
+                {
+                  label: folderSet.has(actionProject.id) ? 'Clear Folder' : 'Clear Chat',
+                  icon: Eraser,
+                  iconColor: '#F59E0B',
+                  onPress: () =>
+                    setConfirmState({
+                      title: folderSet.has(actionProject.id) ? 'Clear folder?' : 'Clear chat?',
+                      message: `Delete all saved items inside "${actionProject.name}"?`,
+                      confirmLabel: 'Clear',
+                      danger: true,
+                      onConfirm: async () => {
+                        await clearProjectMessages(actionProject.id);
+                        toast(folderSet.has(actionProject.id) ? 'Folder cleared' : 'Chat cleared');
+                      },
+                    }),
+                },
+                {
+                  label: folderSet.has(actionProject.id) ? 'Delete Folder' : 'Delete Project',
+                  icon: Trash2,
+                  danger: true,
+                  onPress: () =>
+                    setConfirmState({
+                      title: folderSet.has(actionProject.id) ? 'Delete folder?' : 'Delete project?',
+                      message: `Permanently delete "${actionProject.name}" and all its items?`,
+                      confirmLabel: 'Delete',
+                      danger: true,
+                      onConfirm: async () => {
+                        await deleteProject(actionProject.id);
+                        toast(
+                          folderSet.has(actionProject.id) ? 'Folder deleted' : 'Project deleted'
+                        );
+                      },
+                    }),
+                },
+              ]
+            : []
+        }
+      />
+
+      <ThemedConfirmModal
+        visible={confirmState !== null}
+        palette={palette}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        danger={confirmState?.danger}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={async () => {
+          const fn = confirmState?.onConfirm;
+          setConfirmState(null);
+          if (fn) await fn();
+        }}
+      />
 
       {/* Modals */}
       <GlobalSearchModal
@@ -939,6 +1077,7 @@ export default function HomeScreen() {
         visible={projModalOpen}
         editingProject={editingProj}
         defaultCategoryId={selectedCat}
+        defaultIsFolder={projDefaultFolder}
         onClose={() => {
           setProjModalOpen(false);
           setEditingProj(null);

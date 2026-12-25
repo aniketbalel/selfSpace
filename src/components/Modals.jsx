@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   Bell,
+  Bookmark,
+  CheckSquare,
   Cloud,
   Download,
   Eraser,
@@ -185,11 +187,14 @@ export function CategoryModal({ category, showInAll = true, onSave, onClose }) {
   );
 }
 
+const FOLDER_ICONS = ['🔖', '🛍️', '🎬', '🔗', '📌', '🗂️', '💡', '📚', '🎧', '🍔', '✈️', '🏷️'];
+
 export function ProjectModal({
   project,
   categories = [],
   defaultCategoryId = null,
   showInAll = true,
+  isFolder: initialIsFolder = false,
   onSave,
   onClearChat,
   onExportChat,
@@ -202,11 +207,16 @@ export function ProjectModal({
   const [categoryId, setCategoryId] = useState(
     project?.category_id ?? defaultCategoryId ?? ''
   );
-  const [icon, setIcon] = useState(project?.icon || '📁');
-  const [color, setColor] = useState(project?.color || '#10b981');
+  const [isFolder, setIsFolder] = useState(Boolean(initialIsFolder));
+  const [icon, setIcon] = useState(project?.icon || (initialIsFolder ? '🔖' : '📁'));
+  const [color, setColor] = useState(project?.color || (initialIsFolder ? '#0ea5e9' : '#10b981'));
   const [isPinned, setIsPinned] = useState(Boolean(project?.is_pinned));
   const [includeInAll, setIncludeInAll] = useState(Boolean(showInAll));
   const [saving, setSaving] = useState(false);
+
+  const iconChoices = isFolder
+    ? Array.from(new Set([...FOLDER_ICONS, ...PROJECT_ICONS]))
+    : PROJECT_ICONS;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -221,6 +231,7 @@ export function ProjectModal({
         color,
         is_pinned: isPinned,
         showInAll: includeInAll,
+        isFolder,
       });
       onClose();
     } finally {
@@ -244,7 +255,15 @@ export function ProjectModal({
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
             {project ? <Info className="w-4 h-4 text-[var(--fg-emerald)]" /> : null}
-            <span>{project ? 'Project Info & Edit' : 'Create New Project'}</span>
+            <span>
+              {project
+                ? isFolder
+                  ? 'Folder Info & Edit'
+                  : 'Project Info & Edit'
+                : isFolder
+                  ? 'Create New Folder'
+                  : 'Create New Project'}
+            </span>
           </h3>
           <button
             type="button"
@@ -287,14 +306,56 @@ export function ProjectModal({
 
         <div className="space-y-3">
           <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              Thread Type
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFolder(false);
+                  if (!project && icon === '🔖') setIcon('📁');
+                }}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  !isFolder
+                    ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>Task Project</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFolder(true);
+                  if (!project && icon === '📁') setIcon('🔖');
+                }}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  isFolder
+                    ? 'bg-sky-500 text-slate-950 shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                <span>Saved Folder</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              Project Name
+              {isFolder ? 'Folder Name' : 'Project Name'}
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Project A, Website Redesign, Client Follow-ups"
+              placeholder={
+                isFolder
+                  ? 'e.g. Shopping Links, Reels to Watch, Tech Ideas'
+                  : 'e.g. Project A, Website Redesign, Client Follow-ups'
+              }
               autoFocus
               required
               className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
@@ -337,7 +398,7 @@ export function ProjectModal({
               Icon
             </label>
             <div className="flex flex-wrap gap-1.5">
-              {PROJECT_ICONS.map((em) => (
+              {iconChoices.map((em) => (
                 <button
                   key={em}
                   type="button"

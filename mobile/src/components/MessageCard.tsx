@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Image,
   Linking,
   Modal,
@@ -15,6 +14,7 @@ import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTaskChat } from '../context/TaskChatContext';
 import { ReminderModal } from './ReminderModal';
+import { ThemedConfirmModal } from './ThemedSheet';
 import {
   AlarmClock,
   Check,
@@ -88,6 +88,7 @@ export function MessageCard({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content || '');
   const [moveOpen, setMoveOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [newCheckText, setNewCheckText] = useState('');
 
   const statusMeta = STATUS_MAP[message.status] || STATUS_MAP.pending;
@@ -496,7 +497,10 @@ export function MessageCard({
             }}
             className="rounded-t-3xl p-4"
           >
-            <View className="w-10 h-1 rounded-full bg-slate-500/40 self-center mb-3" />
+            <View
+              style={{ backgroundColor: palette.borderSubtle }}
+              className="w-10 h-1 rounded-full self-center mb-3 opacity-80"
+            />
 
             {/* Status row */}
             <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-2">
@@ -661,17 +665,39 @@ export function MessageCard({
               <Pressable
                 onPress={() => {
                   setMenuOpen(false);
-                  Alert.alert('Delete task?', 'This removes the task and any attached media.', [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => onDelete(message.id) },
-                  ]);
+                  setConfirmDeleteOpen(true);
                 }}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed
+                    ? isLight
+                      ? 'rgba(220,38,38,0.08)'
+                      : 'rgba(251,113,133,0.12)'
+                    : 'transparent',
+                })}
                 className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
               >
-                <Trash2 size={18} color="#f43f5e" />
-                <Text className="text-rose-400 text-sm font-semibold">Delete Task</Text>
+                <Trash2 size={18} color={isLight ? '#DC2626' : '#FB7185'} />
+                <Text
+                  style={{ color: isLight ? '#DC2626' : '#FB7185' }}
+                  className="text-sm font-semibold"
+                >
+                  Delete
+                </Text>
               </Pressable>
             </View>
+            <Pressable
+              onPress={() => setMenuOpen(false)}
+              style={({ pressed }) => ({
+                backgroundColor: pressed ? palette.bgActive : palette.bgHover,
+                borderColor: palette.borderSubtle,
+                borderWidth: 1,
+              })}
+              className="mt-2 py-2.5 rounded-2xl items-center justify-center"
+            >
+              <Text style={{ color: palette.textSecondary }} className="text-sm font-semibold">
+                Cancel
+              </Text>
+            </Pressable>
           </Pressable>
         </Pressable>
       </Modal>
@@ -744,6 +770,19 @@ export function MessageCard({
           onToast?.(nextIso ? 'Reminder updated' : 'Reminder cleared');
         }}
         onClose={() => setReminderModalOpen(false)}
+      />
+      <ThemedConfirmModal
+        visible={confirmDeleteOpen}
+        palette={palette}
+        title="Delete item?"
+        message="This permanently removes this item and any attached media."
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false);
+          onDelete(message.id);
+        }}
       />
     </Pressable>
   );

@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -16,6 +15,7 @@ import { Eye, EyeOff, Trash2, X } from 'lucide-react-native';
 import { CATEGORY_ICONS, PROJECT_COLORS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
 import type { Category } from '../lib/types';
+import { ThemedConfirmModal } from './ThemedSheet';
 
 interface CategoryModalProps {
   visible: boolean;
@@ -32,9 +32,18 @@ export function CategoryModal({ visible, editingCategory, onClose }: CategoryMod
   const [color, setColor] = useState('#10b981');
   const [showInAll, setShowInAll] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const initKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      initKeyRef.current = null;
+      setConfirmDeleteOpen(false);
+      return;
+    }
+    const key = editingCategory?.id || '__new__';
+    if (initKeyRef.current === key) return;
+    initKeyRef.current = key;
     if (editingCategory) {
       setName(editingCategory.name || '');
       setIcon(editingCategory.icon || '📂');
@@ -82,22 +91,15 @@ export function CategoryModal({ visible, editingCategory, onClose }: CategoryMod
 
   function handleDelete() {
     if (!editingCategory) return;
-    Alert.alert(
-      'Delete category?',
-      `Projects inside "${editingCategory.name}" will remain uncategorized.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            await deleteCategory(editingCategory.id);
-            toast('Category deleted');
-            onClose();
-          },
-        },
-      ]
-    );
+    setConfirmDeleteOpen(true);
+  }
+
+  async function executeDelete() {
+    if (!editingCategory) return;
+    setConfirmDeleteOpen(false);
+    await deleteCategory(editingCategory.id);
+    toast('Category deleted');
+    onClose();
   }
 
   return (
@@ -231,6 +233,16 @@ export function CategoryModal({ visible, editingCategory, onClose }: CategoryMod
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <ThemedConfirmModal
+        visible={confirmDeleteOpen}
+        palette={palette}
+        title="Delete category?"
+        message={`Projects & folders inside "${editingCategory?.name || ''}" will remain uncategorized.`}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={executeDelete}
+      />
     </Modal>
   );
 }

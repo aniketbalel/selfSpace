@@ -13,9 +13,11 @@ import Sidebar from './components/Sidebar.jsx';
 import SmartViewPane from './components/SmartViewPane.jsx';
 import {
   DEFAULT_WALLPAPER_PREFS,
+  isPrefsPendingSync,
   loadCachedWallpaperPrefs,
   normalizeWallpaperPrefs,
   saveCachedWallpaperPrefs,
+  setPrefsPendingSync,
 } from './lib/wallpapers.js';
 import {
   computeProjectStats,
@@ -225,6 +227,7 @@ export default function App() {
     open: false,
     project: null,
     defaultCategoryId: null,
+    defaultIsFolder: false,
   });
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -247,7 +250,7 @@ export default function App() {
     setShowWallpaperModal(false);
     setPendingShare(null);
     setCloudModal({ open: false, promptMode: 'setup' });
-    setProjectModal({ open: false, project: null, defaultCategoryId: null });
+    setProjectModal({ open: false, project: null, defaultCategoryId: null, defaultIsFolder: false });
     setCategoryModal({ open: false, category: null });
   }, []);
 
@@ -317,7 +320,7 @@ export default function App() {
         return true;
       }
       if (st.projectModalOpen) {
-        setProjectModal({ open: false, project: null, defaultCategoryId: null });
+        setProjectModal({ open: false, project: null, defaultCategoryId: null, defaultIsFolder: false });
         return true;
       }
       if (st.categoryModalOpen) {
@@ -583,16 +586,73 @@ export default function App() {
   const loadAppPrefsFromStore = useCallback(async () => {
     const store = manager.getStore();
     if (typeof store.getAppPrefs !== 'function') return;
-    const saved = await store.getAppPrefs().catch(() => null);
-    if (!saved) return;
-    const norm = normalizeWallpaperPrefs(saved);
+    const isCloud = manager.isConnectedToCloud();
     const cur = wallpaperPrefsRef.current;
-    if (cur?.updatedAt && !(norm.updatedAt && norm.updatedAt >= cur.updatedAt)) {
+
+    // If local settings changed offline while cloud was unreachable, push local UP first
+    if (isCloud && isPrefsPendingSync() && typeof store.saveAppPrefs === 'function') {
+      try {
+        const persisted = await store.saveAppPrefs(normalizeWallpaperPrefs(cur));
+        if (persisted) {
+          const synced = normalizeWallpaperPrefs(persisted);
+          wallpaperPrefsRef.current = synced;
+          setWallpaperPrefs(synced);
+          saveCachedWallpaperPrefs(synced);
+          if (synced.theme === 'dark' || synced.theme === 'light') {
+            setTheme(synced.theme);
+          }
+        }
+        setPrefsPendingSync(false);
+        return;
+      } catch {
+        // Still offline — keep dirty local settings intact until next sync
+        return;
+      }
+    }
+
+    const saved = await store.getAppPrefs().catch(() => null);
+    if (!saved) {
+      if (isCloud && cur?.updatedAt && typeof store.saveAppPrefs === 'function') {
+        try {
+          const persisted = await store.saveAppPrefs(normalizeWallpaperPrefs(cur));
+          if (persisted) {
+            const synced = normalizeWallpaperPrefs(persisted);
+            wallpaperPrefsRef.current = synced;
+            setWallpaperPrefs(synced);
+            saveCachedWallpaperPrefs(synced);
+          }
+          setPrefsPendingSync(false);
+        } catch {
+          // keep local
+        }
+      }
       return;
     }
+
+    const norm = normalizeWallpaperPrefs(saved);
+    if (cur?.updatedAt && (!norm.updatedAt || cur.updatedAt > norm.updatedAt)) {
+      // Local settings are newer than cloud — push local UP
+      if (isCloud && typeof store.saveAppPrefs === 'function') {
+        try {
+          const persisted = await store.saveAppPrefs(normalizeWallpaperPrefs(cur));
+          if (persisted) {
+            const synced = normalizeWallpaperPrefs(persisted);
+            wallpaperPrefsRef.current = synced;
+            setWallpaperPrefs(synced);
+            saveCachedWallpaperPrefs(synced);
+          }
+          setPrefsPendingSync(false);
+        } catch {
+          setPrefsPendingSync(true);
+        }
+      }
+      return;
+    }
+
     wallpaperPrefsRef.current = norm;
     setWallpaperPrefs(norm);
     saveCachedWallpaperPrefs(norm);
+    setPrefsPendingSync(false);
     if (norm.theme === 'dark' || norm.theme === 'light') {
       setTheme(norm.theme);
     }
@@ -623,18 +683,30 @@ export default function App() {
         updatedAt: nextPrefs?.updatedAt || new Date().toISOString(),
       });
       lastPrefsWriteTsRef.current = Date.now();
+      // Always save locally immediately so settings work 100% offline
+      wallpaperPrefsRef.current = norm;
       setWallpaperPrefs(norm);
       saveCachedWallpaperPrefs(norm);
       if (norm.theme === 'dark' || norm.theme === 'light') {
         setTheme(norm.theme);
       }
+      const isCloud = manager.isConnectedToCloud();
+      if (isCloud) {
+        setPrefsPendingSync(true);
+      }
       const store = manager.getStore();
       if (typeof store.saveAppPrefs === 'function') {
-        const persisted = await store.saveAppPrefs(norm);
-        if (persisted) {
-          const synced = normalizeWallpaperPrefs(persisted);
-          setWallpaperPrefs(synced);
-          saveCachedWallpaperPrefs(synced);
+        try {
+          const persisted = await store.saveAppPrefs(norm);
+          if (persisted) {
+            const synced = normalizeWallpaperPrefs(persisted);
+            wallpaperPrefsRef.current = synced;
+            setWallpaperPrefs(synced);
+            saveCachedWallpaperPrefs(synced);
+          }
+          setPrefsPendingSync(false);
+        } catch {
+          // Offline or transient cloud failure — keep local prefs & dirty flag to sync when online
         }
       }
     },
@@ -1295,7 +1367,7 @@ export default function App() {
 
   const handleSaveProject = async (payload) => {
     lastLocalWriteTsRef.current = Date.now();
-    const { showInAll = true, ...projectPayload } = payload || {};
+    const { showInAll = true, isFolder = false, ...projectPayload } = payload || {};
     const store = manager.getStore();
     let savedProj = null;
     if (projectModal.project) {
@@ -1310,15 +1382,24 @@ export default function App() {
       const currentHidden = Array.isArray(wallpaperPrefsRef.current?.hiddenProjectIds)
         ? wallpaperPrefsRef.current.hiddenProjectIds
         : [];
+      const currentFolders = Array.isArray(wallpaperPrefsRef.current?.folderProjectIds)
+        ? wallpaperPrefsRef.current.folderProjectIds
+        : [];
       const wasHidden = currentHidden.includes(targetId);
       const shouldHide = !showInAll;
-      if (wasHidden !== shouldHide) {
+      const wasFolder = currentFolders.includes(targetId);
+      const shouldFolder = Boolean(isFolder);
+      if (wasHidden !== shouldHide || wasFolder !== shouldFolder) {
         const nextHidden = shouldHide
-          ? [...currentHidden, targetId]
+          ? (wasHidden ? currentHidden : [...currentHidden, targetId])
           : currentHidden.filter((id) => id !== targetId);
+        const nextFolders = shouldFolder
+          ? (wasFolder ? currentFolders : [...currentFolders, targetId])
+          : currentFolders.filter((id) => id !== targetId);
         handleSaveWallpaperPrefs({
           ...wallpaperPrefsRef.current,
           hiddenProjectIds: nextHidden,
+          folderProjectIds: nextFolders,
           updatedAt: new Date().toISOString(),
         }).catch(() => {});
       }
@@ -1350,10 +1431,14 @@ export default function App() {
     const currentHiddenProjects = Array.isArray(wallpaperPrefsRef.current?.hiddenProjectIds)
       ? wallpaperPrefsRef.current.hiddenProjectIds
       : [];
-    if (currentHiddenProjects.includes(project.id)) {
+    const currentFolderProjects = Array.isArray(wallpaperPrefsRef.current?.folderProjectIds)
+      ? wallpaperPrefsRef.current.folderProjectIds
+      : [];
+    if (currentHiddenProjects.includes(project.id) || currentFolderProjects.includes(project.id)) {
       handleSaveWallpaperPrefs({
         ...wallpaperPrefsRef.current,
         hiddenProjectIds: currentHiddenProjects.filter((id) => id !== project.id),
+        folderProjectIds: currentFolderProjects.filter((id) => id !== project.id),
         updatedAt: new Date().toISOString(),
       }).catch(() => {});
     }
@@ -2120,6 +2205,7 @@ export default function App() {
             categories={categories}
             hiddenCategoryIds={wallpaperPrefs.hiddenCategoryIds || []}
             hiddenProjectIds={wallpaperPrefs.hiddenProjectIds || []}
+            folderProjectIds={wallpaperPrefs.folderProjectIds || []}
             projects={activeProjects}
             archivedProjects={archivedProjects}
             activeView={activeView}
@@ -2129,8 +2215,13 @@ export default function App() {
             onNewCategory={() => setCategoryModal({ open: true, category: null })}
             onEditCategory={(cat) => setCategoryModal({ open: true, category: cat })}
             onDeleteCategory={handleDeleteCategory}
-            onNewProject={(catId) =>
-              setProjectModal({ open: true, project: null, defaultCategoryId: catId || null })
+            onNewProject={(catId, opts) =>
+              setProjectModal({
+                open: true,
+                project: null,
+                defaultCategoryId: catId || null,
+                defaultIsFolder: Boolean(opts?.isFolder),
+              })
             }
             onEditProject={(p) =>
               setProjectModal({ open: true, project: p, defaultCategoryId: p.category_id || null })
@@ -2231,6 +2322,11 @@ export default function App() {
               ? !(wallpaperPrefs.hiddenProjectIds || []).includes(projectModal.project.id)
               : true
           }
+          isFolder={
+            projectModal.project
+              ? (wallpaperPrefs.folderProjectIds || []).includes(projectModal.project.id)
+              : Boolean(projectModal.defaultIsFolder)
+          }
           onSave={handleSaveProject}
           onClearChat={handleClearProjectChat}
           onExportChat={handleExportProjectChat}
@@ -2239,7 +2335,12 @@ export default function App() {
           }}
           onDeleteProject={handleDeleteProject}
           onClose={() =>
-            setProjectModal({ open: false, project: null, defaultCategoryId: null })
+            setProjectModal({
+              open: false,
+              project: null,
+              defaultCategoryId: null,
+              defaultIsFolder: false,
+            })
           }
         />
       )}

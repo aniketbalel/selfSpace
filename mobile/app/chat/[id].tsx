@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   FlatList,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +17,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import {
   ArrowLeft,
+  Bookmark,
   Check,
   CheckSquare,
   ChevronDown,
@@ -36,6 +35,7 @@ import { ChatWallpaperLayer } from '../../src/components/ChatWallpaperLayer';
 import { MessageCard } from '../../src/components/MessageCard';
 import { ProjectModal } from '../../src/components/ProjectModal';
 import { StickerPickerModal } from '../../src/components/StickerPickerModal';
+import { ThemedActionSheet, ThemedConfirmModal, type ConfirmState } from '../../src/components/ThemedSheet';
 import { WallpaperModal } from '../../src/components/WallpaperModal';
 import { useTaskChat } from '../../src/context/TaskChatContext';
 import { formatDateDivider, getDateKey } from '../../src/lib/constants';
@@ -52,6 +52,7 @@ export default function ProjectChatScreen() {
     isLight,
     prefs,
     projects,
+    folderProjectIds,
     allMessages,
     defaultRemindType,
     sendMessage,
@@ -80,6 +81,7 @@ export default function ProjectChatScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   const isNearBottomRef = useRef(true);
   const initialScrolledRef = useRef(false);
@@ -95,6 +97,7 @@ export default function ProjectChatScreen() {
   }, [id]);
 
   const project = useMemo(() => projects.find((p) => p.id === id) || null, [projects, id]);
+  const isFolder = Boolean(project && folderProjectIds.includes(project.id));
 
   const rawProjectMessages = useMemo(
     () => allMessages.filter((m) => m.project_id === id),
@@ -157,40 +160,34 @@ export default function ProjectChatScreen() {
   function handleClearChat(onlyDone = false) {
     setMenuOpen(false);
     if (!project) return;
-    Alert.alert(
-      onlyDone ? 'Clear done tasks?' : 'Clear all tasks?',
-      onlyDone
+    setConfirmState({
+      title: onlyDone ? 'Clear done tasks?' : isFolder ? 'Clear folder?' : 'Clear all tasks?',
+      message: onlyDone
         ? `Remove all completed tasks in "${project.name}"?`
-        : `Remove all tasks and media inside "${project.name}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: async () => {
-            await clearProjectMessages(project.id, { onlyDone });
-            toast(onlyDone ? 'Cleared completed tasks' : 'Chat cleared');
-          },
-        },
-      ]
-    );
+        : `Remove all items and media inside "${project.name}"?`,
+      confirmLabel: 'Clear',
+      danger: true,
+      onConfirm: async () => {
+        await clearProjectMessages(project.id, { onlyDone });
+        toast(onlyDone ? 'Cleared completed tasks' : isFolder ? 'Folder cleared' : 'Chat cleared');
+      },
+    });
   }
 
   function handleDeleteProject() {
     setMenuOpen(false);
     if (!project) return;
-    Alert.alert('Delete project?', `Permanently delete "${project.name}"?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          await deleteProject(project.id);
-          toast('Project deleted');
-          router.back();
-        },
+    setConfirmState({
+      title: isFolder ? 'Delete folder?' : 'Delete project?',
+      message: `Permanently delete "${project.name}" and all its items?`,
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        await deleteProject(project.id);
+        toast(isFolder ? 'Folder deleted' : 'Project deleted');
+        router.back();
       },
-    ]);
+    });
   }
 
   return (
@@ -228,7 +225,9 @@ export default function ProjectChatScreen() {
               </Text>
               <Text style={{ color: palette.textSecondary }} className="text-[11px]" numberOfLines={1}>
                 {project
-                  ? `${project.pending_count || 0} pending · ${project.done_count || 0} done`
+                  ? isFolder
+                    ? `${project.total_tasks || 0} saved ${project.total_tasks === 1 ? 'item' : 'items'}`
+                    : `${project.pending_count || 0} pending · ${project.done_count || 0} done`
                   : 'Tap for details'}
               </Text>
             </View>
@@ -317,18 +316,17 @@ export default function ProjectChatScreen() {
             <Pressable
               onPress={() => {
                 if (!selectedIds.length) return;
-                Alert.alert('Delete selected?', `Delete ${selectedIds.length} task(s)?`, [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: async () => {
-                      await deleteMessagesBulk(selectedIds);
-                      setSelectMode(false);
-                      setSelectedIds([]);
-                    },
+                setConfirmState({
+                  title: 'Delete selected?',
+                  message: `Permanently delete ${selectedIds.length} selected item(s)?`,
+                  confirmLabel: 'Delete',
+                  danger: true,
+                  onConfirm: async () => {
+                    await deleteMessagesBulk(selectedIds);
+                    setSelectMode(false);
+                    setSelectedIds([]);
                   },
-                ]);
+                });
               }}
               className="flex-row items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20"
             >
@@ -508,10 +506,12 @@ export default function ProjectChatScreen() {
               <View className="items-center justify-center py-20 px-8">
                 <Text className="text-3xl mb-2">{project?.icon || '💬'}</Text>
                 <Text style={{ color: palette.textPrimary }} className="text-sm font-bold">
-                  No tasks match this filter
+                  {isFolder ? 'No saved items yet' : 'No tasks match this filter'}
                 </Text>
                 <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1">
-                  Send a text task, voice note, or compressed photo below.
+                  {isFolder
+                    ? 'Paste reels, shopping links, articles, photos, or notes to save for later.'
+                    : 'Send a text task, voice note, or compressed photo below.'}
                 </Text>
               </View>
             }
@@ -555,47 +555,90 @@ export default function ProjectChatScreen() {
         />
       </KeyboardAvoidingView>
 
-      {/* Overflow Menu */}
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable className="flex-1 bg-black/45" onPress={() => setMenuOpen(false)}>
+      {/* Themed Overflow Action Sheet */}
+      <ThemedActionSheet
+        visible={menuOpen}
+        palette={palette}
+        title={project?.name || (isFolder ? 'Folder Options' : 'Project Options')}
+        subtitle={
+          project
+            ? isFolder
+              ? `Saved Folder · ${project.total_tasks || 0} saved`
+              : `${project.pending_count || 0} pending · ${project.done_count || 0} done`
+            : undefined
+        }
+        headerIcon={
           <View
-            style={{
-              position: 'absolute',
-              top: Platform.OS === 'ios' ? 92 : 52,
-              right: 12,
-              width: 215,
-              backgroundColor: palette.bgModal,
-              borderColor: palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="rounded-2xl p-1.5 shadow-xl"
+            style={{ backgroundColor: `${project?.color || (isFolder ? '#0284c7' : '#10b981')}28` }}
+            className="w-10 h-10 rounded-full items-center justify-center"
           >
-            {[
-              { label: 'Project Info', Icon: Info, onPress: () => { setMenuOpen(false); setProjModalOpen(true); } },
-              { label: 'Wallpaper & Theme', Icon: Palette, onPress: () => { setMenuOpen(false); setWallpaperOpen(true); } },
-              { label: 'Select Tasks', Icon: CheckSquare, onPress: () => { setMenuOpen(false); setSelectMode(true); setSelectedIds([]); } },
-              { label: 'Export Chat (.txt)', Icon: Download, onPress: handleExportChat },
-              { label: 'Clear Done Tasks', Icon: Check, onPress: () => handleClearChat(true) },
-              { label: 'Clear All Chat', Icon: Trash2, onPress: () => handleClearChat(false), danger: true },
-              { label: 'Delete Project', Icon: Trash2, onPress: handleDeleteProject, danger: true },
-            ].map(({ label, Icon, onPress, danger }) => (
-              <Pressable
-                key={label}
-                onPress={onPress}
-                className="flex-row items-center gap-2.5 px-3 py-2.5 rounded-xl"
-              >
-                <Icon size={16} color={danger ? '#fb7185' : palette.textPrimary} />
-                <Text
-                  style={{ color: danger ? '#fb7185' : palette.textPrimary }}
-                  className="text-xs font-semibold"
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
+            <Text className="text-lg">{project?.icon || (isFolder ? '🔖' : '📁')}</Text>
           </View>
-        </Pressable>
-      </Modal>
+        }
+        onClose={() => setMenuOpen(false)}
+        actions={[
+          {
+            label: isFolder ? 'Folder Info & Edit' : 'Project Info & Edit',
+            subtitle: 'Rename, change type, category or visibility',
+            icon: isFolder ? Bookmark : Info,
+            onPress: () => setProjModalOpen(true),
+          },
+          {
+            label: 'Wallpaper & Theme',
+            icon: Palette,
+            onPress: () => setWallpaperOpen(true),
+          },
+          {
+            label: isFolder ? 'Select Items' : 'Select Tasks',
+            icon: CheckSquare,
+            onPress: () => {
+              setSelectMode(true);
+              setSelectedIds([]);
+            },
+          },
+          {
+            label: 'Export Chat (.txt)',
+            icon: Download,
+            onPress: handleExportChat,
+          },
+          ...(!isFolder
+            ? [
+                {
+                  label: 'Clear Done Tasks',
+                  icon: Check,
+                  onPress: () => handleClearChat(true),
+                },
+              ]
+            : []),
+          {
+            label: isFolder ? 'Clear Folder' : 'Clear All Chat',
+            icon: Trash2,
+            danger: true,
+            onPress: () => handleClearChat(false),
+          },
+          {
+            label: isFolder ? 'Delete Folder' : 'Delete Project',
+            icon: Trash2,
+            danger: true,
+            onPress: handleDeleteProject,
+          },
+        ]}
+      />
+
+      <ThemedConfirmModal
+        visible={confirmState !== null}
+        palette={palette}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        danger={confirmState?.danger}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={async () => {
+          const fn = confirmState?.onConfirm;
+          setConfirmState(null);
+          if (fn) await fn();
+        }}
+      />
 
       <StickerPickerModal
         visible={Boolean(stickerTarget)}

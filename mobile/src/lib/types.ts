@@ -158,6 +158,7 @@ export interface WallpaperPrefs {
   dim: number;
   hiddenCategoryIds: string[];
   hiddenProjectIds: string[];
+  folderProjectIds: string[];
   updatedAt: string;
 }
 
