@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Trash2, X } from 'lucide-react-native';
+import { Eye, EyeOff, Trash2, X } from 'lucide-react-native';
 import { PROJECT_COLORS, PROJECT_ICONS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
 import type { Project } from '../lib/types';
@@ -33,7 +33,7 @@ export function ProjectModal({
   onDeleted,
 }: ProjectModalProps) {
   const insets = useSafeAreaInsets();
-  const { palette, categories, createProject, updateProject, deleteProject, clearProjectMessages, toast } =
+  const { palette, categories, hiddenProjectIds, createProject, updateProject, deleteProject, clearProjectMessages, toast } =
     useTaskChat();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -41,6 +41,7 @@ export function ProjectModal({
   const [icon, setIcon] = useState('📁');
   const [color, setColor] = useState('#10b981');
   const [isPinned, setIsPinned] = useState(false);
+  const [showInAll, setShowInAll] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export function ProjectModal({
       setIcon(editingProject.icon || '📁');
       setColor(editingProject.color || '#10b981');
       setIsPinned(Boolean(editingProject.is_pinned));
+      setShowInAll(!hiddenProjectIds.includes(editingProject.id));
     } else {
       setName('');
       setDescription('');
@@ -61,8 +63,9 @@ export function ProjectModal({
       setIcon('📁');
       setColor('#10b981');
       setIsPinned(false);
+      setShowInAll(true);
     }
-  }, [visible, editingProject, defaultCategoryId]);
+  }, [visible, editingProject, defaultCategoryId, hiddenProjectIds]);
 
   async function handleSave() {
     if (!name.trim()) {
@@ -79,6 +82,7 @@ export function ProjectModal({
           icon,
           color,
           is_pinned: isPinned,
+          showInAll,
         });
         toast('Project updated');
       } else {
@@ -89,6 +93,7 @@ export function ProjectModal({
           icon,
           color,
           is_pinned: isPinned,
+          showInAll,
         });
         toast('Project created');
       }
@@ -275,6 +280,35 @@ export function ProjectModal({
                   className="w-8 h-8 rounded-full"
                 />
               ))}
+            </View>
+
+            <View
+              style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
+              className="flex-row items-center justify-between p-3 rounded-xl mb-3"
+            >
+              <View className="flex-row items-center gap-2.5 flex-1 pr-2">
+                {showInAll ? (
+                  <Eye size={18} color={palette.accent} />
+                ) : (
+                  <EyeOff size={18} color={palette.fgAmber} />
+                )}
+                <View className="flex-1">
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-semibold">
+                    Show in &quot;All&quot; tab
+                  </Text>
+                  <Text style={{ color: palette.textMuted }} className="text-[11px]">
+                    {showInAll
+                      ? 'Visible in both All and its category tab'
+                      : 'Hidden from All — visible only inside its category tab'}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={showInAll}
+                onValueChange={setShowInAll}
+                trackColor={{ false: '#475569', true: '#10b981' }}
+                thumbColor="#fff"
+              />
             </View>
 
             <View

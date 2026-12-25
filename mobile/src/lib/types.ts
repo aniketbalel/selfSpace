@@ -157,6 +157,7 @@ export interface WallpaperPrefs {
   customUrl: string | null;
   dim: number;
   hiddenCategoryIds: string[];
+  hiddenProjectIds: string[];
   updatedAt: string;
 }
 

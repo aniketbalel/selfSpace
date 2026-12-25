@@ -34,6 +34,7 @@ export const DEFAULT_WALLPAPER_PREFS: WallpaperPrefs = {
   customUrl: null,
   dim: 0,
   hiddenCategoryIds: [],
+  hiddenProjectIds: [],
   updatedAt: '',
 };
 
@@ -99,6 +100,7 @@ export function normalizeWallpaperPrefs(raw: unknown): WallpaperPrefs {
     customUrl,
     dim: clampWallpaperDim(src.dim),
     hiddenCategoryIds: normalizeHiddenCategoryIds(src.hiddenCategoryIds),
+    hiddenProjectIds: normalizeHiddenCategoryIds(src.hiddenProjectIds),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -112,6 +114,7 @@ export function serializeAppPrefsRow(prefs: Partial<WallpaperPrefs>) {
     storageKey: norm.storageKey,
     dim: norm.dim,
     hiddenCategoryIds: norm.hiddenCategoryIds,
+    hiddenProjectIds: norm.hiddenProjectIds,
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -159,6 +162,7 @@ export async function saveCachedWallpaperPrefs(prefs: Partial<WallpaperPrefs>): 
         customUrl: norm.customUrl && norm.customUrl.startsWith('https://') ? norm.customUrl : null,
         dim: norm.dim,
         hiddenCategoryIds: norm.hiddenCategoryIds,
+        hiddenProjectIds: norm.hiddenProjectIds,
         updatedAt: norm.updatedAt,
       })
     );

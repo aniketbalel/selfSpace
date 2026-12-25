@@ -79,6 +79,7 @@ export interface TaskChatContextValue {
   palette: ThemePalette;
   isLight: boolean;
   hiddenCategoryIds: string[];
+  hiddenProjectIds: string[];
   categories: Category[];
   projects: Project[];
   stickers: Sticker[];
@@ -116,6 +117,7 @@ export interface TaskChatContextValue {
     url: string;
   }>;
   setCategoryVisibleInAll: (categoryId: string, showInAll: boolean) => Promise<void>;
+  setProjectVisibleInAll: (projectId: string, showInAll: boolean) => Promise<void>;
   createCategory: (payload: {
     name: string;
     icon?: string;
@@ -134,6 +136,7 @@ export interface TaskChatContextValue {
     icon?: string;
     color?: string;
     is_pinned?: boolean;
+    showInAll?: boolean;
   }) => Promise<Project>;
   updateProject: (
     id: string,
@@ -142,7 +145,7 @@ export interface TaskChatContextValue {
         Project,
         'name' | 'description' | 'category_id' | 'icon' | 'color' | 'is_pinned' | 'is_archived' | 'sort_order'
       >
-    >
+    > & { showInAll?: boolean }
   ) => Promise<Project>;
   deleteProject: (id: string) => Promise<void>;
   clearProjectMessages: (projectId: string, opts?: { onlyDone?: boolean }) => Promise<void>;
@@ -256,6 +259,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
   const palette = useMemo<ThemePalette>(() => getThemePalette(prefs.theme), [prefs.theme]);
   const isLight = prefs.theme === 'light';
   const hiddenCategoryIds = prefs.hiddenCategoryIds || [];
+  const hiddenProjectIds = prefs.hiddenProjectIds || [];
 
   const toast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -967,6 +971,19 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     [saveWallpaperPrefs]
   );
 
+  const setProjectVisibleInAll = useCallback(
+    async (projectId: string, showInAll: boolean) => {
+      const current = normalizeHiddenCategoryIds(prefsRef.current.hiddenProjectIds);
+      const next = showInAll
+        ? current.filter((id) => id !== projectId)
+        : current.includes(projectId)
+          ? current
+          : [...current, projectId];
+      await saveWallpaperPrefs({ hiddenProjectIds: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
   const createCategory = useCallback(
     async (payload: { name: string; icon?: string; color?: string; showInAll?: boolean }) => {
       const { showInAll = true, ...catPayload } = payload;
@@ -1016,12 +1033,17 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       icon?: string;
       color?: string;
       is_pinned?: boolean;
+      showInAll?: boolean;
     }) => {
-      const created = await managerRef.current.getStore().createProject(payload);
+      const { showInAll = true, ...projPayload } = payload;
+      const created = await managerRef.current.getStore().createProject(projPayload);
       setProjects((prev) => computeProjectStats([...prev, created], allMessagesRef.current));
+      if (showInAll === false) {
+        await setProjectVisibleInAll(created.id, false);
+      }
       return created;
     },
-    []
+    [setProjectVisibleInAll]
   );
 
   const updateProject = useCallback(
@@ -1032,18 +1054,22 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
           Project,
           'name' | 'description' | 'category_id' | 'icon' | 'color' | 'is_pinned' | 'is_archived' | 'sort_order'
         >
-      >
+      > & { showInAll?: boolean }
     ) => {
-      const updated = await managerRef.current.getStore().updateProject(id, patch);
+      const { showInAll, ...projPatch } = patch;
+      const updated = await managerRef.current.getStore().updateProject(id, projPatch);
       setProjects((prev) =>
         computeProjectStats(
           prev.map((p) => (p.id === id ? { ...p, ...updated } : p)),
           allMessagesRef.current
         )
       );
+      if (typeof showInAll === 'boolean') {
+        await setProjectVisibleInAll(id, showInAll);
+      }
       return updated;
     },
-    []
+    [setProjectVisibleInAll]
   );
 
   const deleteProject = useCallback(async (id: string) => {
@@ -1054,7 +1080,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       setDueReminders(findDueReminders(next));
       return next;
     });
-  }, []);
+    if ((prefsRef.current.hiddenProjectIds || []).includes(id)) {
+      await setProjectVisibleInAll(id, true);
+    }
+  }, [setProjectVisibleInAll]);
 
   const clearProjectMessages = useCallback(
     async (projectId: string, opts?: { onlyDone?: boolean }) => {
@@ -1432,6 +1461,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       palette,
       isLight,
       hiddenCategoryIds,
+      hiddenProjectIds,
       categories,
       projects,
       stickers,
@@ -1457,6 +1487,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       saveWallpaperPrefs,
       uploadWallpaper,
       setCategoryVisibleInAll,
+      setProjectVisibleInAll,
       createCategory,
       updateCategory,
       deleteCategory,
@@ -1514,6 +1545,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       palette,
       isLight,
       hiddenCategoryIds,
+      hiddenProjectIds,
       categories,
       projects,
       stickers,
@@ -1536,6 +1568,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       saveWallpaperPrefs,
       uploadWallpaper,
       setCategoryVisibleInAll,
+      setProjectVisibleInAll,
       createCategory,
       updateCategory,
       deleteCategory,

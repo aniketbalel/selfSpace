@@ -189,6 +189,7 @@ export function ProjectModal({
   project,
   categories = [],
   defaultCategoryId = null,
+  showInAll = true,
   onSave,
   onClearChat,
   onExportChat,
@@ -204,6 +205,7 @@ export function ProjectModal({
   const [icon, setIcon] = useState(project?.icon || '📁');
   const [color, setColor] = useState(project?.color || '#10b981');
   const [isPinned, setIsPinned] = useState(Boolean(project?.is_pinned));
+  const [includeInAll, setIncludeInAll] = useState(Boolean(showInAll));
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -218,6 +220,7 @@ export function ProjectModal({
         icon,
         color,
         is_pinned: isPinned,
+        showInAll: includeInAll,
       });
       onClose();
     } finally {
@@ -374,6 +377,25 @@ export function ProjectModal({
               ))}
             </div>
           </div>
+
+          <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 cursor-pointer">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                Show in &quot;All&quot; tab
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                {includeInAll
+                  ? 'Visible in both All and its category tab'
+                  : 'Hidden from All — visible only inside its category tab'}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={includeInAll}
+              onChange={(e) => setIncludeInAll(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
+            />
+          </label>
 
           <label className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer pt-1">
             <input

@@ -59,6 +59,7 @@ export default function HomeScreen() {
     projects,
     allMessages,
     hiddenCategoryIds,
+    hiddenProjectIds,
     refreshWorkspace,
     lockAppNow,
     updateProject,
@@ -85,6 +86,7 @@ export default function HomeScreen() {
   const [editingProj, setEditingProj] = useState<Project | null>(null);
 
   const hiddenSet = useMemo(() => new Set(hiddenCategoryIds), [hiddenCategoryIds]);
+  const hiddenProjSet = useMemo(() => new Set(hiddenProjectIds), [hiddenProjectIds]);
 
   const smartCounts = useMemo(
     () => ({
@@ -101,9 +103,12 @@ export default function HomeScreen() {
   const visibleInAllCount = useMemo(
     () =>
       projects.filter(
-        (p) => !p.is_archived && (!p.category_id || !hiddenSet.has(p.category_id))
+        (p) =>
+          !p.is_archived &&
+          !hiddenProjSet.has(p.id) &&
+          (!p.category_id || !hiddenSet.has(p.category_id))
       ).length,
-    [projects, hiddenSet]
+    [projects, hiddenSet, hiddenProjSet]
   );
 
   const activeProjects = useMemo(() => {
@@ -112,7 +117,7 @@ export default function HomeScreen() {
       .filter((p) => !p.is_archived)
       .filter((p) => {
         if (selectedCat === 'all') {
-          return !p.category_id || !hiddenSet.has(p.category_id);
+          return !hiddenProjSet.has(p.id) && (!p.category_id || !hiddenSet.has(p.category_id));
         }
         if (selectedCat === 'none') return !p.category_id;
         return p.category_id === selectedCat;
@@ -318,6 +323,7 @@ export default function HomeScreen() {
             <View className="flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
                 {p.is_pinned ? <Pin size={12} color={palette.fgEmerald} /> : null}
+                {hiddenProjSet.has(p.id) ? <EyeOff size={12} color={palette.textMuted} /> : null}
                 <Text
                   style={{ color: palette.textPrimary }}
                   className="text-[16px] font-semibold flex-shrink"

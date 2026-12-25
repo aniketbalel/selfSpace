@@ -1295,13 +1295,33 @@ export default function App() {
 
   const handleSaveProject = async (payload) => {
     lastLocalWriteTsRef.current = Date.now();
+    const { showInAll = true, ...projectPayload } = payload || {};
     const store = manager.getStore();
+    let savedProj = null;
     if (projectModal.project) {
-      await store.updateProject(projectModal.project.id, payload);
+      savedProj = await store.updateProject(projectModal.project.id, projectPayload);
       await refreshSidebar();
     } else {
-      await store.createProject(payload);
+      savedProj = await store.createProject(projectPayload);
       await refreshSidebar();
+    }
+    const targetId = savedProj?.id || projectModal.project?.id;
+    if (targetId) {
+      const currentHidden = Array.isArray(wallpaperPrefsRef.current?.hiddenProjectIds)
+        ? wallpaperPrefsRef.current.hiddenProjectIds
+        : [];
+      const wasHidden = currentHidden.includes(targetId);
+      const shouldHide = !showInAll;
+      if (wasHidden !== shouldHide) {
+        const nextHidden = shouldHide
+          ? [...currentHidden, targetId]
+          : currentHidden.filter((id) => id !== targetId);
+        handleSaveWallpaperPrefs({
+          ...wallpaperPrefsRef.current,
+          hiddenProjectIds: nextHidden,
+          updatedAt: new Date().toISOString(),
+        }).catch(() => {});
+      }
     }
   };
 
@@ -1327,6 +1347,16 @@ export default function App() {
       await removeOutboxItem(q.id);
     }
     await manager.getStore().deleteProject(project.id);
+    const currentHiddenProjects = Array.isArray(wallpaperPrefsRef.current?.hiddenProjectIds)
+      ? wallpaperPrefsRef.current.hiddenProjectIds
+      : [];
+    if (currentHiddenProjects.includes(project.id)) {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        hiddenProjectIds: currentHiddenProjects.filter((id) => id !== project.id),
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
     await refreshSidebar();
     return true;
   };
@@ -2089,6 +2119,7 @@ export default function App() {
             hasPassword={Boolean(authRecord?.password_hash)}
             categories={categories}
             hiddenCategoryIds={wallpaperPrefs.hiddenCategoryIds || []}
+            hiddenProjectIds={wallpaperPrefs.hiddenProjectIds || []}
             projects={activeProjects}
             archivedProjects={archivedProjects}
             activeView={activeView}
@@ -2195,6 +2226,11 @@ export default function App() {
           project={projectModal.project}
           categories={categories}
           defaultCategoryId={projectModal.defaultCategoryId}
+          showInAll={
+            projectModal.project
+              ? !(wallpaperPrefs.hiddenProjectIds || []).includes(projectModal.project.id)
+              : true
+          }
           onSave={handleSaveProject}
           onClearChat={handleClearProjectChat}
           onExportChat={handleExportProjectChat}

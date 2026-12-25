@@ -39,6 +39,7 @@ export default function Sidebar({
   hasPassword = false,
   categories = [],
   hiddenCategoryIds = [],
+  hiddenProjectIds = [],
   projects = [],
   archivedProjects = [],
   activeView,
@@ -206,18 +207,28 @@ export default function Sidebar({
     [hiddenCategoryIds]
   );
 
+  const hiddenProjSet = useMemo(
+    () => new Set(Array.isArray(hiddenProjectIds) ? hiddenProjectIds : []),
+    [hiddenProjectIds]
+  );
+
   const visibleInAllCount = useMemo(
-    () => projects.filter((p) => !p.category_id || !hiddenCatSet.has(p.category_id)).length,
-    [projects, hiddenCatSet]
+    () =>
+      projects.filter(
+        (p) => !hiddenProjSet.has(p.id) && (!p.category_id || !hiddenCatSet.has(p.category_id))
+      ).length,
+    [projects, hiddenCatSet, hiddenProjSet]
   );
 
   const displayedProjects = useMemo(() => {
     if (resolvedCategoryTab === 'all') {
-      return visibleProjects.filter((p) => !p.category_id || !hiddenCatSet.has(p.category_id));
+      return visibleProjects.filter(
+        (p) => !hiddenProjSet.has(p.id) && (!p.category_id || !hiddenCatSet.has(p.category_id))
+      );
     }
     if (resolvedCategoryTab === 'general') return grouped.generalUncat;
     return grouped.byCat.get(resolvedCategoryTab) || [];
-  }, [resolvedCategoryTab, visibleProjects, grouped, hiddenCatSet]);
+  }, [resolvedCategoryTab, visibleProjects, grouped, hiddenCatSet, hiddenProjSet]);
 
   const renderLastMessage = (last) => {
     if (!last) return 'No tasks yet — tap to start';
@@ -280,6 +291,12 @@ export default function Sidebar({
                   <span className="truncate">{project.name}</span>
                   {project.is_pinned && (
                     <Pin className="w-3 h-3 text-emerald-400 shrink-0 fill-current" />
+                  )}
+                  {hiddenProjSet.has(project.id) && (
+                    <EyeOff
+                      className="w-3 h-3 text-[var(--text-muted)] shrink-0"
+                      title="Hidden from All tab"
+                    />
                   )}
                 </span>
                 <span className="text-[10px] text-[var(--text-muted)] shrink-0 tabular-nums">
