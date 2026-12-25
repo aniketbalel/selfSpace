@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, Trash2, X } from 'lucide-react-native';
 import { PROJECT_COLORS, STICKER_QUICK_EMOJIS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
@@ -21,6 +22,7 @@ interface StickerPickerModalProps {
 }
 
 export function StickerPickerModal({ visible, targetMessage, onClose }: StickerPickerModalProps) {
+  const insets = useSafeAreaInsets();
   const { palette, stickers, toggleReaction, createSticker, deleteSticker, toast } = useTaskChat();
   const [creating, setCreating] = useState(false);
   const [emoji, setEmoji] = useState('🔥');
@@ -48,12 +50,17 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 bg-black/60 justify-end"
       >
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
-          className="rounded-t-3xl p-4 pb-8 max-h-[82%]"
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 20),
+          }}
+          className="rounded-t-3xl p-4 max-h-[82%]"
         >
           <View className="flex-row items-center justify-between mb-3">
             <Text style={{ color: palette.textPrimary }} className="text-base font-bold">

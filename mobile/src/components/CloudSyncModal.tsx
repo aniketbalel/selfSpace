@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { Cloud, Copy, QrCode, RefreshCw, Unlink, X } from 'lucide-react-native';
@@ -41,6 +42,7 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
     toast,
   } = useTaskChat();
 
+  const insets = useSafeAreaInsets();
   const [url, setUrl] = useState(cloudConfig?.url || '');
   const [anonKey, setAnonKey] = useState(cloudConfig?.anonKey || '');
   const [bucket, setBucket] = useState(cloudConfig?.bucket || 'taskchat-media');
@@ -49,6 +51,17 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
   const [scanning, setScanning] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [camPerm, requestCamPerm] = useCameraPermissions();
+
+  useEffect(() => {
+    if (visible) {
+      setUrl(cloudConfig?.url || '');
+      setAnonKey(cloudConfig?.anonKey || '');
+      setBucket(cloudConfig?.bucket || 'taskchat-media');
+    } else {
+      setScanning(false);
+      setShowQr(false);
+    }
+  }, [visible, cloudConfig]);
 
   async function handleConnect() {
     if (!url.trim() || !anonKey.trim()) {
@@ -115,16 +128,27 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
     toast('Setup SQL copied to clipboard');
   }
 
-  const pairPayload = cloudConfig ? `https://taskchat.app/${encodeConnectHash(cloudConfig)}` : '';
+  async function copyPairingCode() {
+    if (!pairPayload) return;
+    await Clipboard.setStringAsync(pairPayload);
+    toast('Pairing code copied');
+  }
+
+  const pairPayload = cloudConfig ? `taskchat://pair${encodeConnectHash(cloudConfig)}` : '';
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 bg-black/65 justify-end"
       >
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
           className="rounded-t-3xl max-h-[92%]"
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">
@@ -223,8 +247,14 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
                     <View className="items-center mt-4 p-4 rounded-xl bg-white">
                       <QRCode value={pairPayload} size={170} />
                       <Text className="text-slate-700 text-[11px] font-semibold mt-2 text-center">
-                        Scan on another device to pair instantly
+                        Scan in TaskChat Mobile to pair instantly
                       </Text>
+                      <Pressable
+                        onPress={copyPairingCode}
+                        className="mt-2.5 px-3.5 py-1.5 rounded-lg bg-emerald-600"
+                      >
+                        <Text className="text-white text-[11px] font-bold">Copy Pairing Code</Text>
+                      </Pressable>
                     </View>
                   ) : null}
                 </View>

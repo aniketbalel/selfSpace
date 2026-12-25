@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Image as ImageIcon, Moon, RotateCcw, Sun, X } from 'lucide-react-native';
 import { useTaskChat } from '../context/TaskChatContext';
@@ -20,15 +21,16 @@ interface WallpaperModalProps {
 }
 
 const DIM_STEPS = [
-  { val: -0.5, label: '+50% Light' },
-  { val: -0.25, label: '+25%' },
+  { val: -0.7, label: '70% Dark' },
+  { val: -0.5, label: '50% Dark' },
+  { val: -0.25, label: '25% Dark' },
   { val: 0, label: 'Normal' },
-  { val: 0.25, label: '25% Dark' },
-  { val: 0.5, label: '50% Dark' },
-  { val: 0.7, label: '70% Dark' },
+  { val: 0.25, label: '+25% Light' },
+  { val: 0.5, label: '+50% Light' },
 ];
 
 export function WallpaperModal({ visible, onClose }: WallpaperModalProps) {
+  const insets = useSafeAreaInsets();
   const { prefs, palette, isLight, setThemeMode, saveWallpaperPrefs, uploadWallpaper, toast } =
     useTaskChat();
   const [uploading, setUploading] = useState(false);
@@ -71,7 +73,12 @@ export function WallpaperModal({ visible, onClose }: WallpaperModalProps) {
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 bg-black/60 justify-end">
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
           className="rounded-t-3xl max-h-[90%]"
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">

@@ -22,7 +22,11 @@ export function ChatWallpaperLayer({ prefs, isLight }: ChatWallpaperLayerProps) 
 
   const isCustom = prefs.kind === 'custom' && Boolean(prefs.customUrl);
   const dim = Number(prefs.dim || 0);
-  const scrimColor = dim >= 0 ? `rgba(0,0,0,${Math.min(0.8, dim)})` : `rgba(255,255,255,${Math.min(0.8, Math.abs(dim))})`;
+  // Match Web wallpapers.js convention: negative dim darkens, positive dim lightens
+  const scrimColor =
+    dim < 0
+      ? `rgba(0,0,0,${Math.min(0.8, Math.abs(dim))})`
+      : `rgba(255,255,255,${Math.min(0.8, dim)})`;
   const doodleStroke =
     preset.mode === 'light' || (preset.mode === 'auto' && isLight)
       ? 'rgba(17, 27, 33, 0.055)'

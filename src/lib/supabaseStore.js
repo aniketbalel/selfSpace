@@ -929,6 +929,23 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
       const raw = await localStore.getRawExportData();
       const blobsMap = await localStore.getRawBlobsMap();
 
+      const KNOWN_LEGACY_IDS = {
+        'cat-work-default': '00000000-0000-4000-8000-000000000001',
+        'cat-personal-default': '00000000-0000-4000-8000-000000000002',
+        'proj-quick-inbox-default': '00000000-0000-4000-8000-000000000003',
+      };
+      const catIdMap = new Map();
+      const projIdMap = new Map();
+      const msgIdMap = new Map();
+      const mapUuid = (idMap, rawId) => {
+        if (!rawId) return null;
+        if (UUID_RE.test(rawId)) return rawId;
+        if (idMap.has(rawId)) return idMap.get(rawId);
+        const mapped = KNOWN_LEGACY_IDS[rawId] || uuid();
+        idMap.set(rawId, mapped);
+        return mapped;
+      };
+
       const keyRemap = new Map();
       for (const [oldKey, rec] of blobsMap.entries()) {
         if (!rec?.blob) continue;
@@ -944,15 +961,60 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
         if (!upErr) keyRemap.set(oldKey, cloudKey);
       }
 
+      const categoryRows = (raw.categories || []).map((c) => ({
+        ...c,
+        id: mapUuid(catIdMap, c.id),
+      }));
+      const projectRows = (raw.projects || []).map((p) => ({
+        ...p,
+        id: mapUuid(projIdMap, p.id),
+        category_id: p.category_id ? mapUuid(catIdMap, p.category_id) : null,
+      }));
+      for (const m of raw.messages || []) {
+        if (m?.id) mapUuid(msgIdMap, m.id);
+      }
+
+      const msgRows = [];
+      const reactionRows = [];
+      for (const m of raw.messages || []) {
+        const { reaction_ids, ...rest } = m;
+        const mappedMsgId = mapUuid(msgIdMap, m.id);
+        const mappedProjId = mapUuid(projIdMap, m.project_id);
+        const mappedReplyId = m.reply_to_id ? mapUuid(msgIdMap, m.reply_to_id) : null;
+        msgRows.push({
+          ...rest,
+          id: mappedMsgId,
+          project_id: mappedProjId,
+          reply_to_id: mappedReplyId,
+          audio_storage_key: m.audio_storage_key
+            ? keyRemap.get(m.audio_storage_key) || m.audio_storage_key
+            : null,
+          attachment_storage_key: m.attachment_storage_key
+            ? keyRemap.get(m.attachment_storage_key) || m.attachment_storage_key
+            : null,
+        });
+        for (const sid of reaction_ids || []) {
+          reactionRows.push({ message_id: mappedMsgId, sticker_id: sid });
+        }
+      }
+
       if (Array.isArray(raw.app_auth) && raw.app_auth.length > 0) {
         for (const authItem of raw.app_auth) {
           const { enc_salt: _ignored, ...cloudAuthRow } = authItem;
           if (cloudAuthRow.id === APP_PREFS_ID) {
             const parsedPrefs = parseAppPrefsRow(cloudAuthRow);
-            if (parsedPrefs?.storageKey && keyRemap.has(parsedPrefs.storageKey)) {
+            if (parsedPrefs) {
+              const remappedHidden = (parsedPrefs.hiddenCategoryIds || [])
+                .map((cid) => mapUuid(catIdMap, cid))
+                .filter(Boolean);
+              const remappedStorageKey =
+                parsedPrefs.storageKey && keyRemap.has(parsedPrefs.storageKey)
+                  ? keyRemap.get(parsedPrefs.storageKey)
+                  : parsedPrefs.storageKey;
               const remappedRow = serializeAppPrefsRow({
                 ...parsedPrefs,
-                storageKey: keyRemap.get(parsedPrefs.storageKey),
+                storageKey: remappedStorageKey,
+                hiddenCategoryIds: remappedHidden,
               });
               await client.from('app_auth').upsert(remappedRow, { onConflict: 'id' }).catch(() => {});
               continue;
@@ -964,40 +1026,26 @@ export function createSupabaseStore({ url, anonKey, bucket = 'taskchat-media' })
 
       const customStickers = (raw.stickers || []).filter((s) => !s.is_builtin);
       if (customStickers.length > 0) {
-        await client.from('stickers').upsert(customStickers, { onConflict: 'id' });
+        const { error } = await client.from('stickers').upsert(customStickers, { onConflict: 'id' });
+        if (error) throw new Error(`Sticker migration failed: ${error.message}`);
       }
-      if ((raw.categories || []).length > 0) {
-        await client.from('categories').upsert(raw.categories, { onConflict: 'id' });
+      if (categoryRows.length > 0) {
+        const { error } = await client.from('categories').upsert(categoryRows, { onConflict: 'id' });
+        if (error) throw new Error(`Category migration failed: ${error.message}`);
       }
-      if ((raw.projects || []).length > 0) {
-        await client.from('projects').upsert(raw.projects, { onConflict: 'id' });
+      if (projectRows.length > 0) {
+        const { error } = await client.from('projects').upsert(projectRows, { onConflict: 'id' });
+        if (error) throw new Error(`Project migration failed: ${error.message}`);
       }
-
-      const msgRows = [];
-      const reactionRows = [];
-      for (const m of raw.messages || []) {
-        const { reaction_ids, ...rest } = m;
-        msgRows.push({
-          ...rest,
-          audio_storage_key: m.audio_storage_key
-            ? keyRemap.get(m.audio_storage_key) || m.audio_storage_key
-            : null,
-          attachment_storage_key: m.attachment_storage_key
-            ? keyRemap.get(m.attachment_storage_key) || m.attachment_storage_key
-            : null,
-        });
-        for (const sid of reaction_ids || []) {
-          reactionRows.push({ message_id: m.id, sticker_id: sid });
-        }
-      }
-
       if (msgRows.length > 0) {
-        await client.from('messages').upsert(msgRows, { onConflict: 'id' });
+        const { error } = await client.from('messages').upsert(msgRows, { onConflict: 'id' });
+        if (error) throw new Error(`Message migration failed: ${error.message}`);
       }
       if (reactionRows.length > 0) {
-        await client
+        const { error } = await client
           .from('message_reactions')
           .upsert(reactionRows, { onConflict: 'message_id,sticker_id' });
+        if (error) throw new Error(`Reaction migration failed: ${error.message}`);
       }
       seededChecked = true;
     },

@@ -203,6 +203,7 @@ public class AlarmActivity extends AppCompatActivity {
         Button dismissBtn = makeActionButton("Dismiss", Color.parseColor("#1f2c34"), Color.parseColor("#e9edef"));
         dismissBtn.setOnClickListener(v -> {
             stopAndClearNotification();
+            AlarmStore.queueAction(this, "dismiss", messageId, projectId);
             finish();
         });
         root.addView(dismissBtn);

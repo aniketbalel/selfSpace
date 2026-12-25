@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Share2, X } from 'lucide-react-native';
 import { useTaskChat } from '../context/TaskChatContext';
 import { STATUS_STICKERS } from '../lib/constants';
@@ -27,6 +28,7 @@ interface ShareTargetModalProps {
 }
 
 export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
+  const insets = useSafeAreaInsets();
   const { pendingShare, clearPendingShare, projects, palette, isLight, sendMessage, toast } =
     useTaskChat();
   const [text, setText] = useState('');
@@ -44,6 +46,8 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     setStatus('pending');
     if (activeProjects.length > 0) {
       setSelectedProjectId(activeProjects[0].id);
+    } else {
+      setSelectedProjectId('');
     }
     if (pendingShare.files?.length > 0) {
       setLoadingFiles(true);
@@ -55,6 +59,15 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingShare]);
+
+  // Cold-start race fix: auto-select first project once projects finish loading
+  useEffect(() => {
+    if (!pendingShare || activeProjects.length === 0) return;
+    const stillValid = activeProjects.some((p) => p.id === selectedProjectId);
+    if (!selectedProjectId || !stillValid) {
+      setSelectedProjectId(activeProjects[0].id);
+    }
+  }, [pendingShare, activeProjects, selectedProjectId]);
 
   if (!pendingShare) return null;
 
@@ -107,12 +120,17 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
   return (
     <Modal visible transparent animationType="slide" onRequestClose={handleDismiss}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 bg-black/65 justify-end"
       >
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
-          className="rounded-t-3xl max-h-[90%] p-4 pb-7"
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
+          className="rounded-t-3xl max-h-[90%] p-4"
         >
           <View className="flex-row items-center justify-between mb-3">
             <View className="flex-row items-center gap-2">

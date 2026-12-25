@@ -25,6 +25,8 @@ import {
   Image as ImageIcon,
   Mic,
   Paperclip,
+  Pause,
+  Play,
   Send,
   Smartphone,
   Trash2,
@@ -39,6 +41,7 @@ import {
 import type { ThemePalette } from '../lib/constants';
 import { compressImageUri, type CompressedImageResult } from '../lib/nativeBridge';
 import type { CreateMessagePayload, Message, RemindType, TaskStatus } from '../lib/types';
+import { ReminderModal } from './ReminderModal';
 
 interface PendingAttachment {
   uri: string;
@@ -73,12 +76,14 @@ export function ChatComposer({
   const [remindAt, setRemindAt] = useState<string | null>(null);
   const [remindType, setRemindType] = useState<RemindType>(defaultRemindType || 'alarm');
   const [remindOpen, setRemindOpen] = useState(false);
+  const [customRemindOpen, setCustomRemindOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const waveRef = useRef<number[]>([]);
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const recState = useAudioRecorderState(recorder, 200);
 
   useEffect(() => {
@@ -86,11 +91,15 @@ export function ChatComposer({
   }, [defaultRemindType]);
 
   useEffect(() => {
-    if (!isRecording) return;
-    const amp = Math.max(18, Math.min(95, 25 + Math.round(Math.random() * 65)));
+    if (!isRecording || isPaused) return;
+    const rawDb = recState.metering;
+    const amp =
+      typeof rawDb === 'number' && Number.isFinite(rawDb)
+        ? Math.max(14, Math.min(100, Math.round(((rawDb + 60) / 60) * 86 + 14)))
+        : Math.max(18, Math.min(95, 25 + Math.round(Math.random() * 55)));
     waveRef.current.push(amp);
     if (waveRef.current.length > 48) waveRef.current.shift();
-  }, [isRecording, recState.durationMillis]);
+  }, [isRecording, isPaused, recState.durationMillis, recState.metering]);
 
   async function startRecording() {
     try {
@@ -104,9 +113,25 @@ export function ChatComposer({
       waveRef.current = [];
       recorder.record();
       setIsRecording(true);
+      setIsPaused(false);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     } catch (err: any) {
       onToast?.(String(err?.message || 'Unable to start voice recording'));
+    }
+  }
+
+  function togglePauseRecording() {
+    if (!isRecording) return;
+    try {
+      if (isPaused) {
+        recorder.record();
+        setIsPaused(false);
+      } else {
+        recorder.pause();
+        setIsPaused(true);
+      }
+    } catch {
+      // ignore if pause unsupported on device
     }
   }
 
@@ -117,6 +142,7 @@ export function ChatComposer({
       // ignore
     }
     setIsRecording(false);
+    setIsPaused(false);
     waveRef.current = [];
     await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
   }
@@ -128,6 +154,7 @@ export function ChatComposer({
       await recorder.stop();
       const uri = recorder.uri;
       setIsRecording(false);
+      setIsPaused(false);
       await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
       if (!uri) {
         onToast?.('Recording failed — no audio saved');
@@ -185,7 +212,10 @@ export function ChatComposer({
       const asset = res.assets[0];
       const compressed: CompressedImageResult = await compressImageUri(
         asset.uri,
-        asset.fileName || 'photo.jpg'
+        asset.fileName || 'photo.jpg',
+        1600,
+        0.78,
+        { width: asset.width, height: asset.height }
       );
       setAttachment({
         uri: compressed.uri,
@@ -380,6 +410,22 @@ export function ChatComposer({
                 </Text>
               </Pressable>
             ))}
+            <Pressable
+              onPress={() => {
+                setRemindOpen(false);
+                setCustomRemindOpen(true);
+              }}
+              style={{
+                backgroundColor: 'rgba(245,158,11,0.16)',
+                borderColor: 'rgba(245,158,11,0.4)',
+                borderWidth: 1,
+              }}
+              className="px-2.5 py-1.5 rounded-lg"
+            >
+              <Text style={{ color: palette.fgAmber }} className="text-[11px] font-bold">
+                Custom…
+              </Text>
+            </Pressable>
           </View>
           <View className="flex-row gap-1.5">
             {(
@@ -478,7 +524,7 @@ export function ChatComposer({
 
       {/* Main input / voice recording bar */}
       {isRecording ? (
-        <View className="flex-row items-center gap-2.5 px-3 py-2.5">
+        <View className="flex-row items-center gap-2 px-3 py-2.5">
           <Pressable
             onPress={cancelRecording}
             className="w-10 h-10 rounded-full bg-rose-500/20 items-center justify-center"
@@ -487,18 +533,31 @@ export function ChatComposer({
           </Pressable>
           <View
             style={{ backgroundColor: palette.bgInputField }}
-            className="flex-1 flex-row items-center justify-between px-3.5 py-2.5 rounded-full"
+            className="flex-1 flex-row items-center justify-between px-3 py-2.5 rounded-full"
           >
             <View className="flex-row items-center gap-2">
-              <View className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+              <View
+                className={`w-2.5 h-2.5 rounded-full ${isPaused ? 'bg-amber-400' : 'bg-rose-500'}`}
+              />
               <Text style={{ color: palette.textPrimary }} className="text-sm font-bold">
                 {formatDurationMs(recState.durationMillis || 0)}
               </Text>
             </View>
             <Text style={{ color: palette.textSecondary }} className="text-xs">
-              Recording voice task…
+              {isPaused ? 'Paused' : 'Recording…'}
             </Text>
           </View>
+          <Pressable
+            onPress={togglePauseRecording}
+            style={{ backgroundColor: palette.bgActive }}
+            className="w-10 h-10 rounded-full items-center justify-center"
+          >
+            {isPaused ? (
+              <Play size={16} color={palette.accent} fill={palette.accent} />
+            ) : (
+              <Pause size={16} color={palette.fgAmber} />
+            )}
+          </Pressable>
           <Pressable
             onPress={sendRecording}
             style={{ backgroundColor: palette.accent }}
@@ -555,6 +614,17 @@ export function ChatComposer({
           )}
         </View>
       )}
+      <ReminderModal
+        visible={customRemindOpen}
+        initialRemindAt={remindAt}
+        initialRemindType={remindType}
+        title="Schedule Task Reminder"
+        onSave={(nextIso, nextType) => {
+          setRemindAt(nextIso);
+          setRemindType(nextType);
+        }}
+        onClose={() => setCustomRemindOpen(false)}
+      />
     </View>
   );
 }

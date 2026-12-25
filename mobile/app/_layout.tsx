@@ -1,9 +1,10 @@
 import 'react-native-url-polyfill/auto';
 import '../global.css';
-import React, { useEffect } from 'react';
-import { Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Alert, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Linking from 'expo-linking';
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -12,6 +13,7 @@ import { LoginLockScreen } from '../src/components/LoginLockScreen';
 import { ReminderBanner } from '../src/components/ReminderBanner';
 import { ShareTargetModal } from '../src/components/ShareTargetModal';
 import { TaskChatProvider, useTaskChat } from '../src/context/TaskChatContext';
+import { decodeConnectHash } from '../src/lib/helpers';
 
 SplashScreen.hideAsync().catch(() => {});
 
@@ -28,7 +30,43 @@ function AppShell() {
     toastMessage,
     pendingRouteProjectId,
     clearPendingRouteProjectId,
+    connectCloud,
+    toast,
   } = useTaskChat();
+  const lastHandledUrlRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!bootReady) return;
+    const handleUrl = (rawUrl?: string | null) => {
+      if (!rawUrl || rawUrl === lastHandledUrlRef.current) return;
+      const hashIdx = rawUrl.indexOf('#connect=');
+      if (hashIdx === -1) return;
+      const cfg = decodeConnectHash(rawUrl.slice(hashIdx));
+      if (!cfg) return;
+      lastHandledUrlRef.current = rawUrl;
+      Alert.alert(
+        'Connect to Cloud?',
+        `Pair TaskChat with this Supabase project?\n\n${cfg.url}\nBucket: ${cfg.bucket}`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Connect',
+            onPress: () => {
+              connectCloud({
+                url: cfg.url,
+                anonKey: cfg.anonKey,
+                bucket: cfg.bucket,
+                migrateLocal: true,
+              }).catch((err: any) => toast(String(err?.message || 'Cloud connection failed')));
+            },
+          },
+        ]
+      );
+    };
+    Linking.getInitialURL().then(handleUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    return () => sub.remove();
+  }, [bootReady, connectCloud, toast]);
 
   useEffect(() => {
     if (bootReady && unlocked && pendingRouteProjectId) {

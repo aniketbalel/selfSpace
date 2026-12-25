@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -56,6 +57,7 @@ export function SettingsModal({
   onOpenStorage,
   onOpenWallpaper,
 }: SettingsModalProps) {
+  const insets = useSafeAreaInsets();
   const {
     palette,
     isLight,
@@ -169,11 +171,16 @@ export function SettingsModal({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 bg-black/60 justify-end"
       >
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
           className="rounded-t-3xl max-h-[92%]"
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">

@@ -206,7 +206,7 @@ export function createLocalStore(): LocalTaskChatStore {
     if (!alreadySeeded && existingCats.length === 0 && existingProjects.length === 0) {
       const now = new Date().toISOString();
       const cat1: Category = {
-        id: 'cat-work-default',
+        id: '00000000-0000-4000-8000-000000000001',
         name: 'Work & Projects',
         icon: '💼',
         color: '#10b981',
@@ -214,7 +214,7 @@ export function createLocalStore(): LocalTaskChatStore {
         created_at: now,
       };
       const cat2: Category = {
-        id: 'cat-personal-default',
+        id: '00000000-0000-4000-8000-000000000002',
         name: 'Personal',
         icon: '🏠',
         color: '#0ea5e9',
@@ -222,8 +222,8 @@ export function createLocalStore(): LocalTaskChatStore {
         created_at: now,
       };
       const inbox: Project = {
-        id: 'proj-quick-inbox-default',
-        category_id: 'cat-work-default',
+        id: '00000000-0000-4000-8000-000000000003',
+        category_id: '00000000-0000-4000-8000-000000000001',
         name: 'Quick Inbox',
         description: 'Drop quick voice & text tasks here from anywhere',
         icon: '📥',
@@ -819,6 +819,26 @@ export function createLocalStore(): LocalTaskChatStore {
       const authRows = [];
       if (authRec) authRows.push(authRec);
       if (prefsRow) authRows.push(prefsRow);
+      const mediaRows = await this.getRawMediaList();
+      const blobs: Array<{ id: string; mime: string; dataUrl: string }> = [];
+      for (const rec of mediaRows) {
+        if (!rec?.file_uri || !rec.storage_key) continue;
+        if (rec.size_bytes > MAX_ATTACHMENT_BYTES) continue;
+        try {
+          const b64 = await FileSystem.readAsStringAsync(rec.file_uri, {
+            encoding: FileSystem.EncodingType.Base64,
+          });
+          if (!b64) continue;
+          const mime = rec.mime || 'application/octet-stream';
+          blobs.push({
+            id: rec.storage_key,
+            mime,
+            dataUrl: `data:${mime};base64,${b64}`,
+          });
+        } catch {
+          // skip missing or unreadable local media file
+        }
+      }
       return {
         exportedAt: new Date().toISOString(),
         version: 3,
@@ -828,6 +848,7 @@ export function createLocalStore(): LocalTaskChatStore {
         projects,
         messages,
         stickers,
+        blobs,
       };
     },
 

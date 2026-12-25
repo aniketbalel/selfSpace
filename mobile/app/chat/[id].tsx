@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -8,7 +8,10 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -18,11 +21,13 @@ import {
   ArrowLeft,
   Check,
   CheckSquare,
+  ChevronDown,
   Download,
   Info,
   MoreVertical,
   Palette,
   Pin,
+  Search,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -33,6 +38,7 @@ import { ProjectModal } from '../../src/components/ProjectModal';
 import { StickerPickerModal } from '../../src/components/StickerPickerModal';
 import { WallpaperModal } from '../../src/components/WallpaperModal';
 import { useTaskChat } from '../../src/context/TaskChatContext';
+import { formatDateDivider, getDateKey } from '../../src/lib/constants';
 import { filterProjectMessages } from '../../src/lib/helpers';
 import type { Message, TaskStatus } from '../../src/lib/types';
 
@@ -64,6 +70,9 @@ export default function ProjectChatScreen() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState('');
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [stickerTarget, setStickerTarget] = useState<Message | null>(null);
   const [projModalOpen, setProjModalOpen] = useState(false);
@@ -71,6 +80,19 @@ export default function ProjectChatScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const isNearBottomRef = useRef(true);
+  const initialScrolledRef = useRef(false);
+  const prevCountRef = useRef(0);
+
+  useEffect(() => {
+    initialScrolledRef.current = false;
+    prevCountRef.current = 0;
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+    setSearchOpen(false);
+    setInChatQuery('');
+  }, [id]);
 
   const project = useMemo(() => projects.find((p) => p.id === id) || null, [projects, id]);
 
@@ -85,9 +107,18 @@ export default function ProjectChatScreen() {
         status: statusFilter,
         type: typeFilter,
         pinned: pinnedOnly,
+        q: inChatQuery,
       }),
-    [rawProjectMessages, statusFilter, typeFilter, pinnedOnly]
+    [rawProjectMessages, statusFilter, typeFilter, pinnedOnly, inChatQuery]
   );
+
+  const handleListScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+    const distance = contentSize.height - contentOffset.y - layoutMeasurement.height;
+    const near = distance < 140;
+    isNearBottomRef.current = near;
+    setShowScrollBottom(!near && filteredMessages.length > 4);
+  };
 
   const pinnedCount = useMemo(
     () => rawProjectMessages.filter((m) => m.is_pinned).length,
@@ -204,10 +235,60 @@ export default function ProjectChatScreen() {
           </Pressable>
         </View>
 
-        <Pressable onPress={() => setMenuOpen(true)} className="p-2" hitSlop={8}>
-          <MoreVertical size={20} color={palette.textPrimary} />
-        </Pressable>
+        <View className="flex-row items-center">
+          <Pressable
+            onPress={() => {
+              setSearchOpen((v) => {
+                if (v) setInChatQuery('');
+                return !v;
+              });
+            }}
+            className="p-2"
+            hitSlop={8}
+          >
+            {searchOpen ? (
+              <X size={19} color={palette.textPrimary} />
+            ) : (
+              <Search size={19} color={palette.textPrimary} />
+            )}
+          </Pressable>
+          <Pressable onPress={() => setMenuOpen(true)} className="p-2" hitSlop={8}>
+            <MoreVertical size={20} color={palette.textPrimary} />
+          </Pressable>
+        </View>
       </View>
+
+      {/* In-Chat Search Bar */}
+      {searchOpen ? (
+        <View
+          style={{
+            backgroundColor: palette.bgHeader,
+            borderBottomColor: palette.borderSubtle,
+            borderBottomWidth: 1,
+          }}
+          className="px-3 py-2 flex-row items-center gap-2"
+        >
+          <View
+            style={{ backgroundColor: palette.bgInputField }}
+            className="flex-1 flex-row items-center px-3 rounded-xl"
+          >
+            <Search size={14} color={palette.textSecondary} />
+            <TextInput
+              value={inChatQuery}
+              onChangeText={setInChatQuery}
+              placeholder="Search inside this chat…"
+              placeholderTextColor={palette.textMuted}
+              autoFocus
+              style={{ color: palette.textPrimary, flex: 1, paddingVertical: 7, marginLeft: 7, fontSize: 13 }}
+            />
+            {inChatQuery ? (
+              <Pressable onPress={() => setInChatQuery('')} hitSlop={8}>
+                <X size={14} color={palette.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       {/* Bulk Select Bar OR Filter Chips */}
       {selectMode ? (
@@ -276,6 +357,7 @@ export default function ProjectChatScreen() {
               { id: 'working', label: 'Working' },
               { id: 'done', label: 'Done' },
               { id: 'due', label: 'Due' },
+              { id: 'not_happened', label: 'Not Happened' },
             ].map((chip) => {
               const active = statusFilter === chip.id && !typeFilter && !pinnedOnly;
               return (
@@ -349,8 +431,8 @@ export default function ProjectChatScreen() {
       {/* Chat Area with Wallpaper + KeyboardAvoidingView */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+        behavior="padding"
+        keyboardVerticalOffset={0}
       >
         <View style={{ flex: 1, position: 'relative' }}>
           <ChatWallpaperLayer prefs={prefs} isLight={isLight} />
@@ -359,33 +441,69 @@ export default function ProjectChatScreen() {
             data={filteredMessages}
             keyExtractor={(m) => m.id}
             contentContainerStyle={{ paddingVertical: 10 }}
+            onScroll={handleListScroll}
+            scrollEventThrottle={100}
             onContentSizeChange={() => {
-              if (filteredMessages.length > 0) {
+              if (filteredMessages.length === 0) {
+                prevCountRef.current = 0;
+                return;
+              }
+              const addedNew = filteredMessages.length > prevCountRef.current;
+              prevCountRef.current = filteredMessages.length;
+              if (!initialScrolledRef.current) {
+                initialScrolledRef.current = true;
                 listRef.current?.scrollToEnd({ animated: false });
+              } else if (addedNew && isNearBottomRef.current) {
+                listRef.current?.scrollToEnd({ animated: true });
               }
             }}
-            renderItem={({ item }) => (
-              <MessageCard
-                message={item}
-                palette={palette}
-                isLight={isLight}
-                selectMode={selectMode}
-                selected={selectedIds.includes(item.id)}
-                projects={projects}
-                onToggleSelect={toggleSelect}
-                onStatusChange={(mid, nextStatus: TaskStatus) =>
-                  updateMessage(mid, { status: nextStatus })
-                }
-                onUpdate={updateMessage}
-                onDelete={deleteMessage}
-                onReply={(msg) => setReplyTo(msg)}
-                onOpenStickerPicker={(msg) => setStickerTarget(msg)}
-                onToggleReaction={toggleReaction}
-                onMoveMessage={moveMessage}
-                onRetry={retryFailedMessage}
-                onToast={toast}
-              />
-            )}
+            renderItem={({ item, index }) => {
+              const curKey = getDateKey(item.created_at);
+              const prevKey = index > 0 ? getDateKey(filteredMessages[index - 1].created_at) : '';
+              const showDivider = Boolean(curKey && curKey !== prevKey);
+              return (
+                <View>
+                  {showDivider ? (
+                    <View className="items-center my-2">
+                      <View
+                        style={{
+                          backgroundColor: isLight
+                            ? 'rgba(255,255,255,0.88)'
+                            : 'rgba(17,27,33,0.82)',
+                          borderColor: palette.borderSubtle,
+                          borderWidth: 1,
+                        }}
+                        className="px-3 py-1 rounded-full"
+                      >
+                        <Text style={{ color: palette.textSecondary }} className="text-[11px] font-semibold">
+                          {formatDateDivider(item.created_at)}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+                  <MessageCard
+                    message={item}
+                    palette={palette}
+                    isLight={isLight}
+                    selectMode={selectMode}
+                    selected={selectedIds.includes(item.id)}
+                    projects={projects}
+                    onToggleSelect={toggleSelect}
+                    onStatusChange={(mid, nextStatus: TaskStatus) =>
+                      updateMessage(mid, { status: nextStatus })
+                    }
+                    onUpdate={updateMessage}
+                    onDelete={deleteMessage}
+                    onReply={(msg) => setReplyTo(msg)}
+                    onOpenStickerPicker={(msg) => setStickerTarget(msg)}
+                    onToggleReaction={toggleReaction}
+                    onMoveMessage={moveMessage}
+                    onRetry={retryFailedMessage}
+                    onToast={toast}
+                  />
+                </View>
+              );
+            }}
             ListEmptyComponent={
               <View className="items-center justify-center py-20 px-8">
                 <Text className="text-3xl mb-2">{project?.icon || '💬'}</Text>
@@ -398,6 +516,27 @@ export default function ProjectChatScreen() {
               </View>
             }
           />
+          {showScrollBottom ? (
+            <Pressable
+              onPress={() => {
+                isNearBottomRef.current = true;
+                setShowScrollBottom(false);
+                listRef.current?.scrollToEnd({ animated: true });
+              }}
+              style={{
+                position: 'absolute',
+                right: 14,
+                bottom: 14,
+                backgroundColor: palette.bgHeader,
+                borderColor: palette.borderSubtle,
+                borderWidth: 1,
+                elevation: 5,
+              }}
+              className="w-10 h-10 rounded-full items-center justify-center"
+            >
+              <ChevronDown size={20} color={palette.textPrimary} />
+            </Pressable>
+          ) : null}
         </View>
 
         <ChatComposer
@@ -408,6 +547,7 @@ export default function ProjectChatScreen() {
           onCancelReply={() => setReplyTo(null)}
           onSend={async (payload) => {
             if (!id) return;
+            isNearBottomRef.current = true;
             await sendMessage(id, payload);
             setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
           }}

@@ -10,6 +10,7 @@ import {
   withTimeout,
 } from '../lib/helpers';
 import {
+  drainLastNotificationResponse,
   drainPendingNativeAlarmActions,
   drainPendingNativeShare,
   getDefaultRemindTypeSync,
@@ -41,6 +42,7 @@ import type {
   CloudConfig,
   CreateMessagePayload,
   Message,
+  OutboxItem,
   Project,
   RemindType,
   SharedPayload,
@@ -167,6 +169,40 @@ export interface TaskChatContextValue {
   clearAllLocalData: () => Promise<void>;
 }
 
+function outboxItemToMessage(item: OutboxItem, projs: Project[]): Message {
+  const proj = projs.find((p) => p.id === item.project_id);
+  return {
+    id: item.clientMessageId || item.id,
+    project_id: item.project_id,
+    type: item.type,
+    content: item.content || '',
+    audio_url: item.audioUri || null,
+    duration_ms: item.duration_ms || 0,
+    waveform: Array.isArray(item.waveform) ? item.waveform : [],
+    attachment_url: item.attachmentUri || null,
+    attachment_name: item.attachmentName || null,
+    attachment_mime: item.attachmentMime || null,
+    status: item.status || 'pending',
+    due_at: item.due_at || null,
+    remind_at: item.remind_at || null,
+    reminded_at: null,
+    is_pinned: false,
+    is_starred: false,
+    reply_to_id: item.reply_to_id || null,
+    reply_to: item.reply_to_preview || null,
+    checklist: [],
+    reactions: [],
+    created_at: item.created_at,
+    updated_at: item.created_at,
+    project_name: proj?.name || '',
+    project_icon: proj?.icon || '📁',
+    project_color: proj?.color || '#10b981',
+    __pending: false,
+    __queuedOffline: true,
+    __pendingLabel: 'Queued offline',
+  };
+}
+
 const TaskChatContext = createContext<TaskChatContextValue | null>(null);
 
 export function TaskChatProvider({ children }: { children: React.ReactNode }) {
@@ -204,6 +240,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
 
   const allMessagesRef = useRef<Message[]>([]);
   const projectsRef = useRef<Project[]>([]);
+  const queuedOutboxRef = useRef<OutboxItem[]>([]);
   const prefsRef = useRef<WallpaperPrefs>(DEFAULT_WALLPAPER_PREFS);
   const authRecordRef = useRef<AppAuthRecord | null>(null);
   const unlockedRef = useRef(false);
@@ -246,14 +283,27 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       allMessages: Message[];
     }) => {
       setCategories(snap.categories || []);
+      const snapProjs = snap.projects || [];
       const pendingLocal = allMessagesRef.current.filter((m) => m.__pending || m.__queuedOffline);
       const serverIds = new Set((snap.allMessages || []).map((m) => m.id));
-      const mergedMsgs = [
-        ...(snap.allMessages || []),
-        ...pendingLocal.filter((m) => !serverIds.has(m.id)),
-      ];
+      const seenPendingIds = new Set<string>();
+      const extraQueued: Message[] = [];
+      for (const m of pendingLocal) {
+        if (!serverIds.has(m.id) && !seenPendingIds.has(m.id)) {
+          seenPendingIds.add(m.id);
+          extraQueued.push(m);
+        }
+      }
+      for (const item of queuedOutboxRef.current) {
+        const mid = item.clientMessageId || item.id;
+        if (!serverIds.has(mid) && !seenPendingIds.has(mid)) {
+          seenPendingIds.add(mid);
+          extraQueued.push(outboxItemToMessage(item, snapProjs));
+        }
+      }
+      const mergedMsgs = [...(snap.allMessages || []), ...extraQueued];
       setAllMessages(mergedMsgs);
-      setProjects(computeProjectStats(snap.projects || [], mergedMsgs));
+      setProjects(computeProjectStats(snapProjs, mergedMsgs));
       setStickers(snap.stickers || []);
       setDueReminders(findDueReminders(mergedMsgs));
       if (managerRef.current.isConnectedToCloud()) {
@@ -334,6 +384,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     let flushed = 0;
     try {
       const items = await listOutboxItems();
+      queuedOutboxRef.current = items;
       setPendingOutboxCount(items.length);
       if (items.length === 0) return 0;
       const store = managerRef.current.getStore();
@@ -384,6 +435,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
         }
       }
       const remaining = await listOutboxItems();
+      queuedOutboxRef.current = remaining;
       setPendingOutboxCount(remaining.length);
       if (flushed > 0) {
         setOnline(true);
@@ -470,6 +522,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       }
 
       const queued = await listOutboxItems();
+      queuedOutboxRef.current = queued;
       if (!cancelled) setPendingOutboxCount(queued.length);
 
       let initialAuth: AppAuthRecord | null = null;
@@ -562,7 +615,18 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
               clearLockedWorkspaceState();
             }
           } catch {
-            if (!cancelled) setOnline(false);
+            if (!cancelled) {
+              setOnline(false);
+              if (queued.length > 0 && isOpen) {
+                setAllMessages((prev) => {
+                  const ids = new Set(prev.map((m) => m.id));
+                  const restored = queued
+                    .filter((it) => !ids.has(it.clientMessageId || it.id))
+                    .map((it) => outboxItemToMessage(it, projectsRef.current));
+                  return restored.length > 0 ? [...prev, ...restored] : prev;
+                });
+              }
+            }
           } finally {
             if (!cancelled) setBootReady(true);
           }
@@ -653,6 +717,9 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     drainPendingNativeAlarmActions().then((acts) => {
       acts.forEach((a) => handleNativeAlarmAction(a));
     });
+    drainLastNotificationResponse().then((act) => {
+      if (act) handleNativeAlarmAction(act);
+    });
     drainPendingNativeShare().then((payload) => {
       if (payload) setPendingShare(payload);
     });
@@ -676,6 +743,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       setOnline(true);
       await clearCloudSnapshotCache();
       await clearOutbox();
+      queuedOutboxRef.current = [];
       setPendingOutboxCount(0);
       const store = managerRef.current.getStore();
       const [remoteAuth, remoteSnap, remotePrefs] = await Promise.all([
@@ -709,6 +777,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     await managerRef.current.disconnectCloud();
     await clearCloudSnapshotCache();
     await clearOutbox();
+    queuedOutboxRef.current = [];
     setPendingOutboxCount(0);
     setMode('local');
     setCloudConfig(null);
@@ -1106,6 +1175,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
             attachmentSize: payload.attachmentSize,
           });
           const items = await listOutboxItems();
+          queuedOutboxRef.current = items;
           setPendingOutboxCount(items.length);
           setAllMessages((prev) =>
             prev.map((m) =>

@@ -924,6 +924,24 @@ export function createSupabaseStore({
           ? await (localStore as LocalTaskChatStore).getRawMediaList()
           : [];
 
+      const KNOWN_LEGACY_IDS: Record<string, string> = {
+        'cat-work-default': '00000000-0000-4000-8000-000000000001',
+        'cat-personal-default': '00000000-0000-4000-8000-000000000002',
+        'proj-quick-inbox-default': '00000000-0000-4000-8000-000000000003',
+      };
+      const catIdMap = new Map<string, string>();
+      const projIdMap = new Map<string, string>();
+      const msgIdMap = new Map<string, string>();
+
+      const mapUuid = (idMap: Map<string, string>, rawId?: string | null): string | null => {
+        if (!rawId) return null;
+        if (UUID_RE.test(rawId)) return rawId;
+        if (idMap.has(rawId)) return idMap.get(rawId)!;
+        const mapped = KNOWN_LEGACY_IDS[rawId] || uuid();
+        idMap.set(rawId, mapped);
+        return mapped;
+      };
+
       const keyRemap = new Map<string, string>();
       for (const rec of mediaList) {
         if (!rec?.file_uri) continue;
@@ -944,15 +962,63 @@ export function createSupabaseStore({
         }
       }
 
+      const categoryRows = (raw.categories || []).map((c: Category) => ({
+        ...c,
+        id: mapUuid(catIdMap, c.id)!,
+      }));
+
+      const projectRows = (raw.projects || []).map((p: Project) => ({
+        ...p,
+        id: mapUuid(projIdMap, p.id)!,
+        category_id: p.category_id ? mapUuid(catIdMap, p.category_id) : null,
+      }));
+
+      // Pre-populate message ID map so reply_to_id references resolve even if forward-referenced
+      for (const m of raw.messages || []) {
+        if (m?.id) mapUuid(msgIdMap, m.id);
+      }
+
+      const msgRows: any[] = [];
+      const reactionRows: any[] = [];
+      for (const m of raw.messages || []) {
+        const { reaction_ids, ...rest } = m;
+        const mappedMsgId = mapUuid(msgIdMap, m.id)!;
+        const mappedProjId = mapUuid(projIdMap, m.project_id)!;
+        const mappedReplyId = m.reply_to_id ? mapUuid(msgIdMap, m.reply_to_id) : null;
+        msgRows.push({
+          ...rest,
+          id: mappedMsgId,
+          project_id: mappedProjId,
+          reply_to_id: mappedReplyId,
+          audio_storage_key: m.audio_storage_key
+            ? keyRemap.get(m.audio_storage_key) || m.audio_storage_key
+            : null,
+          attachment_storage_key: m.attachment_storage_key
+            ? keyRemap.get(m.attachment_storage_key) || m.attachment_storage_key
+            : null,
+        });
+        for (const sid of reaction_ids || []) {
+          reactionRows.push({ message_id: mappedMsgId, sticker_id: sid });
+        }
+      }
+
       if (Array.isArray(raw.app_auth) && raw.app_auth.length > 0) {
         for (const authItem of raw.app_auth) {
           const { enc_salt: _ignored, ...cloudAuthRow } = authItem;
           if (cloudAuthRow.id === APP_PREFS_ID) {
             const parsedPrefs = parseAppPrefsRow(cloudAuthRow);
-            if (parsedPrefs?.storageKey && keyRemap.has(parsedPrefs.storageKey)) {
+            if (parsedPrefs) {
+              const remappedHidden = (parsedPrefs.hiddenCategoryIds || [])
+                .map((cid) => mapUuid(catIdMap, cid))
+                .filter((x): x is string => Boolean(x));
+              const remappedStorageKey =
+                parsedPrefs.storageKey && keyRemap.has(parsedPrefs.storageKey)
+                  ? keyRemap.get(parsedPrefs.storageKey) || null
+                  : parsedPrefs.storageKey;
               const remappedRow = serializeAppPrefsRow({
                 ...parsedPrefs,
-                storageKey: keyRemap.get(parsedPrefs.storageKey) || null,
+                storageKey: remappedStorageKey,
+                hiddenCategoryIds: remappedHidden,
               });
               try {
                 await client.from('app_auth').upsert(remappedRow, { onConflict: 'id' });
@@ -972,40 +1038,26 @@ export function createSupabaseStore({
 
       const customStickers = (raw.stickers || []).filter((s: Sticker) => !s.is_builtin);
       if (customStickers.length > 0) {
-        await client.from('stickers').upsert(customStickers, { onConflict: 'id' });
+        const { error } = await client.from('stickers').upsert(customStickers, { onConflict: 'id' });
+        if (error) throw new Error(`Sticker migration failed: ${error.message}`);
       }
-      if ((raw.categories || []).length > 0) {
-        await client.from('categories').upsert(raw.categories, { onConflict: 'id' });
+      if (categoryRows.length > 0) {
+        const { error } = await client.from('categories').upsert(categoryRows, { onConflict: 'id' });
+        if (error) throw new Error(`Category migration failed: ${error.message}`);
       }
-      if ((raw.projects || []).length > 0) {
-        await client.from('projects').upsert(raw.projects, { onConflict: 'id' });
+      if (projectRows.length > 0) {
+        const { error } = await client.from('projects').upsert(projectRows, { onConflict: 'id' });
+        if (error) throw new Error(`Project migration failed: ${error.message}`);
       }
-
-      const msgRows: any[] = [];
-      const reactionRows: any[] = [];
-      for (const m of raw.messages || []) {
-        const { reaction_ids, ...rest } = m;
-        msgRows.push({
-          ...rest,
-          audio_storage_key: m.audio_storage_key
-            ? keyRemap.get(m.audio_storage_key) || m.audio_storage_key
-            : null,
-          attachment_storage_key: m.attachment_storage_key
-            ? keyRemap.get(m.attachment_storage_key) || m.attachment_storage_key
-            : null,
-        });
-        for (const sid of reaction_ids || []) {
-          reactionRows.push({ message_id: m.id, sticker_id: sid });
-        }
-      }
-
       if (msgRows.length > 0) {
-        await client.from('messages').upsert(msgRows, { onConflict: 'id' });
+        const { error } = await client.from('messages').upsert(msgRows, { onConflict: 'id' });
+        if (error) throw new Error(`Message migration failed: ${error.message}`);
       }
       if (reactionRows.length > 0) {
-        await client
+        const { error } = await client
           .from('message_reactions')
           .upsert(reactionRows, { onConflict: 'message_id,sticker_id' });
+        if (error) throw new Error(`Reaction migration failed: ${error.message}`);
       }
       seededChecked = true;
     },

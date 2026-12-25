@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Pause, Play } from 'lucide-react-native';
@@ -14,10 +14,35 @@ interface VoicePlayerProps {
 
 const DEFAULT_BARS = [18, 36, 54, 42, 72, 60, 32, 65, 80, 48, 28, 56, 70, 40, 26, 62, 76, 44, 34, 58, 38, 22];
 
+// Module-level coordinator so only one voice note plays at a time
+let activeStopper: (() => void) | null = null;
+
 export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: VoicePlayerProps) {
-  const player = useAudioPlayer(uri ? { uri } : null, { updateInterval: 200 });
+  // Start with null source so long lists do not eagerly allocate ExoPlayer decoders
+  const player = useAudioPlayer(null, { updateInterval: 200 });
   const status = useAudioPlayerStatus(player);
+  const loadedUriRef = useRef<string | null>(null);
   const [rate, setRate] = useState<1 | 1.5 | 2>(1);
+
+  const pauseSelf = useCallback(() => {
+    try {
+      player.pause();
+    } catch {
+      // ignore
+    }
+  }, [player]);
+
+  useEffect(() => {
+    return () => {
+      if (activeStopper === pauseSelf) activeStopper = null;
+    };
+  }, [pauseSelf]);
+
+  useEffect(() => {
+    if (status.didJustFinish && activeStopper === pauseSelf) {
+      activeStopper = null;
+    }
+  }, [status.didJustFinish, pauseSelf]);
 
   const bars = useMemo(() => {
     const src = Array.isArray(waveform) && waveform.length >= 8 ? waveform : DEFAULT_BARS;
@@ -35,13 +60,39 @@ export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: Voi
   const currentSec = status.currentTime || 0;
   const progress = totalSec > 0 ? Math.min(1, currentSec / totalSec) : 0;
 
+  function ensureLoaded(): boolean {
+    if (!uri) return false;
+    if (loadedUriRef.current !== uri) {
+      try {
+        player.replace({ uri });
+        loadedUriRef.current = uri;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function togglePlay() {
     if (!uri) return;
     if (status.playing) {
       player.pause();
+      if (activeStopper === pauseSelf) activeStopper = null;
     } else {
+      if (activeStopper && activeStopper !== pauseSelf) {
+        activeStopper();
+      }
+      if (!ensureLoaded()) return;
       if (status.didJustFinish || (totalSec > 0 && currentSec >= totalSec - 0.15)) {
         player.seekTo(0).catch(() => {});
+      }
+      activeStopper = pauseSelf;
+      if (rate !== 1) {
+        try {
+          player.setPlaybackRate(rate);
+        } catch {
+          // ignore
+        }
       }
       player.play();
     }
@@ -50,15 +101,17 @@ export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: Voi
   function cycleSpeed() {
     const next: 1 | 1.5 | 2 = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
     setRate(next);
-    try {
-      player.setPlaybackRate(next);
-    } catch {
-      // ignore if unsupported
+    if (loadedUriRef.current) {
+      try {
+        player.setPlaybackRate(next);
+      } catch {
+        // ignore if unsupported
+      }
     }
   }
 
   function seekToBar(index: number) {
-    if (!totalSec) return;
+    if (!totalSec || !ensureLoaded()) return;
     const target = (index / bars.length) * totalSec;
     player.seekTo(target).catch(() => {});
   }

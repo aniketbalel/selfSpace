@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FileText, HardDrive, Mic, RefreshCw, Trash2, X } from 'lucide-react-native';
 import { useTaskChat } from '../context/TaskChatContext';
 import { formatBytes } from '../lib/helpers';
@@ -19,6 +20,7 @@ interface StorageAnalyzerModalProps {
 }
 
 export function StorageAnalyzerModal({ visible, onClose }: StorageAnalyzerModalProps) {
+  const insets = useSafeAreaInsets();
   const { palette, getStorageReport, deleteMessagesBulk, toast } = useTaskChat();
   const [report, setReport] = useState<StorageReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -61,7 +63,12 @@ export function StorageAnalyzerModal({ visible, onClose }: StorageAnalyzerModalP
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 bg-black/60 justify-end">
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
           className="rounded-t-3xl max-h-[90%]"
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">

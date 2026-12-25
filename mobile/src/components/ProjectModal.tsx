@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Trash2, X } from 'lucide-react-native';
 import { PROJECT_COLORS, PROJECT_ICONS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
@@ -31,6 +32,7 @@ export function ProjectModal({
   onClose,
   onDeleted,
 }: ProjectModalProps) {
+  const insets = useSafeAreaInsets();
   const { palette, categories, createProject, updateProject, deleteProject, clearProjectMessages, toast } =
     useTaskChat();
   const [name, setName] = useState('');
@@ -142,11 +144,16 @@ export function ProjectModal({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 bg-black/60 justify-end"
       >
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
           className="rounded-t-3xl max-h-[90%]"
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">

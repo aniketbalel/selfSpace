@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as Notifications from 'expo-notifications';
-import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
+import { Image, NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { messageIdToNotificationId, uuid } from './helpers';
 import type { Message, RemindType, SharedPayload } from './types';
 
@@ -307,25 +307,47 @@ export async function drainPendingNativeAlarmActions(): Promise<NativeAlarmActio
   }
 }
 
+const handledNotifIds = new Set<string>();
+
+function parseNotificationResponse(
+  response: Notifications.NotificationResponse | null | undefined
+): NativeAlarmAction | null {
+  const data = response?.notification?.request?.content?.data as any;
+  if (!data?.messageId) return null;
+  const reqId = response?.notification?.request?.identifier || '';
+  const actionId = response?.actionIdentifier || '';
+  const dedupeKey = `${reqId}:${actionId}`;
+  if (reqId && handledNotifIds.has(dedupeKey)) return null;
+  if (reqId) handledNotifIds.add(dedupeKey);
+  if (actionId === 'done') {
+    return { action: 'done', messageId: String(data.messageId), projectId: data.projectId };
+  }
+  if (actionId === 'snooze') {
+    return {
+      action: 'snooze',
+      messageId: String(data.messageId),
+      projectId: data.projectId,
+      snoozeUntilMs: Date.now() + 15 * 60 * 1000,
+    };
+  }
+  return { action: 'open', messageId: String(data.messageId), projectId: data.projectId };
+}
+
+export async function drainLastNotificationResponse(): Promise<NativeAlarmAction | null> {
+  try {
+    const response = await Notifications.getLastNotificationResponseAsync();
+    return parseNotificationResponse(response);
+  } catch {
+    return null;
+  }
+}
+
 export function subscribeNotificationActions(
   onAction: (action: NativeAlarmAction) => void
 ): () => void {
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = response?.notification?.request?.content?.data as any;
-    if (!data?.messageId) return;
-    const actionId = response.actionIdentifier;
-    if (actionId === 'done') {
-      onAction({ action: 'done', messageId: String(data.messageId), projectId: data.projectId });
-    } else if (actionId === 'snooze') {
-      onAction({
-        action: 'snooze',
-        messageId: String(data.messageId),
-        projectId: data.projectId,
-        snoozeUntilMs: Date.now() + 15 * 60 * 1000,
-      });
-    } else {
-      onAction({ action: 'open', messageId: String(data.messageId), projectId: data.projectId });
-    }
+    const act = parseNotificationResponse(response);
+    if (act) onAction(act);
   });
   return () => sub.remove();
 }
@@ -376,18 +398,40 @@ export interface CompressedImageResult {
   height: number;
 }
 
+function getImageDimensions(uri: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    Image.getSize(
+      uri,
+      (width, height) => resolve({ width, height }),
+      () => resolve({ width: 0, height: 0 })
+    );
+  });
+}
+
 export async function compressImageUri(
   uri: string,
   originalName = 'photo.jpg',
   maxDim = 1600,
-  compress = 0.78
+  compress = 0.78,
+  knownDims?: { width?: number; height?: number }
 ): Promise<CompressedImageResult> {
   try {
-    const result = await ImageManipulator.manipulateAsync(
-      uri,
-      [{ resize: { width: maxDim } }],
-      { compress, format: ImageManipulator.SaveFormat.JPEG }
-    );
+    const dims =
+      knownDims?.width && knownDims?.height && knownDims.width > 0 && knownDims.height > 0
+        ? { width: knownDims.width, height: knownDims.height }
+        : await getImageDimensions(uri);
+    const actions: ImageManipulator.Action[] =
+      dims.width > maxDim || dims.height > maxDim
+        ? [
+            dims.width >= dims.height
+              ? { resize: { width: maxDim } }
+              : { resize: { height: maxDim } },
+          ]
+        : [];
+    const result = await ImageManipulator.manipulateAsync(uri, actions, {
+      compress,
+      format: ImageManipulator.SaveFormat.JPEG,
+    });
     const info = await FileSystem.getInfoAsync(result.uri).catch(() => null);
     const size = info && 'size' in info && typeof info.size === 'number' ? info.size : 0;
     const baseName = originalName.replace(/\.[^.]+$/, '') || 'photo';

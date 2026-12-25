@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Eye, EyeOff, Trash2, X } from 'lucide-react-native';
 import { CATEGORY_ICONS, PROJECT_COLORS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
@@ -23,6 +24,7 @@ interface CategoryModalProps {
 }
 
 export function CategoryModal({ visible, editingCategory, onClose }: CategoryModalProps) {
+  const insets = useSafeAreaInsets();
   const { palette, hiddenCategoryIds, createCategory, updateCategory, deleteCategory, toast } =
     useTaskChat();
   const [name, setName] = useState('');
@@ -101,11 +103,16 @@ export function CategoryModal({ visible, editingCategory, onClose }: CategoryMod
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 bg-black/60 justify-end"
       >
         <View
-          style={{ backgroundColor: palette.bgModal, borderColor: palette.borderSubtle, borderTopWidth: 1 }}
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
           className="rounded-t-3xl max-h-[88%]"
         >
           <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">

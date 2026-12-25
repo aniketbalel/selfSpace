@@ -12,6 +12,9 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTaskChat } from '../context/TaskChatContext';
+import { ReminderModal } from './ReminderModal';
 import {
   AlarmClock,
   Check,
@@ -77,7 +80,10 @@ export function MessageCard({
   onOpenProject,
   onToast,
 }: MessageCardProps) {
+  const insets = useSafeAreaInsets();
+  const { getRemindTypeForMessage } = useTaskChat();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content || '');
@@ -486,8 +492,9 @@ export function MessageCard({
               backgroundColor: palette.bgModal,
               borderColor: palette.borderSubtle,
               borderTopWidth: 1,
+              paddingBottom: Math.max(insets.bottom, 20),
             }}
-            className="rounded-t-3xl p-4 pb-7"
+            className="rounded-t-3xl p-4"
           >
             <View className="w-10 h-1 rounded-full bg-slate-500/40 self-center mb-3" />
 
@@ -554,6 +561,19 @@ export function MessageCard({
                 <SmilePlus size={18} color={palette.textPrimary} />
                 <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
                   Add Sticker / Tag
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  setReminderModalOpen(true);
+                }}
+                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+              >
+                <AlarmClock size={18} color="#f59e0b" />
+                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                  {message.remind_at ? 'Edit / Clear Reminder' : 'Set Reminder / Alarm'}
                 </Text>
               </Pressable>
 
@@ -710,6 +730,21 @@ export function MessageCard({
           </View>
         </Modal>
       ) : null}
+      <ReminderModal
+        visible={reminderModalOpen}
+        initialRemindAt={message.remind_at || null}
+        initialRemindType={getRemindTypeForMessage(message.id)}
+        title={message.remind_at ? 'Edit Reminder' : 'Set Reminder'}
+        onSave={(nextIso, nextType) => {
+          onUpdate(message.id, {
+            remind_at: nextIso,
+            reminded_at: null,
+            remind_type: nextType,
+          });
+          onToast?.(nextIso ? 'Reminder updated' : 'Reminder cleared');
+        }}
+        onClose={() => setReminderModalOpen(false)}
+      />
     </Pressable>
   );
 }
