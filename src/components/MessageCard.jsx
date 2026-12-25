@@ -42,6 +42,8 @@ import StickerPicker from './StickerPicker.jsx';
 import VoicePlayer from './VoicePlayer.jsx';
 import StatusIcon from './StatusIcon.jsx';
 import { convertHeicBlobToJpeg, isHeicFile } from '../lib/imageCompress.js';
+import { extractFirstUrl } from '../lib/superFeatures.js';
+import LinkPreviewCard from './LinkPreviewCard.jsx';
 import {
   ensureNativeNotificationPermission,
   getMessageRemindType,
@@ -55,6 +57,8 @@ export default function MessageCard({
   stickers = [],
   theme = 'dark',
   showProjectBadge = false,
+  linkMeta,
+  onUpdateLinkMeta,
   onJumpToProject,
   onJumpToMessage,
   onReply,
@@ -396,6 +400,20 @@ export default function MessageCard({
             )}
           </>
         )}
+
+        {/* Rich Link Preview Card (Reels, YouTube, Amazon, Flipkart, Web) */}
+        {!editing && message.content && message.type !== 'voice' && (() => {
+          const firstUrl = extractFirstUrl(message.content);
+          if (!firstUrl) return null;
+          return (
+            <LinkPreviewCard
+              url={firstUrl}
+              meta={linkMeta}
+              compact
+              onChangeMeta={onUpdateLinkMeta ? (next) => onUpdateLinkMeta(message.id, next) : undefined}
+            />
+          );
+        })()}
 
         {/* Sub-Checklist Items */}
         {Array.isArray(message.checklist) && message.checklist.length > 0 && (

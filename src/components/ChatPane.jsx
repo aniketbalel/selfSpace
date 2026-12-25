@@ -60,6 +60,7 @@ export default function ChatPane({
   onDeleteProject,
   onBulkDeleteMessages,
   onBulkMarkDone,
+  onUpdateLinkMeta,
   onSendMessage,
   onUpdateMessage,
   onToggleReaction,
@@ -640,6 +641,8 @@ export default function ChatPane({
                       projects={projects}
                       stickers={stickers}
                       theme={theme}
+                      linkMeta={wallpaperPrefs?.linkMeta?.[msg.id]}
+                      onUpdateLinkMeta={onUpdateLinkMeta}
                       onJumpToMessage={jumpToMessage}
                       onReply={(m) => setReplyTo(m)}
                       onUpdate={onUpdateMessage}

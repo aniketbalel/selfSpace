@@ -634,3 +634,44 @@ test('19. Wallpaper storageKey and customUrl block traversal and CSS/URL injecti
     assert.equal(layers.backgroundStyle.backgroundImage, undefined);
   }
 });
+
+test('23. superFeatures classify links, parse expenses, and compute habit streaks/next occurrence', async () => {
+  const {
+    classifyUrl,
+    extractFirstUrl,
+    extractYouTubeId,
+    parseExpenseFromText,
+    computeHabitStreak,
+    computeNextHabitOccurrence,
+    normalizeLinkMetaMap,
+    todayDateKey,
+  } = await import('../src/lib/superFeatures.js');
+
+  assert.equal(extractFirstUrl('Check this https://youtu.be/dQw4w9WgXcQ!'), 'https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(extractYouTubeId('https://www.youtube.com/shorts/qTwG-2Xf123'), 'qTwG-2Xf123');
+  const yt = classifyUrl('https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(yt.site, 'youtube');
+  assert.equal(yt.thumbnailUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+  assert.equal(classifyUrl('https://www.instagram.com/reel/Cx123/').label, 'IG Reel');
+  assert.equal(classifyUrl('https://www.amazon.in/dp/B09G9FPHY6').site, 'amazon');
+  assert.equal(classifyUrl('https://www.flipkart.com/item/p/123').site, 'flipkart');
+
+  const exp = parseExpenseFromText('₹450 lunch');
+  assert.equal(exp.amount, 450);
+  assert.equal(exp.currency, '₹');
+  assert.equal(exp.category, 'food');
+  assert.equal(parseExpenseFromText('1200/- petrol').category, 'travel');
+  assert.equal(parseExpenseFromText('just a normal task'), null);
+
+  const meta = normalizeLinkMetaMap({
+    m1: { tag: 'to_buy', price: '₹1,299' },
+    m2: { tag: 'invalid_tag' },
+  });
+  assert.deepEqual(meta, { m1: { tag: 'to_buy', price: '₹1,299' } });
+
+  const today = new Date('2026-12-25T10:00:00');
+  const yesterday = new Date('2026-12-24T10:00:00');
+  assert.equal(computeHabitStreak([todayDateKey(yesterday), todayDateKey(today)], today), 2);
+  const next = computeNextHabitOccurrence({ enabled: true, schedule: 'daily', time: '09:00' }, today);
+  assert.equal(next.getDate(), 26);
+});

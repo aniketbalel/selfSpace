@@ -724,6 +724,48 @@ export default function App() {
     });
   }, [theme, wallpaperPrefs, handleSaveWallpaperPrefs]);
 
+  const handleUpdateLinkMeta = useCallback(
+    (messageId, meta) => {
+      const cur = { ...(wallpaperPrefsRef.current?.linkMeta || {}) };
+      if (!meta?.tag && !meta?.price) {
+        delete cur[messageId];
+      } else {
+        cur[messageId] = {
+          ...(meta.tag ? { tag: meta.tag } : {}),
+          ...(meta.price ? { price: meta.price } : {}),
+        };
+      }
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        linkMeta: cur,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleSaveHabits = useCallback(
+    (nextHabits) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        habits: nextHabits,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleSaveExpenses = useCallback(
+    (nextExpenses) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        expenses: nextExpenses,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
   const syncAuthAndWorkspace = useCallback(
     async (showCloudPromptIfNeeded = false, { timeoutMs = 0 } = {}) => {
       const store = manager.getStore();
@@ -2207,6 +2249,13 @@ export default function App() {
             hiddenProjectIds={wallpaperPrefs.hiddenProjectIds || []}
             folderProjectIds={wallpaperPrefs.folderProjectIds || []}
             projects={activeProjects}
+            allMessages={allMessagesForMeta}
+            linkMeta={wallpaperPrefs.linkMeta || {}}
+            habits={wallpaperPrefs.habits || []}
+            expenses={wallpaperPrefs.expenses || []}
+            onUpdateLinkMeta={handleUpdateLinkMeta}
+            onSaveHabits={handleSaveHabits}
+            onSaveExpenses={handleSaveExpenses}
             archivedProjects={archivedProjects}
             activeView={activeView}
             smartCounts={smartCounts}
@@ -2287,6 +2336,7 @@ export default function App() {
               onDeleteProject={handleDeleteProject}
               onBulkDeleteMessages={handleDeleteMediaMessages}
               onBulkMarkDone={handleBulkMarkDone}
+              onUpdateLinkMeta={handleUpdateLinkMeta}
               onSendMessage={handleSendMessage}
               onUpdateMessage={handleUpdateMessage}
               onToggleReaction={handleToggleReaction}

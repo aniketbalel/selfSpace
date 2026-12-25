@@ -15,6 +15,7 @@ import {
   FolderPlus,
   Link2,
   Lock,
+  MessageSquare,
   Mic,
   MoreHorizontal,
   Pin,
@@ -24,9 +25,11 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { formatDurationMs, formatTime } from '../lib/constants.js';
+import { WebExpensesPanel, WebHabitsPanel, WebLinksBoard } from './SuperHubViews.jsx';
 
 const ACTIVE_CAT_TAB_KEY = 'taskchat_active_category_tab_v1';
 
@@ -46,6 +49,13 @@ export default function Sidebar({
   hiddenProjectIds = [],
   folderProjectIds = [],
   projects = [],
+  allMessages = [],
+  linkMeta = {},
+  habits = [],
+  expenses = [],
+  onUpdateLinkMeta,
+  onSaveHabits,
+  onSaveExpenses,
   archivedProjects = [],
   activeView,
   onSelectProject,
@@ -64,6 +74,7 @@ export default function Sidebar({
   onLockNow,
   smartCounts = {},
 }) {
+  const [hubMode, setHubMode] = useState('chats');
   const [filterText, setFilterText] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -497,10 +508,10 @@ export default function Sidebar({
           <img
             src="/icon.svg"
             alt="TaskChat"
-            className="w-9 h-9 rounded-xl shadow-sm shrink-0"
+            className="w-10 h-10 md:w-9 md:h-9 rounded-xl shadow-sm shrink-0"
           />
           <div className="min-w-0">
-            <h1 className="text-[16px] md:text-[15px] font-bold text-[var(--text-primary)] leading-tight truncate">
+            <h1 className="text-[20px] md:text-[15px] font-bold text-[var(--text-primary)] leading-tight tracking-tight truncate">
               TaskChat
             </h1>
             <button
@@ -639,6 +650,54 @@ export default function Sidebar({
         </div>
       </div>
 
+      {/* Compact Amazon/Flipkart-Style Top Mode Switcher */}
+      <div className="px-3 py-1.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)]">
+        <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
+          {[
+            { id: 'chats', label: 'Chats', Icon: MessageSquare },
+            { id: 'links', label: 'Links', Icon: Link2 },
+            { id: 'habits', label: 'Habits', Icon: AlarmClock },
+            { id: 'spend', label: 'Spend', Icon: Wallet },
+          ].map(({ id, label, Icon }) => {
+            const active = hubMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setHubMode(id)}
+                className={`flex items-center justify-center gap-1 py-1.5 rounded-[10px] text-[11px] font-bold transition cursor-pointer ${
+                  active
+                    ? 'bg-[var(--bg-modal)] text-[var(--text-primary)] border border-emerald-500/50 shadow-xs'
+                    : 'text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--fg-emerald)]' : 'text-[var(--text-muted)]'}`} />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {hubMode === 'links' ? (
+        <WebLinksBoard
+          messages={allMessages}
+          projects={projects}
+          linkMeta={linkMeta}
+          onUpdateLinkMeta={onUpdateLinkMeta}
+          onOpenProject={(projectId) => onSelectProject(projectId)}
+        />
+      ) : hubMode === 'habits' ? (
+        <WebHabitsPanel habits={habits} onSaveHabits={onSaveHabits} />
+      ) : hubMode === 'spend' ? (
+        <WebExpensesPanel
+          expenses={expenses}
+          messages={allMessages}
+          projects={projects}
+          onSaveExpenses={onSaveExpenses}
+        />
+      ) : (
+      <>
       {/* Search Bar (Desktop always visible WhatsApp Web pill; Mobile collapsible) */}
       <div
         className={`${
@@ -674,10 +733,10 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Mobile summary strip + Smart Views dropdown (matches Android app) */}
+      {/* Mobile summary strip + Smart Views dropdown (matches Android app: right under category bar) */}
       <div
         ref={mobileSmartRef}
-        className="relative px-3 py-2 border-b border-[var(--border-subtle)] md:hidden space-y-2"
+        className="relative px-3.5 py-2 md:hidden space-y-2 order-none"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] font-medium text-[var(--text-secondary)]">
@@ -991,42 +1050,48 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* WhatsApp-Style Category Filter Bar + Dropdown Manager */}
+        {/* WhatsApp-Style Category Filter Bar + Dropdown Manager (exact match to Android app on mobile) */}
         <div
           ref={catDropdownRef}
           className="relative px-3 py-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5"
         >
-          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             <button
               type="button"
               onClick={() => selectCategoryTab('all')}
-              className={`shrink-0 px-2.5 py-1 rounded-lg border text-xs transition cursor-pointer ${
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 md:px-2.5 md:py-1 rounded-full md:rounded-lg border text-xs transition cursor-pointer ${
                 resolvedCategoryTab === 'all'
-                  ? 'bg-emerald-500/18 border-emerald-500/35 text-[var(--fg-emerald)] font-semibold'
-                  : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-[var(--fg-emerald)] font-semibold'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] md:bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
               }`}
             >
-              All
+              <span>All</span>
+              <span className="text-[11px] opacity-80 tabular-nums font-semibold">
+                {visibleInAllCount}
+              </span>
             </button>
 
             {categories.map((cat) => {
               const stats = categoryCounts.counts.get(cat.id) || { pending: 0, total: 0 };
               const active = resolvedCategoryTab === cat.id;
+              const isHidden = hiddenCatSet.has(cat.id);
               return (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => selectCategoryTab(cat.id)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition cursor-pointer ${
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 md:px-2.5 md:py-1 rounded-full md:rounded-lg border text-xs transition cursor-pointer ${
                     active
-                      ? 'bg-emerald-500/18 border-emerald-500/35 text-[var(--fg-emerald)] font-semibold'
-                      : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-[var(--fg-emerald)] font-semibold'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] md:bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
                   }`}
                 >
+                  <span className="text-xs leading-none md:hidden">{cat.icon || '📂'}</span>
                   <span className="truncate max-w-[130px]">{cat.name}</span>
-                  {stats.pending > 0 && (
-                    <span className="text-[11px] opacity-85 tabular-nums font-semibold">
-                      {stats.pending}
+                  {isHidden && <EyeOff className="w-3 h-3 text-amber-500 shrink-0" title="Hidden from All tab" />}
+                  {stats.total > 0 && (
+                    <span className="text-[11px] opacity-80 tabular-nums font-semibold">
+                      {stats.total}
                     </span>
                   )}
                 </button>
@@ -1037,20 +1102,28 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => selectCategoryTab('general')}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition cursor-pointer ${
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 md:px-2.5 md:py-1 rounded-full md:rounded-lg border text-xs transition cursor-pointer ${
                   resolvedCategoryTab === 'general'
-                    ? 'bg-emerald-500/18 border-emerald-500/35 text-[var(--fg-emerald)] font-semibold'
-                    : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-[var(--fg-emerald)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] md:bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
                 }`}
               >
                 <span>General</span>
-                {categoryCounts.generalPending > 0 && (
-                  <span className="text-[11px] opacity-85 tabular-nums font-semibold">
-                    {categoryCounts.generalPending}
-                  </span>
-                )}
+                <span className="text-[11px] opacity-80 tabular-nums font-semibold">
+                  {categoryCounts.generalTotal}
+                </span>
               </button>
             )}
+
+            {/* Dashed + Category Chip (matches Android app) */}
+            <button
+              type="button"
+              onClick={() => onNewCategory()}
+              className="md:hidden shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-dashed border-[var(--border-subtle)] bg-[var(--bg-bubble)] text-[var(--fg-emerald)] text-xs font-semibold cursor-pointer"
+            >
+              <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Category</span>
+            </button>
           </div>
 
           <button
@@ -1065,10 +1138,10 @@ export default function Sidebar({
             title="Select or manage categories"
             aria-label="Category dropdown"
             aria-expanded={catDropdownOpen}
-            className={`relative z-40 w-8 h-8 md:w-7 md:h-7 rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer touch-manipulation ${
+            className={`relative z-40 w-8 h-8 md:w-7 md:h-7 rounded-full md:rounded-lg border flex items-center justify-center shrink-0 transition cursor-pointer touch-manipulation ${
               catDropdownOpen
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-[var(--fg-emerald)]'
-                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] md:bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             <ChevronDown
@@ -1374,6 +1447,8 @@ export default function Sidebar({
       >
         <Plus className={`w-6 h-6 stroke-[2.5] transition-transform ${createMenuOpen ? 'rotate-45' : ''}`} />
       </button>
+      </>
+      )}
     </aside>
   );
 }

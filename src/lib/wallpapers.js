@@ -1,4 +1,5 @@
 import { isValidSupabaseUrl } from './helpers.js';
+import { normalizeExpenses, normalizeHabits, normalizeLinkMetaMap } from './superFeatures.js';
 
 export const APP_PREFS_ID = 'wallpaper_prefs';
 export const WALLPAPER_LOCAL_CACHE_KEY = 'taskchat_wallpaper_v1';
@@ -160,6 +161,9 @@ export const DEFAULT_WALLPAPER_PREFS = {
   hiddenCategoryIds: [],
   hiddenProjectIds: [],
   folderProjectIds: [],
+  linkMeta: {},
+  habits: [],
+  expenses: [],
   updatedAt: '',
 };
 
@@ -207,6 +211,9 @@ export function normalizeWallpaperPrefs(raw) {
     hiddenCategoryIds: normalizeHiddenCategoryIds(src.hiddenCategoryIds),
     hiddenProjectIds: normalizeHiddenCategoryIds(src.hiddenProjectIds),
     folderProjectIds: normalizeHiddenCategoryIds(src.folderProjectIds),
+    linkMeta: normalizeLinkMetaMap(src.linkMeta),
+    habits: normalizeHabits(src.habits),
+    expenses: normalizeExpenses(src.expenses),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -223,6 +230,9 @@ export function serializeAppPrefsRow(prefs) {
     hiddenCategoryIds: norm.hiddenCategoryIds,
     hiddenProjectIds: norm.hiddenProjectIds,
     folderProjectIds: norm.folderProjectIds,
+    linkMeta: norm.linkMeta || {},
+    habits: norm.habits || [],
+    expenses: norm.expenses || [],
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -317,6 +327,9 @@ export function saveCachedWallpaperPrefs(prefs) {
         hiddenCategoryIds: norm.hiddenCategoryIds,
         hiddenProjectIds: norm.hiddenProjectIds,
         folderProjectIds: norm.folderProjectIds,
+        linkMeta: norm.linkMeta || {},
+        habits: norm.habits || [],
+        expenses: norm.expenses || [],
         updatedAt: norm.updatedAt,
       })
     );
