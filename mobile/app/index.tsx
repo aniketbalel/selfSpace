@@ -6,9 +6,10 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   AlarmClock,
@@ -16,10 +17,9 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Cloud,
   EyeOff,
   FolderPlus,
-  LayoutGrid,
+  Link2,
   Lock,
   Mic,
   MoreHorizontal,
@@ -27,7 +27,9 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Star,
+  X,
 } from 'lucide-react-native';
 import { CategoryModal } from '../src/components/CategoryModal';
 import { CloudSyncModal } from '../src/components/CloudSyncModal';
@@ -38,14 +40,16 @@ import { StorageAnalyzerModal } from '../src/components/StorageAnalyzerModal';
 import { TaskChatLogo } from '../src/components/TaskChatLogo';
 import { WallpaperModal } from '../src/components/WallpaperModal';
 import { useTaskChat } from '../src/context/TaskChatContext';
-import { formatTime } from '../src/lib/constants';
-import { computeSmartViewMessages, formatProjectSubtitle } from '../src/lib/helpers';
+import { formatDurationMs, formatTime } from '../src/lib/constants';
+import { computeSmartViewMessages } from '../src/lib/helpers';
 import type { Category, Project, SmartViewType } from '../src/lib/types';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     palette,
+    isLight,
     isCloud,
     online,
     syncing,
@@ -64,6 +68,8 @@ export default function HomeScreen() {
   } = useTaskChat();
 
   const [selectedCat, setSelectedCat] = useState<string>('all');
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const [filterQuery, setFilterQuery] = useState('');
   const [smartMenuOpen, setSmartMenuOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [catDropdownOpen, setCatDropdownOpen] = useState(false);
@@ -78,6 +84,8 @@ export default function HomeScreen() {
   const [projModalOpen, setProjModalOpen] = useState(false);
   const [editingProj, setEditingProj] = useState<Project | null>(null);
 
+  const hiddenSet = useMemo(() => new Set(hiddenCategoryIds), [hiddenCategoryIds]);
+
   const smartCounts = useMemo(
     () => ({
       pending: computeSmartViewMessages('pending', projects, allMessages).length,
@@ -90,8 +98,16 @@ export default function HomeScreen() {
 
   const totalSmart = smartCounts.pending + smartCounts.reminders;
 
+  const visibleInAllCount = useMemo(
+    () =>
+      projects.filter(
+        (p) => !p.is_archived && (!p.category_id || !hiddenSet.has(p.category_id))
+      ).length,
+    [projects, hiddenSet]
+  );
+
   const activeProjects = useMemo(() => {
-    const hiddenSet = new Set(hiddenCategoryIds);
+    const q = filterQuery.trim().toLowerCase();
     return projects
       .filter((p) => !p.is_archived)
       .filter((p) => {
@@ -100,10 +116,28 @@ export default function HomeScreen() {
         }
         if (selectedCat === 'none') return !p.category_id;
         return p.category_id === selectedCat;
+      })
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          (p.description || '').toLowerCase().includes(q) ||
+          (p.last_message?.content || '').toLowerCase().includes(q)
+        );
       });
-  }, [projects, selectedCat, hiddenCategoryIds]);
+  }, [projects, selectedCat, hiddenSet, filterQuery]);
 
   const archivedProjects = useMemo(() => projects.filter((p) => p.is_archived), [projects]);
+
+  const statusColor = isCloud ? (online ? palette.fgEmerald : '#F59E0B') : palette.fgSky;
+  const statusLabel =
+    pendingOutboxCount > 0
+      ? `${pendingOutboxCount} queued offline`
+      : isCloud
+        ? online
+          ? 'Cloud synced'
+          : 'Offline cache'
+        : 'Local mode';
 
   function openSmart(view: SmartViewType) {
     setSmartMenuOpen(false);
@@ -162,296 +196,402 @@ export default function HomeScreen() {
     ]);
   }
 
+  function renderSubtitle(p: Project) {
+    const last = p.last_message;
+    if (!last) {
+      return (
+        <Text style={{ color: palette.textMuted }} className="text-[13px]" numberOfLines={1}>
+          {p.description || 'No tasks yet — tap to start'}
+        </Text>
+      );
+    }
+    if (last.type === 'voice') {
+      const dur = formatDurationMs(last.duration_ms);
+      return (
+        <View className="flex-row items-center gap-1 flex-1 min-w-0">
+          <Mic size={13} color={palette.fgEmerald} />
+          <Text
+            style={{ color: palette.textSecondary }}
+            className="text-[13px] flex-1"
+            numberOfLines={1}
+          >
+            {last.content ? `${dur} · ${last.content}` : `Voice note · ${dur}`}
+          </Text>
+        </View>
+      );
+    }
+    const isLink = /https?:\/\//i.test(last.content || '');
+    if (isLink) {
+      return (
+        <View className="flex-row items-center gap-1 flex-1 min-w-0">
+          <Link2 size={13} color={palette.fgEmerald} />
+          <Text
+            style={{ color: palette.textSecondary }}
+            className="text-[13px] flex-1"
+            numberOfLines={1}
+          >
+            {last.content.replace(/^https?:\/\//i, '')}
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <Text
+        style={{ color: palette.textSecondary }}
+        className="text-[13px] flex-1"
+        numberOfLines={1}
+      >
+        {last.type === 'file'
+          ? `📎 ${last.attachment_name || 'Attachment'}${last.content ? ` · ${last.content}` : ''}`
+          : last.content}
+      </Text>
+    );
+  }
+
   function renderProject({ item: p }: { item: Project }) {
     const total = p.total_tasks || 0;
     const done = p.done_count || 0;
     const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
     const pending = p.pending_count || 0;
     const due = p.due_count || 0;
-    const subtitle = formatProjectSubtitle(p);
+    const isEmpty = !p.last_message && total === 0;
+    const isAllDone = total > 0 && done === total;
+
+    const cardBg = isEmpty
+      ? isLight
+        ? '#EEF6EE'
+        : '#161D19'
+      : isLight
+        ? '#FFFFFF'
+        : '#1A211D';
+
+    const cardBorder =
+      due > 0
+        ? '#F59E0B'
+        : p.is_pinned
+          ? palette.fgEmerald
+          : palette.borderSubtle;
+
+    const timeColor =
+      due > 0
+        ? isLight
+          ? '#B45309'
+          : '#F59E0B'
+        : p.is_pinned
+          ? palette.fgEmerald
+          : palette.textMuted;
+
+    const progressColor =
+      due > 0
+        ? '#F59E0B'
+        : isAllDone
+          ? palette.fgEmerald
+          : p.color || '#10B981';
 
     return (
       <Pressable
         onPress={() => router.push(`/chat/${p.id}` as any)}
         onLongPress={() => showProjectActions(p)}
-        style={{
-          backgroundColor: palette.bgSidebar,
-          borderColor: palette.borderSubtle,
-          borderLeftColor: p.color || palette.accent,
+        style={({ pressed }) => ({
+          backgroundColor: pressed ? palette.bgHover : cardBg,
+          borderColor: cardBorder,
           borderWidth: 1,
-          borderLeftWidth: 3.5,
-        }}
-        className="mx-3 mb-2 rounded-2xl p-3 flex-row items-center gap-3"
+        })}
+        className="mx-4 mb-2.5 rounded-2xl p-3.5"
       >
-        <View
-          style={{ backgroundColor: `${p.color || '#10b981'}22` }}
-          className="w-11 h-11 rounded-full items-center justify-center"
-        >
-          <Text className="text-xl">{p.icon || '📁'}</Text>
-        </View>
-
-        <View className="flex-1 min-w-0">
-          <View className="flex-row items-center justify-between gap-2">
-            <View className="flex-row items-center gap-1.5 flex-1">
-              {p.is_pinned ? <Pin size={12} color={palette.accent} /> : null}
-              <Text
-                style={{ color: palette.textPrimary }}
-                className="text-[15px] font-bold flex-shrink"
-                numberOfLines={1}
-              >
-                {p.name}
-              </Text>
-            </View>
-            <Text style={{ color: palette.textMuted }} className="text-[10px]">
-              {p.last_message?.created_at ? formatTime(p.last_message.created_at) : ''}
-            </Text>
+        <View className="flex-row items-start gap-3">
+          <View
+            style={{
+              backgroundColor:
+                due > 0
+                  ? isLight
+                    ? '#FEF3C7'
+                    : '#3B2806'
+                  : `${p.color || '#10B981'}26`,
+            }}
+            className="w-11 h-11 rounded-full items-center justify-center shrink-0"
+          >
+            <Text className="text-xl">{p.icon || '📁'}</Text>
           </View>
 
-          <View className="flex-row items-center justify-between gap-2 mt-0.5">
-            <Text
-              style={{ color: palette.textSecondary }}
-              className="text-xs flex-1"
-              numberOfLines={1}
-            >
-              {subtitle}
-            </Text>
-            {pending > 0 ? (
-              <View
-                style={{ backgroundColor: due > 0 ? '#f59e0b' : palette.accent }}
-                className="min-w-[20px] h-5 px-1.5 rounded-full items-center justify-center"
-              >
-                <Text className="text-white text-[10px] font-bold">{pending}</Text>
+          <View className="flex-1 min-w-0">
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
+                {p.is_pinned ? <Pin size={12} color={palette.fgEmerald} /> : null}
+                <Text
+                  style={{ color: palette.textPrimary }}
+                  className="text-[16px] font-semibold flex-shrink"
+                  numberOfLines={1}
+                >
+                  {p.name}
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-1.5 shrink-0">
+                {p.last_message?.created_at ? (
+                  <Text
+                    style={{ color: timeColor, fontVariant: ['tabular-nums'] }}
+                    className="text-[11px] font-medium"
+                  >
+                    {formatTime(p.last_message.created_at)}
+                  </Text>
+                ) : null}
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    showProjectActions(p);
+                  }}
+                  hitSlop={10}
+                  className="p-0.5"
+                >
+                  <MoreHorizontal size={16} color={palette.textMuted} />
+                </Pressable>
+              </View>
+            </View>
+
+            <View className="flex-row items-center justify-between gap-2 mt-1">
+              {renderSubtitle(p)}
+              {pending > 0 ? (
+                <View
+                  style={{
+                    backgroundColor: due > 0 ? '#F59E0B' : '#10B981',
+                  }}
+                  className="min-w-[22px] h-[22px] px-1.5 rounded-full items-center justify-center shrink-0"
+                >
+                  <Text
+                    style={{
+                      color: due > 0 ? '#161D19' : '#00422B',
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="text-[11px] font-bold"
+                  >
+                    {pending}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {total > 0 ? (
+              <View className="flex-row items-center gap-2.5 mt-2.5">
+                <View
+                  style={{ backgroundColor: isLight ? '#DDE4DD' : '#2F3632' }}
+                  className="flex-1 h-1.5 rounded-full overflow-hidden"
+                >
+                  <View
+                    style={{
+                      width: `${pct}%`,
+                      height: '100%',
+                      backgroundColor: progressColor,
+                      borderRadius: 99,
+                    }}
+                  />
+                </View>
+                <Text
+                  style={{
+                    color: isAllDone ? palette.fgEmerald : palette.textSecondary,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                  className="text-[11px] font-semibold"
+                >
+                  {done}/{total}
+                </Text>
               </View>
             ) : null}
           </View>
-
-          {total > 0 ? (
-            <View className="flex-row items-center gap-2 mt-2">
-              <View
-                style={{ backgroundColor: palette.bgActive }}
-                className="flex-1 h-1.5 rounded-full overflow-hidden"
-              >
-                <View
-                  style={{
-                    width: `${pct}%`,
-                    height: '100%',
-                    backgroundColor: p.color || palette.accent,
-                    borderRadius: 99,
-                  }}
-                />
-              </View>
-              <Text style={{ color: palette.textMuted }} className="text-[10px] font-semibold">
-                {done}/{total}
-              </Text>
-            </View>
-          ) : null}
         </View>
-
-        <Pressable
-          onPress={(e) => {
-            e.stopPropagation?.();
-            showProjectActions(p);
-          }}
-          hitSlop={10}
-          className="p-1"
-        >
-          <MoreHorizontal size={18} color={palette.textSecondary} />
-        </Pressable>
       </Pressable>
     );
   }
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bgHeader }}>
-      {/* Top App Header */}
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={{ flex: 1, backgroundColor: palette.bgHeader }}
+    >
+      {/* Sticky Header */}
       <View
         style={{
           backgroundColor: palette.bgHeader,
           borderBottomColor: palette.borderSubtle,
           borderBottomWidth: 1,
         }}
-        className="px-3.5 py-2.5 flex-row items-center justify-between gap-2"
+        className="px-4 pt-3 pb-2.5 gap-3"
       >
-        <View className="flex-row items-center gap-2.5 flex-shrink">
-          <TaskChatLogo size={34} />
-          <View className="flex-shrink">
-            <Text style={{ color: palette.textPrimary }} className="text-base font-bold leading-5">
-              TaskChat
-            </Text>
-            <Text style={{ color: palette.textSecondary }} className="text-[10px]" numberOfLines={1}>
-              {pendingOutboxCount > 0 ? `${pendingOutboxCount} queued offline` : 'Personal Tasks'}
-            </Text>
+        {/* Top Row: Brand + Tonal Circular Utility Buttons */}
+        <View className="flex-row items-center justify-between gap-2">
+          <Pressable
+            onPress={() => setCloudOpen(true)}
+            className="flex-row items-center gap-3 flex-shrink"
+          >
+            <TaskChatLogo size={40} />
+            <View className="flex-shrink">
+              <Text
+                style={{ color: palette.textPrimary }}
+                className="text-[22px] font-bold leading-6 tracking-tight"
+              >
+                TaskChat
+              </Text>
+              <View className="flex-row items-center gap-1.5 mt-0.5">
+                <View
+                  style={{ backgroundColor: statusColor }}
+                  className="w-2 h-2 rounded-full"
+                />
+                <Text
+                  style={{ color: palette.textSecondary }}
+                  className="text-[12px] font-medium"
+                  numberOfLines={1}
+                >
+                  {statusLabel}
+                </Text>
+              </View>
+            </View>
+          </Pressable>
+
+          <View className="flex-row items-center gap-1.5">
+            <Pressable
+              onPress={() => {
+                setSearchExpanded((v) => {
+                  if (v) setFilterQuery('');
+                  return !v;
+                });
+              }}
+              style={{
+                backgroundColor: searchExpanded
+                  ? isLight
+                    ? '#B7EBCE'
+                    : '#21523C'
+                  : isLight
+                    ? '#E3EAE3'
+                    : '#242C27',
+              }}
+              className="w-10 h-10 rounded-full items-center justify-center"
+              accessibilityLabel="Search projects"
+            >
+              {searchExpanded ? (
+                <X size={19} color={isLight ? '#006C49' : '#4EDEA3'} />
+              ) : (
+                <Search size={19} color={palette.textSecondary} />
+              )}
+            </Pressable>
+
+            {authRecord?.password_hash ? (
+              <Pressable
+                onPress={lockAppNow}
+                style={{ backgroundColor: isLight ? '#E3EAE3' : '#242C27' }}
+                className="w-10 h-10 rounded-full items-center justify-center"
+                accessibilityLabel="Lock workspace"
+              >
+                <Lock size={18} color={palette.textSecondary} />
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              onPress={() => setSettingsOpen(true)}
+              style={{ backgroundColor: isLight ? '#E3EAE3' : '#242C27' }}
+              className="w-10 h-10 rounded-full items-center justify-center"
+              accessibilityLabel="Settings"
+            >
+              <Settings size={19} color={palette.textSecondary} />
+            </Pressable>
           </View>
         </View>
 
-        <View className="flex-row items-center gap-1.5">
-          <Pressable
-            onPress={() => setCloudOpen(true)}
-            style={{
-              backgroundColor: isCloud
-                ? online
-                  ? 'rgba(16,185,129,0.16)'
-                  : 'rgba(245,158,11,0.16)'
-                : 'rgba(14,165,233,0.14)',
-              borderColor: isCloud
-                ? online
-                  ? 'rgba(16,185,129,0.4)'
-                  : 'rgba(245,158,11,0.4)'
-                : 'rgba(14,165,233,0.35)',
-              borderWidth: 1,
-            }}
-            className="flex-row items-center gap-1 px-2.5 py-1.5 rounded-full"
-          >
-            <Cloud size={12} color={isCloud ? (online ? '#10b981' : '#f59e0b') : '#0ea5e9'} />
-            <Text
-              style={{
-                color: isCloud ? (online ? palette.fgEmerald : palette.fgAmber) : palette.fgSky,
-              }}
-              className="text-[11px] font-bold"
-            >
-              {isCloud ? (online ? 'Cloud' : 'Offline') : 'Local'}
-            </Text>
-          </Pressable>
-
-          <Pressable onPress={() => setSearchOpen(true)} className="p-2" hitSlop={6}>
-            <Search size={19} color={palette.textSecondary} />
-          </Pressable>
-          <Pressable onPress={() => setSettingsOpen(true)} className="p-2" hitSlop={6}>
-            <Settings size={19} color={palette.textSecondary} />
-          </Pressable>
-          {authRecord?.password_hash ? (
-            <Pressable onPress={lockAppNow} className="p-2" hitSlop={6}>
-              <Lock size={18} color={palette.textSecondary} />
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
-
-      {/* Main Content Surface */}
-      <View style={{ flex: 1, backgroundColor: palette.bgApp }}>
-        {/* Compact 3-button row: Category / + Project / Smart Views */}
-        <View className="flex-row items-center gap-2 px-3 pt-2.5 pb-2">
-          <Pressable
-            onPress={() => {
-              setEditingCat(null);
-              setCatModalOpen(true);
-            }}
-            style={{
-              backgroundColor: palette.bgHeader,
-              borderColor: palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="flex-1 flex-row items-center justify-center gap-1 py-2.5 rounded-xl"
-          >
-            <FolderPlus size={14} color={palette.textPrimary} />
-            <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-              Category
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              setEditingProj(null);
-              setProjModalOpen(true);
-            }}
-            style={{ backgroundColor: palette.accent }}
-            className="flex-1 flex-row items-center justify-center gap-1 py-2.5 rounded-xl"
-          >
-            <Plus size={15} color="#fff" />
-            <Text className="text-white text-xs font-bold">Project</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSmartMenuOpen((v) => !v)}
-            style={{
-              backgroundColor: smartMenuOpen ? 'rgba(16,185,129,0.18)' : palette.bgHeader,
-              borderColor: smartMenuOpen ? palette.accent : palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="flex-1 flex-row items-center justify-center gap-1 py-2.5 rounded-xl"
-          >
-            <LayoutGrid size={14} color={smartMenuOpen ? palette.accent : palette.textPrimary} />
-            <Text
-              style={{ color: smartMenuOpen ? palette.accent : palette.textPrimary }}
-              className="text-xs font-bold"
-            >
-              Smart
-            </Text>
-            {totalSmart > 0 ? (
-              <View className="bg-amber-500 px-1.5 rounded-full">
-                <Text className="text-[9px] text-white font-bold">{totalSmart}</Text>
-              </View>
-            ) : null}
-          </Pressable>
-        </View>
-
-        {/* Smart Views 2x2 Dropdown */}
-        {smartMenuOpen ? (
+        {/* Collapsible Search Bar */}
+        {searchExpanded ? (
           <View
             style={{
-              backgroundColor: palette.bgModal,
+              backgroundColor: isLight ? '#E3EAE3' : '#242C27',
               borderColor: palette.borderSubtle,
               borderWidth: 1,
             }}
-            className="mx-3 mb-2 p-2.5 rounded-2xl flex-row flex-wrap gap-2"
+            className="flex-row items-center px-3.5 py-2 rounded-full gap-2"
           >
-            {(
-              [
-                { id: 'pending', label: 'Pending', count: smartCounts.pending, color: '#f59e0b', Icon: Clock },
-                { id: 'reminders', label: 'Reminders', count: smartCounts.reminders, color: '#10b981', Icon: AlarmClock },
-                { id: 'starred', label: 'Starred', count: smartCounts.starred, color: '#eab308', Icon: Star },
-                { id: 'voice', label: 'Voice Notes', count: smartCounts.voice, color: '#0ea5e9', Icon: Mic },
-              ] as const
-            ).map(({ id, label, count, color, Icon }) => (
-              <Pressable
-                key={id}
-                onPress={() => openSmart(id)}
-                style={{
-                  width: '48.4%',
-                  backgroundColor: palette.bgHeader,
-                  borderColor: palette.borderSubtle,
-                  borderWidth: 1,
-                }}
-                className="flex-row items-center justify-between px-3 py-2.5 rounded-xl"
-              >
-                <View className="flex-row items-center gap-2">
-                  <Icon size={15} color={color} />
-                  <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-                    {label}
-                  </Text>
-                </View>
-                <Text style={{ color: palette.textSecondary }} className="text-xs font-bold">
-                  {count}
-                </Text>
+            <Search size={16} color={palette.textMuted} />
+            <TextInput
+              value={filterQuery}
+              onChangeText={setFilterQuery}
+              placeholder="Filter projects or tasks…"
+              placeholderTextColor={palette.textMuted}
+              autoFocus
+              style={{ color: palette.textPrimary, flex: 1, fontSize: 14, paddingVertical: 2 }}
+            />
+            {filterQuery ? (
+              <Pressable onPress={() => setFilterQuery('')} hitSlop={8}>
+                <X size={15} color={palette.textMuted} />
               </Pressable>
-            ))}
+            ) : null}
+            <Pressable
+              onPress={() => setSearchOpen(true)}
+              style={{
+                backgroundColor: isLight ? '#B7EBCE' : '#21523C',
+              }}
+              className="px-2.5 py-1 rounded-full"
+            >
+              <Text
+                style={{ color: isLight ? '#00422B' : '#9ED2B5' }}
+                className="text-[11px] font-semibold"
+              >
+                All tasks
+              </Text>
+            </Pressable>
           </View>
         ) : null}
 
-        {/* Category Pills + Manager Toggle */}
-        <View className="flex-row items-center px-3 pb-2 gap-1.5">
+        {/* Horizontally Scrollable Category Filter Chips */}
+        <View className="flex-row items-center gap-1.5">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
-            <View className="flex-row gap-1.5">
+            <View className="flex-row items-center gap-2 py-0.5">
               <Pressable
                 onPress={() => setSelectedCat('all')}
                 style={{
-                  backgroundColor: selectedCat === 'all' ? 'rgba(16,185,129,0.2)' : palette.bgHeader,
-                  borderColor: selectedCat === 'all' ? palette.accent : palette.borderSubtle,
+                  backgroundColor:
+                    selectedCat === 'all'
+                      ? isLight
+                        ? '#B7EBCE'
+                        : '#21523C'
+                      : isLight
+                        ? '#E3EAE3'
+                        : '#242C27',
+                  borderColor:
+                    selectedCat === 'all' ? palette.fgEmerald : palette.borderSubtle,
                   borderWidth: 1,
                 }}
-                className="px-3 py-1.5 rounded-full"
+                className="flex-row items-center gap-1.5 px-3.5 py-1.5 rounded-full"
               >
                 <Text
-                  style={{ color: selectedCat === 'all' ? palette.fgEmerald : palette.textPrimary }}
-                  className="text-xs font-bold"
+                  style={{
+                    color:
+                      selectedCat === 'all'
+                        ? isLight
+                          ? '#00422B'
+                          : '#91C4A8'
+                        : palette.textSecondary,
+                  }}
+                  className="text-[12px] font-semibold"
                 >
                   All
                 </Text>
+                <Text
+                  style={{
+                    color:
+                      selectedCat === 'all'
+                        ? isLight
+                          ? '#00422B'
+                          : '#91C4A8'
+                        : palette.textMuted,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                  className="text-[12px] font-semibold"
+                >
+                  {visibleInAllCount}
+                </Text>
               </Pressable>
+
               {categories.map((c) => {
                 const active = selectedCat === c.id;
-                const isHiddenInAll = hiddenCategoryIds.includes(c.id);
-                const count = projects.filter((p) => !p.is_archived && p.category_id === c.id).length;
+                const isHiddenInAll = hiddenSet.has(c.id);
+                const count = projects.filter(
+                  (p) => !p.is_archived && p.category_id === c.id
+                ).length;
                 return (
                   <Pressable
                     key={c.id}
@@ -461,42 +601,91 @@ export default function HomeScreen() {
                       setCatModalOpen(true);
                     }}
                     style={{
-                      backgroundColor: active ? `${c.color}28` : palette.bgHeader,
-                      borderColor: active ? c.color : palette.borderSubtle,
+                      backgroundColor: active
+                        ? isLight
+                          ? '#B7EBCE'
+                          : '#21523C'
+                        : isLight
+                          ? '#E3EAE3'
+                          : '#242C27',
+                      borderColor: active ? c.color || palette.fgEmerald : palette.borderSubtle,
                       borderWidth: 1,
                     }}
-                    className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-full"
+                    className="flex-row items-center gap-1.5 px-3.5 py-1.5 rounded-full"
                   >
                     <Text className="text-xs">{c.icon || '📂'}</Text>
                     <Text
-                      style={{ color: active ? palette.textPrimary : palette.textSecondary }}
-                      className="text-xs font-semibold"
+                      style={{
+                        color: active
+                          ? isLight
+                            ? '#00422B'
+                            : '#91C4A8'
+                          : palette.textSecondary,
+                      }}
+                      className="text-[12px] font-semibold"
                     >
                       {c.name}
                     </Text>
-                    {isHiddenInAll ? <EyeOff size={11} color={palette.fgAmber} /> : null}
-                    <Text style={{ color: palette.textMuted }} className="text-[10px] font-bold">
+                    {isHiddenInAll ? <EyeOff size={11} color="#F59E0B" /> : null}
+                    <Text
+                      style={{
+                        color: active
+                          ? isLight
+                            ? '#00422B'
+                            : '#91C4A8'
+                          : palette.textMuted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                      className="text-[12px] font-semibold"
+                    >
                       {count}
                     </Text>
                   </Pressable>
                 );
               })}
+
+              {/* Dashed + Category Chip */}
+              <Pressable
+                onPress={() => {
+                  setEditingCat(null);
+                  setCatModalOpen(true);
+                }}
+                style={{
+                  backgroundColor: isLight ? '#E8F0E9' : '#1A211D',
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                  borderStyle: 'dashed',
+                }}
+                className="flex-row items-center gap-1 px-3 py-1.5 rounded-full"
+              >
+                <FolderPlus size={13} color={palette.fgEmerald} />
+                <Text style={{ color: palette.fgEmerald }} className="text-[12px] font-semibold">
+                  Category
+                </Text>
+              </Pressable>
             </View>
           </ScrollView>
 
-          <Pressable
-            onPress={() => setCatDropdownOpen((v) => !v)}
-            style={{
-              backgroundColor: palette.bgHeader,
-              borderColor: palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="w-8 h-8 rounded-full items-center justify-center"
-          >
-            <ChevronDown size={15} color={palette.textSecondary} />
-          </Pressable>
+          {categories.length > 0 ? (
+            <Pressable
+              onPress={() => setCatDropdownOpen((v) => !v)}
+              style={{
+                backgroundColor: isLight ? '#E3EAE3' : '#242C27',
+                borderColor: palette.borderSubtle,
+                borderWidth: 1,
+              }}
+              className="w-8 h-8 rounded-full items-center justify-center"
+              accessibilityLabel="Manage categories"
+            >
+              <ChevronDown size={15} color={palette.textSecondary} />
+            </Pressable>
+          ) : null}
         </View>
+      </View>
 
+      {/* Main Content Surface */}
+      <View style={{ flex: 1, backgroundColor: palette.bgApp }}>
+        {/* Manage Categories Dropdown */}
         {catDropdownOpen ? (
           <View
             style={{
@@ -504,13 +693,16 @@ export default function HomeScreen() {
               borderColor: palette.borderSubtle,
               borderWidth: 1,
             }}
-            className="mx-3 mb-2 p-2.5 rounded-2xl gap-1"
+            className="mx-4 mt-2.5 p-2.5 rounded-2xl gap-1"
           >
-            <Text style={{ color: palette.textMuted }} className="text-[10px] font-bold uppercase px-2 mb-1">
+            <Text
+              style={{ color: palette.textMuted }}
+              className="text-[10px] font-bold uppercase px-2 mb-1"
+            >
               Manage Categories (tap to edit)
             </Text>
             {categories.map((c) => {
-              const hidden = hiddenCategoryIds.includes(c.id);
+              const hidden = hiddenSet.has(c.id);
               return (
                 <Pressable
                   key={c.id}
@@ -529,7 +721,7 @@ export default function HomeScreen() {
                   </View>
                   <View className="flex-row items-center gap-1.5">
                     {hidden ? (
-                      <Text style={{ color: palette.fgAmber }} className="text-[10px] font-semibold">
+                      <Text style={{ color: '#F59E0B' }} className="text-[10px] font-semibold">
                         Hidden from All
                       </Text>
                     ) : null}
@@ -541,12 +733,99 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        {/* Smart Views Summary Strip */}
+        <View className="flex-row items-center justify-between px-4 pt-3 pb-2">
+          <Text style={{ color: palette.textSecondary }} className="text-[12px] font-medium">
+            {activeProjects.length} active {activeProjects.length === 1 ? 'thread' : 'threads'}
+          </Text>
+
+          <Pressable
+            onPress={() => setSmartMenuOpen((v) => !v)}
+            style={{
+              backgroundColor: smartMenuOpen
+                ? isLight
+                  ? '#B7EBCE'
+                  : '#21523C'
+                : isLight
+                  ? '#E3EAE3'
+                  : '#242C27',
+              borderColor: smartMenuOpen ? palette.fgEmerald : palette.borderSubtle,
+              borderWidth: 1,
+            }}
+            className="flex-row items-center gap-1.5 px-3 py-1 rounded-full"
+          >
+            <Sparkles size={13} color="#F59E0B" />
+            <Text style={{ color: palette.textPrimary }} className="text-[12px] font-semibold">
+              Smart Views
+            </Text>
+            {totalSmart > 0 ? (
+              <Text
+                style={{ color: '#F59E0B', fontVariant: ['tabular-nums'] }}
+                className="text-[12px] font-bold"
+              >
+                {totalSmart}
+              </Text>
+            ) : null}
+            <ChevronDown
+              size={14}
+              color={palette.textSecondary}
+              style={{ transform: [{ rotate: smartMenuOpen ? '180deg' : '0deg' }] }}
+            />
+          </Pressable>
+        </View>
+
+        {/* Smart Views 2x2 Dropdown */}
+        {smartMenuOpen ? (
+          <View
+            style={{
+              backgroundColor: palette.bgModal,
+              borderColor: palette.borderSubtle,
+              borderWidth: 1,
+            }}
+            className="mx-4 mb-2.5 p-2.5 rounded-2xl flex-row flex-wrap gap-2"
+          >
+            {(
+              [
+                { id: 'pending', label: 'Pending', count: smartCounts.pending, color: '#F59E0B', Icon: Clock },
+                { id: 'reminders', label: 'Reminders', count: smartCounts.reminders, color: '#10B981', Icon: AlarmClock },
+                { id: 'starred', label: 'Starred', count: smartCounts.starred, color: '#EAB308', Icon: Star },
+                { id: 'voice', label: 'Voice Notes', count: smartCounts.voice, color: '#38BDF8', Icon: Mic },
+              ] as const
+            ).map(({ id, label, count, color, Icon }) => (
+              <Pressable
+                key={id}
+                onPress={() => openSmart(id)}
+                style={{
+                  width: '48.3%',
+                  backgroundColor: isLight ? '#E8F0E9' : '#1A211D',
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="flex-row items-center justify-between px-3 py-2.5 rounded-xl"
+              >
+                <View className="flex-row items-center gap-2">
+                  <Icon size={15} color={color} />
+                  <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                    {label}
+                  </Text>
+                </View>
+                <Text
+                  style={{ color: palette.textSecondary, fontVariant: ['tabular-nums'] }}
+                  className="text-xs font-bold"
+                >
+                  {count}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         {/* Project List */}
         <FlatList
           data={activeProjects}
           keyExtractor={(item) => item.id}
           renderItem={renderProject}
-          contentContainerStyle={{ paddingBottom: 40, paddingTop: 4 }}
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 84, paddingTop: 2 }}
           refreshControl={
             <RefreshControl
               refreshing={syncing}
@@ -558,28 +837,30 @@ export default function HomeScreen() {
             <View className="items-center justify-center py-16 px-8">
               <Text className="text-4xl mb-2">💬</Text>
               <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
-                No projects here yet
+                {filterQuery.trim() ? 'No matching projects found' : 'No projects here yet'}
               </Text>
               <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1">
-                Tap &quot;+ Project&quot; above to create your first task chat thread.
+                {filterQuery.trim()
+                  ? 'Try a different keyword or search across all tasks.'
+                  : 'Tap "New Project" below to start your first task chat thread.'}
               </Text>
             </View>
           }
           ListFooterComponent={
             archivedProjects.length > 0 ? (
-              <View className="mt-3 px-3">
+              <View className="mt-2 px-4">
                 <Pressable
                   onPress={() => setShowArchived((v) => !v)}
                   style={{
-                    backgroundColor: palette.bgHeader,
+                    backgroundColor: isLight ? '#E8F0E9' : '#161D19',
                     borderColor: palette.borderSubtle,
                     borderWidth: 1,
                   }}
-                  className="flex-row items-center justify-between px-3.5 py-2.5 rounded-xl mb-2"
+                  className="flex-row items-center justify-between px-3.5 py-2.5 rounded-2xl mb-2"
                 >
                   <View className="flex-row items-center gap-2">
                     <Archive size={15} color={palette.textSecondary} />
-                    <Text style={{ color: palette.textSecondary }} className="text-xs font-bold">
+                    <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
                       Archived ({archivedProjects.length})
                     </Text>
                   </View>
@@ -591,7 +872,7 @@ export default function HomeScreen() {
                 </Pressable>
                 {showArchived
                   ? archivedProjects.map((p) => (
-                      <View key={p.id} className="-mx-3 opacity-80">
+                      <View key={p.id} className="-mx-4 opacity-80">
                         {renderProject({ item: p })}
                       </View>
                     ))
@@ -600,6 +881,31 @@ export default function HomeScreen() {
             ) : null
           }
         />
+
+        {/* Thumb-Zone Floating Action Button */}
+        <Pressable
+          onPress={() => {
+            setEditingProj(null);
+            setProjModalOpen(true);
+          }}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: 18,
+            bottom: Math.max(insets.bottom, 16) + 12,
+            backgroundColor: '#10B981',
+            transform: [{ scale: pressed ? 0.96 : 1 }],
+            shadowColor: '#000',
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 6,
+          })}
+          className="flex-row items-center gap-2 px-4 py-3.5 rounded-full"
+        >
+          <Plus size={20} color="#00422B" strokeWidth={2.5} />
+          <Text style={{ color: '#00422B' }} className="text-[14px] font-bold">
+            New Project
+          </Text>
+        </Pressable>
       </View>
 
       {/* Modals */}

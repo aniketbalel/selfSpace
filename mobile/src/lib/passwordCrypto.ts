@@ -155,12 +155,18 @@ function randomSaltBytes(length = 16): Uint8Array {
   return Crypto.getRandomBytes(length);
 }
 
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 30));
+}
+
 export async function hashPassword(password: string): Promise<string> {
   const str = String(password || '');
   if (str.length < 6) {
     throw new Error('Password must be at least 6 characters');
   }
   const salt = randomSaltBytes(16);
+  // Yield so loading/disabled button states render before synchronous PBKDF2 runs
+  await yieldToUi();
   // Keep 120000 iterations for full cross-compatibility with TaskChat Web
   return pbkdf2Sha256Js(str, salt, 120000);
 }
@@ -173,6 +179,9 @@ export async function verifyPassword(password: string, storedHash?: string | nul
   const iterations = Number(iterStr);
   const salt = hexToBytes(saltHex);
   if (!Number.isFinite(iterations) || iterations < 100 || salt.length < 8) return false;
+
+  // Yield so the Unlock button spinner & disabled state paint before heavy hashing
+  await yieldToUi();
 
   if (algo === 'pbkdf2_sha256') {
     const computed = pbkdf2Sha256Js(String(password || ''), salt, iterations);

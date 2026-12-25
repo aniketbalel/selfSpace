@@ -242,17 +242,23 @@ export default function Sidebar({
       <div key={project.id} className="relative group">
         <div
           style={{
-            borderLeft: `3px solid ${isSelected ? accent : `${accent}66`}`,
-            backgroundColor: isSelected ? `${accent}18` : undefined,
+            borderColor: isSelected
+              ? accent
+              : project.due_count > 0
+                ? 'rgba(245, 158, 11, 0.72)'
+                : 'var(--border-subtle)',
+            backgroundColor: isSelected ? `${accent}16` : undefined,
           }}
-          className={`flex items-center gap-1 rounded-xl transition ${
-            isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
+          className={`flex items-center gap-1 rounded-2xl border transition ${
+            isSelected
+              ? 'bg-[var(--bg-active)]'
+              : 'bg-[var(--bg-bubble)]/70 hover:bg-[var(--bg-hover)]'
           }`}
         >
           <button
             type="button"
             onClick={() => onSelectProject(project.id)}
-            className="flex-1 min-w-0 text-left flex items-center gap-2.5 px-2.5 py-2 cursor-pointer"
+            className="flex-1 min-w-0 text-left flex items-center gap-2.5 px-3 py-2.5 cursor-pointer"
           >
             <div
               style={{
@@ -295,8 +301,11 @@ export default function Sidebar({
                   )}
                   {project.pending_count > 0 && (
                     <span
-                      style={{ backgroundColor: accent }}
-                      className="min-w-[18px] h-[18px] px-1 rounded-md text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums"
+                      style={{
+                        backgroundColor: project.due_count > 0 ? '#f59e0b' : '#10b981',
+                        color: project.due_count > 0 ? '#161d19' : '#00422b',
+                      }}
+                      className="min-w-[20px] h-[20px] px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums"
                     >
                       {project.pending_count}
                     </span>
