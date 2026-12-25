@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   View,
@@ -18,6 +19,7 @@ import {
   Bell,
   Cloud,
   Download,
+  Fingerprint,
   HardDrive,
   Lock,
   Moon,
@@ -64,6 +66,8 @@ export function SettingsModal({
     isCloud,
     authRecord,
     defaultRemindType,
+    biometricEnabled,
+    setBiometricEnabled,
     setThemeMode,
     setDefaultRemindType,
     setPasswordLock,
@@ -393,6 +397,38 @@ export function SettingsModal({
                   </Text>
                 </Pressable>
               ) : null}
+
+              {authRecord?.password_hash ? (
+                <View
+                  style={{
+                    borderTopColor: palette.borderSubtle,
+                    borderTopWidth: 1,
+                  }}
+                  className="flex-row items-center justify-between pt-3 mt-3"
+                >
+                  <View className="flex-row items-center gap-2.5 flex-1 pr-2">
+                    <Fingerprint size={18} color={palette.fgEmerald} />
+                    <View className="flex-1">
+                      <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                        Fingerprint / Face Unlock
+                      </Text>
+                      <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                        Unlock TaskChat quickly on this device
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    value={biometricEnabled}
+                    onValueChange={(next) => {
+                      setBiometricEnabled(next).then((ok) => {
+                        if (ok) toast(next ? 'Biometric unlock enabled' : 'Biometric unlock disabled');
+                      });
+                    }}
+                    trackColor={{ false: '#475569', true: '#10b981' }}
+                    thumbColor="#fff"
+                  />
+                </View>
+              ) : null}
             </View>
 
             {/* Password Lock */}
@@ -470,6 +506,38 @@ export function SettingsModal({
                   </View>
                 </View>
               ) : null}
+
+              {authRecord?.password_hash ? (
+                <View
+                  style={{
+                    borderTopColor: palette.borderSubtle,
+                    borderTopWidth: 1,
+                  }}
+                  className="flex-row items-center justify-between pt-3 mt-3"
+                >
+                  <View className="flex-row items-center gap-2.5 flex-1 pr-2">
+                    <Fingerprint size={18} color={palette.fgEmerald} />
+                    <View className="flex-1">
+                      <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                        Fingerprint / Face Unlock
+                      </Text>
+                      <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                        Unlock TaskChat quickly on this device
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    value={biometricEnabled}
+                    onValueChange={(next) => {
+                      setBiometricEnabled(next).then((ok) => {
+                        if (ok) toast(next ? 'Biometric unlock enabled' : 'Biometric unlock disabled');
+                      });
+                    }}
+                    trackColor={{ false: '#475569', true: '#10b981' }}
+                    thumbColor="#fff"
+                  />
+                </View>
+              ) : null}
             </View>
 
             {/* Backup & Local reset */}
@@ -496,6 +564,38 @@ export function SettingsModal({
                   </Text>
                 </Pressable>
               ) : null}
+
+              {authRecord?.password_hash ? (
+                <View
+                  style={{
+                    borderTopColor: palette.borderSubtle,
+                    borderTopWidth: 1,
+                  }}
+                  className="flex-row items-center justify-between pt-3 mt-3"
+                >
+                  <View className="flex-row items-center gap-2.5 flex-1 pr-2">
+                    <Fingerprint size={18} color={palette.fgEmerald} />
+                    <View className="flex-1">
+                      <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                        Fingerprint / Face Unlock
+                      </Text>
+                      <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                        Unlock TaskChat quickly on this device
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    value={biometricEnabled}
+                    onValueChange={(next) => {
+                      setBiometricEnabled(next).then((ok) => {
+                        if (ok) toast(next ? 'Biometric unlock enabled' : 'Biometric unlock disabled');
+                      });
+                    }}
+                    trackColor={{ false: '#475569', true: '#10b981' }}
+                    thumbColor="#fff"
+                  />
+                </View>
+              ) : null}
             </View>
 
             {!isCloud ? (
@@ -508,7 +608,7 @@ export function SettingsModal({
             ) : null}
 
             <Text style={{ color: palette.textMuted }} className="text-center text-xs pb-8">
-              TaskChat v{APP_VERSION} · React Native + Expo
+              SelfSpace v{APP_VERSION} · React Native + Expo
             </Text>
           </ScrollView>
         </View>

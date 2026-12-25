@@ -13,6 +13,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTaskChat } from '../context/TaskChatContext';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { ReminderModal } from './ReminderModal';
 import { ThemedConfirmModal } from './ThemedSheet';
 import {
@@ -81,7 +82,7 @@ export function MessageCard({
   onToast,
 }: MessageCardProps) {
   const insets = useSafeAreaInsets();
-  const { getRemindTypeForMessage } = useTaskChat();
+  const { getRemindTypeForMessage, linkMeta, setLinkMetaForMessage } = useTaskChat();
   const [menuOpen, setMenuOpen] = useState(false);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -354,20 +355,19 @@ export function MessageCard({
             </Text>
           ) : null}
 
-          {/* Clickable URL chips */}
+          {/* Rich Link Preview Card (Reels, YouTube, Amazon, Flipkart, Web) */}
           {urls.length > 0 && !editing ? (
-            <View className="flex-row flex-wrap gap-1.5 mt-1.5">
-              {urls.slice(0, 2).map((u, idx) => (
-                <Pressable
-                  key={idx}
-                  onPress={() => Linking.openURL(u).catch(() => {})}
-                  style={{ backgroundColor: 'rgba(14,165,233,0.14)' }}
-                  className="px-2 py-1 rounded-lg max-w-full"
-                >
-                  <Text style={{ color: palette.fgSky }} className="text-[11px]" numberOfLines={1}>
-                    {u}
-                  </Text>
-                </Pressable>
+            <View className="gap-1.5 mt-1">
+              {urls.slice(0, 1).map((u, idx) => (
+                <LinkPreviewCard
+                  key={`${message.id}-url-${idx}`}
+                  url={u}
+                  palette={palette}
+                  isLight={isLight}
+                  meta={linkMeta[message.id]}
+                  compact
+                  onChangeMeta={(next) => setLinkMetaForMessage(message.id, next)}
+                />
               ))}
             </View>
           ) : null}

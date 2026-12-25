@@ -189,10 +189,21 @@ textarea:focus-visible {
   }
 }
 
-@keyframes splashBubbleIn {
+@keyframes splashCardBackIn {
   0% {
     opacity: 0;
-    transform: scale(0.82);
+    transform: translate(-14px, 14px) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes splashCardFrontIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
   }
   100% {
     opacity: 1;
@@ -202,7 +213,7 @@ textarea:focus-visible {
 
 @keyframes splashCheckDraw {
   0% {
-    stroke-dashoffset: 68;
+    stroke-dashoffset: 56;
   }
   100% {
     stroke-dashoffset: 0;
@@ -268,15 +279,20 @@ textarea:focus-visible {
   animation: splashRingOut 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
 }
 
-.splash-bubble {
-  transform-origin: 64px 64px;
-  animation: splashBubbleIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+.splash-card-back {
+  transform-origin: 71px 56px;
+  animation: splashCardBackIn 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.splash-card-front {
+  transform-origin: 57px 71px;
+  animation: splashCardFrontIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
 }
 
 .splash-check {
-  stroke-dasharray: 68;
-  stroke-dashoffset: 68;
-  animation: splashCheckDraw 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.28s forwards;
+  stroke-dasharray: 56;
+  stroke-dashoffset: 56;
+  animation: splashCheckDraw 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
 }
 
 .splash-sheen {
@@ -304,7 +320,8 @@ textarea:focus-visible {
   .splash-ambient,
   .splash-badge,
   .splash-ring,
-  .splash-bubble,
+  .splash-card-back,
+  .splash-card-front,
   .splash-check,
   .splash-sheen,
   .splash-wordmark,

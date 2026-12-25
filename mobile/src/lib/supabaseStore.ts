@@ -151,21 +151,12 @@ export function createSupabaseStore({
     const { data: projs } = await client.from('projects').select('id').limit(1);
 
     if ((!cats || cats.length === 0) && (!projs || projs.length === 0)) {
-      const workId = '00000000-0000-4000-8000-000000000001';
-      const personalId = '00000000-0000-4000-8000-000000000002';
       const inboxId = '00000000-0000-4000-8000-000000000003';
-      await client.from('categories').upsert(
-        [
-          { id: workId, name: 'Work & Projects', icon: '💼', color: '#10b981', sort_order: 0 },
-          { id: personalId, name: 'Personal', icon: '🏠', color: '#0ea5e9', sort_order: 1 },
-        ],
-        { onConflict: 'id' }
-      );
       await client.from('projects').upsert(
         [
           {
             id: inboxId,
-            category_id: workId,
+            category_id: null,
             name: 'Quick Inbox',
             description: 'Drop quick voice & text tasks here from anywhere',
             icon: '📥',

@@ -25,6 +25,7 @@ import {
   Cloud,
   Eye,
   EyeOff,
+  Fingerprint,
   Lock,
   Mic,
   ShieldCheck,
@@ -33,7 +34,16 @@ import { useTaskChat } from '../context/TaskChatContext';
 import { TaskChatLogo } from './TaskChatLogo';
 
 export function LoginLockScreen() {
-  const { authRecord, isCloud, online, unlockWithPassword, disconnectCloud, palette } = useTaskChat();
+  const {
+    authRecord,
+    isCloud,
+    online,
+    biometricEnabled,
+    unlockWithBiometrics,
+    unlockWithPassword,
+    disconnectCloud,
+    palette,
+  } = useTaskChat();
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,7 +106,7 @@ export function LoginLockScreen() {
           <View className="items-center mb-6">
             <TaskChatLogo size={72} />
             <Text style={{ color: palette.textPrimary }} className="text-2xl font-bold mt-4">
-              TaskChat Locked
+              SelfSpace Locked
             </Text>
             <Text style={{ color: palette.textSecondary }} className="text-sm mt-1 text-center">
               {authRecord?.username
@@ -116,7 +126,39 @@ export function LoginLockScreen() {
                 style={{ color: isCloud ? palette.fgEmerald : palette.fgSky }}
                 className="text-xs font-semibold"
               >
-                {isCloud ? (online ? 'Cloud Mode' : 'Cloud (Offline Cache)') : 'Local Device Mode'}
+                {biometricEnabled && !authRecord?.__offlineAuthPlaceholder ? (
+              <Pressable
+                disabled={busy}
+                onPress={async () => {
+                  if (inFlightRef.current || busy) return;
+                  inFlightRef.current = true;
+                  setBusy(true);
+                  setError('');
+                  try {
+                    const ok = await unlockWithBiometrics();
+                    if (!ok) {
+                      setError('Biometric unlock cancelled or unavailable. Use password.');
+                    }
+                  } finally {
+                    inFlightRef.current = false;
+                    setBusy(false);
+                  }
+                }}
+                style={{
+                  backgroundColor: palette.bgHover,
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="mt-2.5 py-3 rounded-xl items-center justify-center flex-row gap-2"
+              >
+                <Fingerprint size={18} color={palette.fgEmerald} />
+                <Text style={{ color: palette.fgEmerald }} className="text-sm font-semibold">
+                  Unlock with Fingerprint / Face
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {isCloud ? (online ? 'Cloud Mode' : 'Cloud (Offline Cache)') : 'Local Device Mode'}
               </Text>
             </View>
           </View>
@@ -214,9 +256,41 @@ export function LoginLockScreen() {
                 <ShieldCheck size={18} color="#fff" />
               )}
               <Text className="text-white font-bold text-sm">
-                {busy ? 'Verifying password…' : 'Unlock TaskChat'}
+                {busy ? 'Verifying password…' : 'Unlock SelfSpace'}
               </Text>
             </Pressable>
+
+            {biometricEnabled && !authRecord?.__offlineAuthPlaceholder ? (
+              <Pressable
+                disabled={busy}
+                onPress={async () => {
+                  if (inFlightRef.current || busy) return;
+                  inFlightRef.current = true;
+                  setBusy(true);
+                  setError('');
+                  try {
+                    const ok = await unlockWithBiometrics();
+                    if (!ok) {
+                      setError('Biometric unlock cancelled or unavailable. Use password.');
+                    }
+                  } finally {
+                    inFlightRef.current = false;
+                    setBusy(false);
+                  }
+                }}
+                style={{
+                  backgroundColor: palette.bgHover,
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="mt-2.5 py-3 rounded-xl items-center justify-center flex-row gap-2"
+              >
+                <Fingerprint size={18} color={palette.fgEmerald} />
+                <Text style={{ color: palette.fgEmerald }} className="text-sm font-semibold">
+                  Unlock with Fingerprint / Face
+                </Text>
+              </Pressable>
+            ) : null}
 
             {isCloud ? (
               <Pressable
@@ -244,7 +318,7 @@ export function LoginLockScreen() {
               style={{ color: palette.fgEmerald }}
               className="text-xs font-bold uppercase tracking-wider mb-2"
             >
-              What is TaskChat?
+              What is SelfSpace?
             </Text>
             <Text style={{ color: palette.textSecondary }} className="text-xs leading-5">
               Turn messy to-dos into fast, chat-style project threads. Record voice tasks, attach

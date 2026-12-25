@@ -410,7 +410,7 @@ export function ProjectModal({
                   }`}
                 >
                   {em === '📁' ? (
-                    <img src="/icon.svg" alt="TaskChat default" className="w-6 h-6 rounded-md" />
+                    <img src="/icon.svg?v=2" alt="SelfSpace default" className="w-6 h-6 rounded-md" />
                   ) : (
                     em
                   )}
@@ -1453,7 +1453,7 @@ export function SettingsModal({
         </div>
 
         <div className="text-center text-[11px] text-[var(--text-muted)] pt-1">
-          TaskChat v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0'}
+          SelfSpace v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0'}
         </div>
       </div>
     </div>

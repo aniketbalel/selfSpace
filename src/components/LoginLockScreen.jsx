@@ -54,11 +54,11 @@ export default function LoginLockScreen({
         >
         <div className="text-center space-y-2">
           <img
-            src="/icon.svg"
-            alt="TaskChat"
+            src="/icon.svg?v=2"
+            alt="SelfSpace"
             className="w-14 h-14 rounded-2xl shadow-md mx-auto"
           />
-          <h1 className="text-lg font-bold text-[var(--text-primary)]">TaskChat Locked</h1>
+          <h1 className="text-lg font-bold text-[var(--text-primary)]">SelfSpace Locked</h1>
           <p className="text-xs text-[var(--text-secondary)]">
             Sign in with your database password to access your projects &amp; voice notes
           </p>

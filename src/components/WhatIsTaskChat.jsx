@@ -21,7 +21,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
     >
       <div className="space-y-2">
         <div className="inline-flex items-center px-2 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-          TaskChat Overview
+          SelfSpace Overview
         </div>
 
         <h2
@@ -35,7 +35,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
 
         <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed">
           Tired of dumping tasks into a personal WhatsApp group or waiting for heavy docs to load?{' '}
-          <strong className="text-[var(--text-primary)]">TaskChat</strong> turns every project into its
+          <strong className="text-[var(--text-primary)]">SelfSpace</strong> turns every project into its
           own clean chat stream — capture voice notes, dictate hands-free, tag priorities, and
           never lose a follow-up again.
         </p>
@@ -89,7 +89,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
       {/* Where You Can Use It */}
       <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
         <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          Where You Can Use TaskChat
+          Where You Can Use SelfSpace
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">

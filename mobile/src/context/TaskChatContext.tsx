@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as LocalAuthentication from 'expo-local-authentication';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { clearCloudSnapshotCache, loadCloudSnapshotCache, saveCloudSnapshotCache } from '../lib/cloudCache';
@@ -83,6 +85,13 @@ export interface TaskChatContextValue {
   hiddenCategoryIds: string[];
   hiddenProjectIds: string[];
   folderProjectIds: string[];
+  linkMeta: Record<string, { tag?: 'to_buy' | 'to_watch' | 'bought' | 'watched'; price?: string }>;
+  expenses: NonNullable<WallpaperPrefs['expenses']>;
+  moneyAccounts: NonNullable<WallpaperPrefs['moneyAccounts']>;
+  moneyAccountGroups: NonNullable<WallpaperPrefs['moneyAccountGroups']>;
+  customMoneyCategories: NonNullable<WallpaperPrefs['customMoneyCategories']>;
+  moneySubcategories: NonNullable<WallpaperPrefs['moneySubcategories']>;
+  defaultCurrency: '₹' | '$' | '€';
   categories: Category[];
   projects: Project[];
   stickers: Sticker[];
@@ -104,6 +113,9 @@ export interface TaskChatContextValue {
     migrateLocal?: boolean;
   }) => Promise<CloudConfig>;
   disconnectCloud: () => Promise<void>;
+  biometricEnabled: boolean;
+  setBiometricEnabled: (enabled: boolean) => Promise<boolean>;
+  unlockWithBiometrics: () => Promise<boolean>;
   unlockWithPassword: (password: string) => Promise<void>;
   setPasswordLock: (opts: { username?: string; password: string; hint?: string }) => Promise<void>;
   changePasswordLock: (opts: {
@@ -122,6 +134,16 @@ export interface TaskChatContextValue {
   setCategoryVisibleInAll: (categoryId: string, showInAll: boolean) => Promise<void>;
   setProjectVisibleInAll: (projectId: string, showInAll: boolean) => Promise<void>;
   setProjectIsFolder: (projectId: string, isFolder: boolean) => Promise<void>;
+  setLinkMetaForMessage: (
+    messageId: string,
+    meta: { tag?: 'to_buy' | 'to_watch' | 'bought' | 'watched'; price?: string }
+  ) => Promise<void>;
+  saveExpenses: (next: NonNullable<WallpaperPrefs['expenses']>) => Promise<void>;
+  saveMoneyAccounts: (next: NonNullable<WallpaperPrefs['moneyAccounts']>) => Promise<void>;
+  saveMoneyAccountGroups: (next: NonNullable<WallpaperPrefs['moneyAccountGroups']>) => Promise<void>;
+  saveCustomMoneyCategories: (next: NonNullable<WallpaperPrefs['customMoneyCategories']>) => Promise<void>;
+  saveMoneySubcategories: (next: NonNullable<WallpaperPrefs['moneySubcategories']>) => Promise<void>;
+  saveDefaultCurrency: (next: '₹' | '$' | '€') => Promise<void>;
   createCategory: (payload: {
     name: string;
     icon?: string;
@@ -234,6 +256,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
 
   const [authRecord, setAuthRecord] = useState<AppAuthRecord | null>(null);
   const [unlocked, setUnlocked] = useState(false);
+  const [biometricEnabled, setBiometricEnabledState] = useState(false);
   const [prefs, setPrefs] = useState<WallpaperPrefs>(DEFAULT_WALLPAPER_PREFS);
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -275,6 +298,23 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     () => (Array.isArray(prefs.folderProjectIds) ? prefs.folderProjectIds : []),
     [prefs.folderProjectIds]
   );
+  const linkMeta = useMemo(() => prefs.linkMeta || {}, [prefs.linkMeta]);
+  const expenses = useMemo(() => prefs.expenses || [], [prefs.expenses]);
+  const moneyAccounts = useMemo(() => prefs.moneyAccounts || [], [prefs.moneyAccounts]);
+  const moneyAccountGroups = useMemo(
+    () => prefs.moneyAccountGroups || [],
+    [prefs.moneyAccountGroups]
+  );
+  const customMoneyCategories = useMemo(
+    () => prefs.customMoneyCategories || [],
+    [prefs.customMoneyCategories]
+  );
+  const moneySubcategories = useMemo(
+    () => prefs.moneySubcategories || {},
+    [prefs.moneySubcategories]
+  );
+  const defaultCurrency: '₹' | '$' | '€' =
+    prefs.defaultCurrency === '$' || prefs.defaultCurrency === '€' ? prefs.defaultCurrency : '₹';
 
   const toast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -582,6 +622,12 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
         prefsRef.current = cachedPrefs;
         setPrefs(cachedPrefs);
       }
+      try {
+        const bioRaw = await AsyncStorage.getItem('taskchat_biometric_enabled_v1');
+        if (!cancelled) setBiometricEnabledState(bioRaw === '1');
+      } catch {
+        // ignore
+      }
 
       await managerRef.current.init();
       const mgr = managerRef.current;
@@ -875,6 +921,50 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     toast('Switched to Local device mode');
   }, [applySnapshot, clearLockedWorkspaceState, toast]);
 
+  const setBiometricEnabled = useCallback(async (enabled: boolean): Promise<boolean> => {
+    if (enabled) {
+      const hasHardware = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+      const enrolled = await LocalAuthentication.isEnrolledAsync().catch(() => false);
+      if (!hasHardware || !enrolled) {
+        toast('Set up fingerprint or face lock in phone settings first');
+        return false;
+      }
+    }
+    setBiometricEnabledState(enabled);
+    try {
+      if (enabled) {
+        await AsyncStorage.setItem('taskchat_biometric_enabled_v1', '1');
+      } else {
+        await AsyncStorage.removeItem('taskchat_biometric_enabled_v1');
+      }
+    } catch {
+      // ignore
+    }
+    return true;
+  }, [toast]);
+
+  const unlockWithBiometrics = useCallback(async (): Promise<boolean> => {
+    const current = authRecordRef.current;
+    if (!current || current.__offlineAuthPlaceholder) return false;
+    try {
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const enrolled = await LocalAuthentication.isEnrolledAsync();
+      if (!hasHardware || !enrolled) return false;
+      const res = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Unlock TaskChat',
+        cancelLabel: 'Use password',
+        disableDeviceFallback: false,
+      });
+      if (!res.success) return false;
+      await markSessionUnlocked(current, true);
+      setUnlocked(true);
+      await refreshWorkspace();
+      return true;
+    } catch {
+      return false;
+    }
+  }, [refreshWorkspace]);
+
   const unlockWithPassword = useCallback(
     async (password: string) => {
       const current = authRecordRef.current;
@@ -1076,6 +1166,67 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
           : [...current, projectId]
         : current.filter((id) => id !== projectId);
       await saveWallpaperPrefs({ folderProjectIds: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const setLinkMetaForMessage = useCallback(
+    async (
+      messageId: string,
+      meta: { tag?: 'to_buy' | 'to_watch' | 'bought' | 'watched'; price?: string }
+    ) => {
+      const cur = { ...(prefsRef.current.linkMeta || {}) };
+      if (!meta?.tag && !meta?.price) {
+        delete cur[messageId];
+      } else {
+        cur[messageId] = {
+          ...(meta.tag ? { tag: meta.tag } : {}),
+          ...(meta.price ? { price: meta.price } : {}),
+        };
+      }
+      await saveWallpaperPrefs({ linkMeta: cur });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveExpenses = useCallback(
+    async (next: NonNullable<WallpaperPrefs['expenses']>) => {
+      await saveWallpaperPrefs({ expenses: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveMoneyAccounts = useCallback(
+    async (next: NonNullable<WallpaperPrefs['moneyAccounts']>) => {
+      await saveWallpaperPrefs({ moneyAccounts: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveMoneyAccountGroups = useCallback(
+    async (next: NonNullable<WallpaperPrefs['moneyAccountGroups']>) => {
+      await saveWallpaperPrefs({ moneyAccountGroups: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveCustomMoneyCategories = useCallback(
+    async (next: NonNullable<WallpaperPrefs['customMoneyCategories']>) => {
+      await saveWallpaperPrefs({ customMoneyCategories: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveMoneySubcategories = useCallback(
+    async (next: NonNullable<WallpaperPrefs['moneySubcategories']>) => {
+      await saveWallpaperPrefs({ moneySubcategories: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveDefaultCurrency = useCallback(
+    async (next: '₹' | '$' | '€') => {
+      await saveWallpaperPrefs({ defaultCurrency: next });
     },
     [saveWallpaperPrefs]
   );
@@ -1569,6 +1720,13 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       hiddenCategoryIds,
       hiddenProjectIds,
       folderProjectIds,
+      linkMeta,
+      expenses,
+      moneyAccounts,
+      moneyAccountGroups,
+      customMoneyCategories,
+      moneySubcategories,
+      defaultCurrency,
       categories,
       projects,
       stickers,
@@ -1585,6 +1743,9 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       connectCloud,
       disconnectCloud,
+      biometricEnabled,
+      setBiometricEnabled,
+      unlockWithBiometrics,
       unlockWithPassword,
       setPasswordLock,
       changePasswordLock,
@@ -1596,6 +1757,13 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       setCategoryVisibleInAll,
       setProjectVisibleInAll,
       setProjectIsFolder,
+      setLinkMetaForMessage,
+      saveExpenses,
+      saveMoneyAccounts,
+      saveMoneyAccountGroups,
+      saveCustomMoneyCategories,
+      saveMoneySubcategories,
+      saveDefaultCurrency,
       createCategory,
       updateCategory,
       deleteCategory,
@@ -1655,6 +1823,13 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       hiddenCategoryIds,
       hiddenProjectIds,
       folderProjectIds,
+      linkMeta,
+      expenses,
+      moneyAccounts,
+      moneyAccountGroups,
+      customMoneyCategories,
+      moneySubcategories,
+      defaultCurrency,
       categories,
       projects,
       stickers,
@@ -1668,6 +1843,9 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       connectCloud,
       disconnectCloud,
+      biometricEnabled,
+      setBiometricEnabled,
+      unlockWithBiometrics,
       unlockWithPassword,
       setPasswordLock,
       changePasswordLock,
@@ -1679,6 +1857,13 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       setCategoryVisibleInAll,
       setProjectVisibleInAll,
       setProjectIsFolder,
+      setLinkMetaForMessage,
+      saveExpenses,
+      saveMoneyAccounts,
+      saveMoneyAccountGroups,
+      saveCustomMoneyCategories,
+      saveMoneySubcategories,
+      saveDefaultCurrency,
       createCategory,
       updateCategory,
       deleteCategory,

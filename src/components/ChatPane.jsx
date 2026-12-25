@@ -202,7 +202,7 @@ export default function ChatPane({
       <div className="flex-1 h-full flex items-center justify-center chat-wallpaper p-6 text-center">
         <div className="max-w-sm space-y-2">
           <img
-            src="/icon.svg"
+            src="/icon.svg?v=2"
             alt="TaskChat"
             className="w-14 h-14 rounded-2xl shadow-md mx-auto"
           />
@@ -253,7 +253,7 @@ export default function ChatPane({
               className="w-10 h-10 rounded-full border flex items-center justify-center text-xl shrink-0 overflow-hidden"
             >
               {!project.icon || project.icon === '📁' ? (
-                <img src="/icon.svg" alt={project.name} className="w-full h-full object-cover" />
+                <img src="/icon.svg?v=2" alt={project.name} className="w-full h-full object-cover" />
               ) : (
                 project.icon
               )}
@@ -589,7 +589,7 @@ export default function ChatPane({
           <div className="max-w-md mx-auto my-12 p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/95 text-center space-y-2 shadow-sm">
             {!project.icon || project.icon === '📁' ? (
               <img
-                src="/icon.svg"
+                src="/icon.svg?v=2"
                 alt={project.name}
                 className="w-12 h-12 rounded-2xl shadow-sm mx-auto"
               />

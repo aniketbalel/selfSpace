@@ -1,9 +1,19 @@
-const CACHE_NAME = 'taskchat-shell-v4';
+const CACHE_NAME = 'taskchat-shell-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/icon.svg', '/manifest.webmanifest']))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll([
+        '/',
+        '/icon.svg',
+        '/favicon-32.png',
+        '/apple-touch-icon.png',
+        '/icon-192.png',
+        '/icon-512.png',
+        '/manifest.webmanifest',
+      ])
+    )
   );
 });
 

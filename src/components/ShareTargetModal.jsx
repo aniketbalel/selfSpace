@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FolderKanban, Image as ImageIcon, Link2, Search, Send, X } from 'lucide-react';
+import { Bookmark, Check, FolderKanban, FolderPlus, Image as ImageIcon, Link2, MessageSquare, Search, Send, X } from 'lucide-react';
 import { formatBytes } from '../lib/helpers.js';
 import {
   discardNativeSharedFiles,
@@ -17,10 +17,21 @@ export default function ShareTargetModal({
   shareData,
   projects = [],
   categories = [],
+  folderProjectIds = [],
   defaultProjectId = null,
   onSaveToProject,
+  onCreateFolder,
   onClose,
 }) {
+  const folderSet = useMemo(
+    () => new Set(Array.isArray(folderProjectIds) ? folderProjectIds : []),
+    [folderProjectIds]
+  );
+  const saveFolders = useMemo(() => projects.filter((p) => folderSet.has(p.id)), [projects, folderSet]);
+  const chatProjects = useMemo(() => projects.filter((p) => !folderSet.has(p.id)), [projects, folderSet]);
+  const [destMode, setDestMode] = useState(() => (saveFolders.length > 0 ? 'saves' : 'chats'));
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
   const [content, setContent] = useState(() => formatSharedText(shareData));
   const [sharedImages, setSharedImages] = useState([]);
   const [loadingImages, setLoadingImages] = useState(
@@ -30,9 +41,9 @@ export default function ShareTargetModal({
     if (defaultProjectId && projects.some((p) => p.id === defaultProjectId)) {
       return defaultProjectId;
     }
-    return projects[0]?.id || '';
+    return (saveFolders[0] || chatProjects[0] || projects[0])?.id || '';
   });
-  const [status, setStatus] = useState('pending');
+  const [status, setStatus] = useState(() => (saveFolders.length > 0 ? 'note' : 'pending'));
   const [filterText, setFilterText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -106,7 +117,8 @@ export default function ShareTargetModal({
 
   const visibleProjects = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    const sorted = [...projects].sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned));
+    const base = destMode === 'saves' ? saveFolders : chatProjects;
+    const sorted = [...base].sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned));
     if (!q) return sorted;
     return sorted.filter(
       (p) =>
@@ -114,7 +126,24 @@ export default function ShareTargetModal({
         p.description?.toLowerCase().includes(q) ||
         categoryMap.get(p.category_id)?.name?.toLowerCase().includes(q)
     );
-  }, [projects, filterText, categoryMap]);
+  }, [destMode, saveFolders, chatProjects, filterText, categoryMap]);
+
+  useEffect(() => {
+    const pool = destMode === 'saves' ? saveFolders : chatProjects;
+    if (!pool.some((p) => p.id === selectedProjectId)) {
+      setSelectedProjectId(pool[0]?.id || '');
+    }
+  }, [destMode, saveFolders, chatProjects, selectedProjectId]);
+
+  const handleCreateQuickFolder = async () => {
+    if (!newFolderName.trim() || !onCreateFolder) return;
+    const created = await onCreateFolder(newFolderName.trim());
+    if (created?.id) {
+      setSelectedProjectId(created.id);
+      setNewFolderName('');
+      setNewFolderOpen(false);
+    }
+  };
 
   const removeSharedImage = (id) => {
     setSharedImages((prev) => {
@@ -258,6 +287,41 @@ export default function ShareTargetModal({
             />
           </div>
 
+          {/* Destination switcher: Saves vs Chats */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)]">
+            <button
+              type="button"
+              onClick={() => {
+                setDestMode('saves');
+                setStatus('note');
+              }}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                destMode === 'saves'
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Bookmark className="w-3.5 h-3.5" />
+              <span>Saves ({saveFolders.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDestMode('chats');
+                setStatus('pending');
+              }}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold cursor-pointer transition ${
+                destMode === 'chats'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Chats ({chatProjects.length})</span>
+            </button>
+          </div>
+
+          {destMode === 'chats' && (
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">Tag:</span>
             {QUICK_STATUSES.map((s) => (
@@ -275,14 +339,51 @@ export default function ShareTargetModal({
               </button>
             ))}
           </div>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-[11px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
-                <FolderKanban className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Select Project ({projects.length})</span>
+                <FolderKanban className={`w-3.5 h-3.5 ${destMode === 'saves' ? 'text-sky-400' : 'text-emerald-400'}`} />
+                <span>{destMode === 'saves' ? `Select Folder (${saveFolders.length})` : `Select Chat (${chatProjects.length})`}</span>
               </label>
+              {destMode === 'saves' && onCreateFolder && (
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-[var(--fg-sky)] text-[10px] font-bold cursor-pointer"
+                >
+                  <FolderPlus className="w-3 h-3" />
+                  <span>New Folder</span>
+                </button>
+              )}
             </div>
+
+            {destMode === 'saves' && newFolderOpen && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleCreateQuickFolder();
+                    }
+                  }}
+                  placeholder="e.g. Shopping, Reels, Watch Later"
+                  autoFocus
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-sky-500 text-xs text-[var(--text-primary)] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateQuickFolder}
+                  className="px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+            )}
 
             {projects.length > 4 && (
               <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus-within:border-emerald-500">
@@ -327,7 +428,7 @@ export default function ShareTargetModal({
                         >
                           {!p.icon || p.icon === '📁' ? (
                             <img
-                              src="/icon.svg"
+                              src="/icon.svg?v=2"
                               alt={p.name}
                               className="w-full h-full object-cover"
                             />

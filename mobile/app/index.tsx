@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -18,14 +18,19 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Cloud,
+  CloudOff,
   Edit3,
   Eraser,
   EyeOff,
   FolderPlus,
+  HardDrive,
   Link2,
   Lock,
+  MessageSquare,
   Mic,
   MoreHorizontal,
+  MoreVertical,
   Pin,
   Plus,
   Search,
@@ -33,11 +38,14 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react-native';
 import { CategoryModal } from '../src/components/CategoryModal';
 import { CloudSyncModal } from '../src/components/CloudSyncModal';
+import { ExpensesPanel } from '../src/components/ExpensesPanel';
 import { GlobalSearchModal } from '../src/components/GlobalSearchModal';
+import { LinksBoardPanel } from '../src/components/LinksBoardPanel';
 import { ProjectModal } from '../src/components/ProjectModal';
 import { SettingsModal } from '../src/components/SettingsModal';
 import { StorageAnalyzerModal } from '../src/components/StorageAnalyzerModal';
@@ -66,6 +74,22 @@ export default function HomeScreen() {
     hiddenCategoryIds,
     hiddenProjectIds,
     folderProjectIds,
+    linkMeta,
+    expenses,
+    moneyAccounts,
+    moneyAccountGroups,
+    customMoneyCategories,
+    moneySubcategories,
+    defaultCurrency,
+    sendMessage,
+    deleteMessage,
+    setLinkMetaForMessage,
+    saveExpenses,
+    saveMoneyAccounts,
+    saveMoneyAccountGroups,
+    saveCustomMoneyCategories,
+    saveMoneySubcategories,
+    saveDefaultCurrency,
     refreshWorkspace,
     lockAppNow,
     updateProject,
@@ -74,6 +98,23 @@ export default function HomeScreen() {
     toast,
   } = useTaskChat();
 
+  const [hubMode, setHubMode] = useState<'chats' | 'saves' | 'spend'>('chats');
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
+  const lastScrollYRef = useRef(0);
+
+  function handleListScroll(e: any) {
+    const y = e?.nativeEvent?.contentOffset?.y ?? 0;
+    const prev = lastScrollYRef.current;
+    const delta = y - prev;
+    if (y <= 12) {
+      if (headerCollapsed) setHeaderCollapsed(false);
+    } else if (delta > 16 && y > 48 && !headerCollapsed) {
+      setHeaderCollapsed(true);
+    } else if (delta < -16 && headerCollapsed) {
+      setHeaderCollapsed(false);
+    }
+    lastScrollYRef.current = y;
+  }
   const [selectedCat, setSelectedCat] = useState<string>('all');
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
@@ -93,6 +134,8 @@ export default function HomeScreen() {
   const [editingProj, setEditingProj] = useState<Project | null>(null);
   const [actionProject, setActionProject] = useState<Project | null>(null);
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
+  const [spendSettingsOpen, setSpendSettingsOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   const hiddenSet = useMemo(() => new Set(hiddenCategoryIds), [hiddenCategoryIds]);
@@ -116,16 +159,17 @@ export default function HomeScreen() {
       projects.filter(
         (p) =>
           !p.is_archived &&
+          !folderSet.has(p.id) &&
           !hiddenProjSet.has(p.id) &&
           (!p.category_id || !hiddenSet.has(p.category_id))
       ).length,
-    [projects, hiddenSet, hiddenProjSet]
+    [projects, folderSet, hiddenSet, hiddenProjSet]
   );
 
   const activeProjects = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
     return projects
-      .filter((p) => !p.is_archived)
+      .filter((p) => !p.is_archived && !folderSet.has(p.id))
       .filter((p) => {
         if (selectedCat === 'all') {
           return !hiddenProjSet.has(p.id) && (!p.category_id || !hiddenSet.has(p.category_id));
@@ -398,46 +442,61 @@ export default function HomeScreen() {
       edges={['top', 'left', 'right']}
       style={{ flex: 1, backgroundColor: palette.bgHeader }}
     >
-      {/* Sticky Header */}
+      {/* Compact Sticky Header */}
       <View
         style={{
           backgroundColor: palette.bgHeader,
           borderBottomColor: palette.borderSubtle,
           borderBottomWidth: 1,
         }}
-        className="px-4 pt-3 pb-2.5 gap-3"
+        className="px-3.5 pt-2 pb-1.5 gap-1.5"
       >
-        {/* Top Row: Brand + Tonal Circular Utility Buttons */}
+        {/* Single-Row Brand + Sync Icon + Utility Buttons (collapses on scroll down) */}
+        {!headerCollapsed ? (
         <View className="flex-row items-center justify-between gap-2">
           <Pressable
             onPress={() => setCloudOpen(true)}
-            className="flex-row items-center gap-3 flex-shrink"
+            className="flex-row items-center gap-2 flex-shrink"
+            accessibilityLabel={statusLabel}
           >
-            <TaskChatLogo size={40} />
-            <View className="flex-shrink">
-              <Text
-                style={{ color: palette.textPrimary }}
-                className="text-[22px] font-bold leading-6 tracking-tight"
-              >
-                TaskChat
-              </Text>
-              <View className="flex-row items-center gap-1.5 mt-0.5">
-                <View
-                  style={{ backgroundColor: statusColor }}
-                  className="w-2 h-2 rounded-full"
-                />
+            <TaskChatLogo size={28} />
+            <Text
+              style={{ color: palette.textPrimary }}
+              className="text-[17px] font-bold leading-5 tracking-tight"
+            >
+              SelfSpace
+            </Text>
+            <View
+              style={{
+                backgroundColor: isCloud
+                  ? online
+                    ? 'rgba(16,185,129,0.16)'
+                    : 'rgba(245,158,11,0.18)'
+                  : 'rgba(56,189,248,0.16)',
+              }}
+              className="flex-row items-center gap-1 px-1.5 py-1 rounded-full"
+            >
+              {isCloud ? (
+                online ? (
+                  <Cloud size={13} color={palette.fgEmerald} />
+                ) : (
+                  <CloudOff size={13} color="#F59E0B" />
+                )
+              ) : (
+                <HardDrive size={13} color={palette.fgSky} />
+              )}
+              {pendingOutboxCount > 0 ? (
                 <Text
-                  style={{ color: palette.textSecondary }}
-                  className="text-[12px] font-medium"
-                  numberOfLines={1}
+                  style={{ color: '#F59E0B', fontVariant: ['tabular-nums'] }}
+                  className="text-[10px] font-bold"
                 >
-                  {statusLabel}
+                  {pendingOutboxCount}
                 </Text>
-              </View>
+              ) : null}
             </View>
           </Pressable>
 
-          <View className="flex-row items-center gap-1.5">
+          <View className="flex-row items-center gap-1">
             <Pressable
               onPress={() => {
                 setSearchExpanded((v) => {
@@ -454,13 +513,13 @@ export default function HomeScreen() {
                     ? '#E3EAE3'
                     : '#242C27',
               }}
-              className="w-10 h-10 rounded-full items-center justify-center"
+              className="w-8 h-8 rounded-full items-center justify-center"
               accessibilityLabel="Search projects"
             >
               {searchExpanded ? (
-                <X size={19} color={isLight ? '#006C49' : '#4EDEA3'} />
+                <X size={16} color={isLight ? '#006C49' : '#4EDEA3'} />
               ) : (
-                <Search size={19} color={palette.textSecondary} />
+                <Search size={16} color={palette.textSecondary} />
               )}
             </Pressable>
 
@@ -468,26 +527,106 @@ export default function HomeScreen() {
               <Pressable
                 onPress={lockAppNow}
                 style={{ backgroundColor: isLight ? '#E3EAE3' : '#242C27' }}
-                className="w-10 h-10 rounded-full items-center justify-center"
+                className="w-8 h-8 rounded-full items-center justify-center"
                 accessibilityLabel="Lock workspace"
               >
-                <Lock size={18} color={palette.textSecondary} />
+                <Lock size={15} color={palette.textSecondary} />
               </Pressable>
             ) : null}
 
             <Pressable
-              onPress={() => setSettingsOpen(true)}
+              onPress={() => setTopMenuOpen(true)}
               style={{ backgroundColor: isLight ? '#E3EAE3' : '#242C27' }}
-              className="w-10 h-10 rounded-full items-center justify-center"
-              accessibilityLabel="Settings"
+              className="w-8 h-8 rounded-full items-center justify-center"
+              accessibilityLabel="More options"
             >
-              <Settings size={19} color={palette.textSecondary} />
+              <MoreVertical size={16} color={palette.textSecondary} />
             </Pressable>
+          </View>
+        </View>
+        ) : null}
+
+        {/* Sleek 3-Pill Navigation Bar */}
+        <View className="flex-row items-center gap-1.5">
+          {headerCollapsed ? (
+            <Pressable
+              onPress={() => setHeaderCollapsed(false)}
+              style={{ backgroundColor: isLight ? '#E3EAE3' : '#242C27' }}
+              className="w-7 h-7 rounded-lg items-center justify-center"
+              accessibilityLabel="Show SelfSpace header"
+            >
+              <ChevronDown size={14} color={palette.textSecondary} />
+            </Pressable>
+          ) : null}
+          <View
+            style={{
+              backgroundColor: isLight ? '#E3EAE3' : '#161D19',
+              flex: 1,
+            }}
+            className="flex-row p-0.5 rounded-xl gap-0.5"
+          >
+            {(
+              [
+                {
+                  id: 'chats',
+                  label: 'Chats',
+                  Icon: MessageSquare,
+                  color: palette.fgEmerald,
+                  tint: isLight ? 'rgba(16,185,129,0.14)' : 'rgba(16,185,129,0.16)',
+                },
+                {
+                  id: 'saves',
+                  label: 'Saves',
+                  Icon: Bookmark,
+                  color: palette.fgSky,
+                  tint: isLight ? 'rgba(2,132,199,0.14)' : 'rgba(56,189,248,0.16)',
+                },
+                {
+                  id: 'spend',
+                  label: 'Spend',
+                  Icon: Wallet,
+                  color: isLight ? '#B45309' : '#FBBF24',
+                  tint: isLight ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.18)',
+                },
+              ] as const
+            ).map(({ id, label, Icon, color, tint }) => {
+              const active = hubMode === id;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => {
+                    setHubMode(id);
+                    setHeaderCollapsed(false);
+                    lastScrollYRef.current = 0;
+                  }}
+                  style={{
+                    backgroundColor: active ? tint : 'transparent',
+                    borderColor: active ? color : 'transparent',
+                    borderWidth: active ? 1 : 0,
+                  }}
+                  className="flex-1 flex-row items-center justify-center gap-1 py-1.5 rounded-[10px]"
+                >
+                  <Icon
+                    size={13}
+                    color={active ? color : palette.textMuted}
+                  />
+                  <Text
+                    style={{
+                      color: active ? color : palette.textSecondary,
+                    }}
+                    className="text-[11px] font-bold"
+                    numberOfLines={1}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
         {/* Collapsible Search Bar */}
-        {searchExpanded ? (
+        {hubMode === 'chats' && searchExpanded ? (
           <View
             style={{
               backgroundColor: isLight ? '#E3EAE3' : '#242C27',
@@ -528,6 +667,7 @@ export default function HomeScreen() {
         ) : null}
 
         {/* Horizontally Scrollable Category Filter Chips */}
+        {hubMode === 'chats' ? (
         <View className="flex-row items-center gap-1.5">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
             <View className="flex-row items-center gap-2 py-0.5">
@@ -672,9 +812,61 @@ export default function HomeScreen() {
             </Pressable>
           ) : null}
         </View>
+        ) : null}
       </View>
 
       {/* Main Content Surface */}
+      {hubMode === 'saves' ? (
+        <LinksBoardPanel
+          messages={allMessages}
+          projects={projects}
+          folderProjectIds={folderProjectIds}
+          linkMeta={linkMeta}
+          palette={palette}
+          isLight={isLight}
+          bottomInset={insets.bottom}
+          onUpdateLinkMeta={(msgId, next) => setLinkMetaForMessage(msgId, next)}
+          onAddFolder={() => {
+            setEditingProj(null);
+            setProjDefaultFolder(true);
+            setProjModalOpen(true);
+          }}
+          onEditFolder={(folder) => showProjectActions(folder)}
+          onQuickSave={async (folderId, text) => {
+            await sendMessage(folderId, { content: text, status: 'note' });
+            toast('Saved for later');
+          }}
+          onDeleteMessage={async (messageId) => {
+            await deleteMessage(messageId);
+            toast('Removed');
+          }}
+          onOpenProject={(projectId) => router.push(`/chat/${projectId}` as any)}
+        />
+      ) : hubMode === 'spend' ? (
+        <ExpensesPanel
+          expenses={expenses}
+          moneyAccounts={moneyAccounts}
+          moneyAccountGroups={moneyAccountGroups}
+          customMoneyCategories={customMoneyCategories}
+          moneySubcategories={moneySubcategories}
+          defaultCurrency={defaultCurrency}
+          messages={allMessages}
+          projects={projects}
+          palette={palette}
+          isLight={isLight}
+          bottomInset={insets.bottom}
+          settingsOpen={spendSettingsOpen}
+          onCloseSettings={() => setSpendSettingsOpen(false)}
+          onOpenSettings={() => setSpendSettingsOpen(true)}
+          onSaveExpenses={saveExpenses}
+          onSaveAccounts={saveMoneyAccounts}
+          onSaveAccountGroups={saveMoneyAccountGroups}
+          onSaveCustomCategories={saveCustomMoneyCategories}
+          onSaveSubcategories={saveMoneySubcategories}
+          onSaveDefaultCurrency={saveDefaultCurrency}
+          onToast={toast}
+        />
+      ) : (
       <View style={{ flex: 1, backgroundColor: palette.bgApp }}>
         {/* Manage Categories Dropdown */}
         {catDropdownOpen ? (
@@ -816,6 +1008,8 @@ export default function HomeScreen() {
           data={activeProjects}
           keyExtractor={(item) => item.id}
           renderItem={renderProject}
+          onScroll={handleListScroll}
+          scrollEventThrottle={16}
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 84, paddingTop: 2 }}
           refreshControl={
             <RefreshControl
@@ -898,6 +1092,75 @@ export default function HomeScreen() {
           <Plus size={26} color={isLight ? '#FFFFFF' : '#003824'} strokeWidth={2.5} />
         </Pressable>
       </View>
+      )}
+
+      {/* Contextual Top Three-Dot Menu */}
+      <ThemedActionSheet
+        visible={topMenuOpen}
+        palette={palette}
+        title={
+          hubMode === 'spend'
+            ? 'Spend Options'
+            : hubMode === 'saves'
+              ? 'Saves Options'
+              : 'Chats Options'
+        }
+        onClose={() => setTopMenuOpen(false)}
+        actions={[
+          ...(hubMode === 'chats'
+            ? [
+                {
+                  label: 'New Project',
+                  subtitle: 'Tasks, reminders & voice notes',
+                  icon: CheckSquare,
+                  accent: true,
+                  onPress: () => {
+                    setEditingProj(null);
+                    setProjDefaultFolder(false);
+                    setProjModalOpen(true);
+                  },
+                },
+                {
+                  label: 'New Category',
+                  subtitle: 'Organize your reminder & task chats',
+                  icon: FolderPlus,
+                  onPress: () => {
+                    setEditingCat(null);
+                    setCatModalOpen(true);
+                  },
+                },
+              ]
+            : hubMode === 'saves'
+              ? [
+                  {
+                    label: 'Add Folder',
+                    subtitle: 'Save reels, shopping links & notes for later',
+                    icon: FolderPlus,
+                    iconColor: palette.fgSky,
+                    onPress: () => {
+                      setEditingProj(null);
+                      setProjDefaultFolder(true);
+                      setProjModalOpen(true);
+                    },
+                  },
+                ]
+              : [
+                  {
+                    label: 'Spend Settings',
+                    subtitle: 'Groups, accounts, categories & currency',
+                    icon: Wallet,
+                    iconColor: '#F59E0B',
+                    onPress: () => setSpendSettingsOpen(true),
+                  },
+                ]),
+          {
+            label: 'Global Settings',
+            subtitle: 'Storage Manager, Cloud Sync, Theme & Security',
+            icon: Settings,
+            onPress: () => setSettingsOpen(true),
+          },
+        ]}
+      />
 
       {/* WhatsApp-Style Quick Create Sheet */}
       <ThemedActionSheet

@@ -205,25 +205,9 @@ export function createLocalStore(): LocalTaskChatStore {
 
     if (!alreadySeeded && existingCats.length === 0 && existingProjects.length === 0) {
       const now = new Date().toISOString();
-      const cat1: Category = {
-        id: '00000000-0000-4000-8000-000000000001',
-        name: 'Work & Projects',
-        icon: '💼',
-        color: '#10b981',
-        sort_order: 0,
-        created_at: now,
-      };
-      const cat2: Category = {
-        id: '00000000-0000-4000-8000-000000000002',
-        name: 'Personal',
-        icon: '🏠',
-        color: '#0ea5e9',
-        sort_order: 1,
-        created_at: now,
-      };
       const inbox: Project = {
         id: '00000000-0000-4000-8000-000000000003',
-        category_id: '00000000-0000-4000-8000-000000000001',
+        category_id: null,
         name: 'Quick Inbox',
         description: 'Drop quick voice & text tasks here from anywhere',
         icon: '📥',
@@ -234,8 +218,6 @@ export function createLocalStore(): LocalTaskChatStore {
         created_at: now,
         updated_at: now,
       };
-      writeJson('categories', cat1.id, cat1);
-      writeJson('categories', cat2.id, cat2);
       writeJson('projects', inbox.id, inbox);
       await AsyncStorage.setItem(SEEDED_KEY, '1');
     } else if (existingProjects.length > 0 && !alreadySeeded) {

@@ -744,22 +744,66 @@ export default function App() {
     [handleSaveWallpaperPrefs]
   );
 
-  const handleSaveHabits = useCallback(
-    (nextHabits) => {
+  const handleSaveExpenses = useCallback(
+    (nextExpenses) => {
       handleSaveWallpaperPrefs({
         ...wallpaperPrefsRef.current,
-        habits: nextHabits,
+        expenses: nextExpenses,
         updatedAt: new Date().toISOString(),
       }).catch(() => {});
     },
     [handleSaveWallpaperPrefs]
   );
 
-  const handleSaveExpenses = useCallback(
-    (nextExpenses) => {
+  const handleSaveMoneyAccounts = useCallback(
+    (nextAccounts) => {
       handleSaveWallpaperPrefs({
         ...wallpaperPrefsRef.current,
-        expenses: nextExpenses,
+        moneyAccounts: nextAccounts,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleSaveMoneyAccountGroups = useCallback(
+    (nextGroups) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        moneyAccountGroups: nextGroups,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleSaveCustomMoneyCategories = useCallback(
+    (nextCats) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        customMoneyCategories: nextCats,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleSaveMoneySubcategories = useCallback(
+    (nextSubs) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        moneySubcategories: nextSubs,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleSaveDefaultCurrency = useCallback(
+    (nextCur) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        defaultCurrency: nextCur,
         updatedAt: new Date().toISOString(),
       }).catch(() => {});
     },
@@ -2251,11 +2295,49 @@ export default function App() {
             projects={activeProjects}
             allMessages={allMessagesForMeta}
             linkMeta={wallpaperPrefs.linkMeta || {}}
-            habits={wallpaperPrefs.habits || []}
             expenses={wallpaperPrefs.expenses || []}
+            moneyAccounts={wallpaperPrefs.moneyAccounts || []}
+            moneyAccountGroups={wallpaperPrefs.moneyAccountGroups || []}
+            customMoneyCategories={wallpaperPrefs.customMoneyCategories || []}
+            moneySubcategories={wallpaperPrefs.moneySubcategories || {}}
+            defaultCurrency={wallpaperPrefs.defaultCurrency || '₹'}
             onUpdateLinkMeta={handleUpdateLinkMeta}
-            onSaveHabits={handleSaveHabits}
             onSaveExpenses={handleSaveExpenses}
+            onSaveMoneyAccounts={handleSaveMoneyAccounts}
+            onSaveMoneyAccountGroups={handleSaveMoneyAccountGroups}
+            onSaveCustomMoneyCategories={handleSaveCustomMoneyCategories}
+            onSaveMoneySubcategories={handleSaveMoneySubcategories}
+            onSaveDefaultCurrency={handleSaveDefaultCurrency}
+            onQuickSaveToFolder={async (folderId, text) => {
+              const saved = await manager.getStore().createMessage(folderId, {
+                type: 'text',
+                content: text,
+                status: 'note',
+              });
+              lastLocalWriteTsRef.current = Date.now();
+              if (saved?.id) {
+                const projMeta = projectsMetaRef.current.find((p) => p.id === folderId);
+                const enriched = {
+                  ...saved,
+                  project_name: saved.project_name || projMeta?.name,
+                  project_icon: saved.project_icon || projMeta?.icon || '🔖',
+                  project_color: saved.project_color || projMeta?.color || '#0ea5e9',
+                };
+                applyLocalMetaUpdate((prevAll) =>
+                  prevAll.some((m) => m.id === enriched.id)
+                    ? prevAll.map((m) => (m.id === enriched.id ? enriched : m))
+                    : [enriched, ...prevAll]
+                );
+              }
+              if (activeViewRef.current?.kind === 'project' && activeViewRef.current.projectId === folderId) {
+                refreshMessages().catch(() => {});
+              }
+              refreshSidebar().catch(() => {});
+            }}
+            onDeleteSavedMessage={async (msg) => {
+              if (!msg?.id) return;
+              await handleDeleteMessage(msg);
+            }}
             archivedProjects={archivedProjects}
             activeView={activeView}
             smartCounts={smartCounts}
@@ -2472,8 +2554,26 @@ export default function App() {
             shareData={pendingShare}
             projects={activeProjects}
             categories={categories}
+            folderProjectIds={wallpaperPrefs.folderProjectIds || []}
             defaultProjectId={activeView.kind === 'project' ? activeView.projectId : null}
             onSaveToProject={handleSaveSharedToProject}
+            onCreateFolder={async (folderName) => {
+              const created = await manager.getStore().createProject({
+                name: folderName,
+                icon: '🔖',
+                color: '#0ea5e9',
+              });
+              const curFolders = Array.isArray(wallpaperPrefsRef.current?.folderProjectIds)
+                ? wallpaperPrefsRef.current.folderProjectIds
+                : [];
+              await handleSaveWallpaperPrefs({
+                ...wallpaperPrefsRef.current,
+                folderProjectIds: [...curFolders, created.id],
+                updatedAt: new Date().toISOString(),
+              });
+              await refreshSidebar();
+              return created;
+            }}
             onClose={() => setPendingShare(null)}
           />
         </Suspense>

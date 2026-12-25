@@ -9,15 +9,18 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Cloud,
   Edit2,
   Eraser,
   EyeOff,
   FolderPlus,
+  HardDrive,
   Link2,
   Lock,
   MessageSquare,
   Mic,
   MoreHorizontal,
+  MoreVertical,
   Pin,
   Plus,
   Search,
@@ -29,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatDurationMs, formatTime } from '../lib/constants.js';
-import { WebExpensesPanel, WebHabitsPanel, WebLinksBoard } from './SuperHubViews.jsx';
+import { WebExpensesPanel, WebSavesBoard } from './SuperHubViews.jsx';
 
 const ACTIVE_CAT_TAB_KEY = 'taskchat_active_category_tab_v1';
 
@@ -51,11 +54,21 @@ export default function Sidebar({
   projects = [],
   allMessages = [],
   linkMeta = {},
-  habits = [],
   expenses = [],
+  moneyAccounts = [],
+  moneyAccountGroups = [],
+  customMoneyCategories = [],
+  moneySubcategories = {},
+  defaultCurrency = '₹',
   onUpdateLinkMeta,
-  onSaveHabits,
   onSaveExpenses,
+  onSaveMoneyAccounts,
+  onSaveMoneyAccountGroups,
+  onSaveCustomMoneyCategories,
+  onSaveMoneySubcategories,
+  onSaveDefaultCurrency,
+  onQuickSaveToFolder,
+  onDeleteSavedMessage,
   archivedProjects = [],
   activeView,
   onSelectProject,
@@ -75,6 +88,25 @@ export default function Sidebar({
   smartCounts = {},
 }) {
   const [hubMode, setHubMode] = useState('chats');
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
+  const lastScrollTopRef = useRef(0);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
+  const [spendSettingsOpen, setSpendSettingsOpen] = useState(false);
+  const topMenuRef = useRef(null);
+
+  const handlePaneScroll = (e) => {
+    const y = e?.currentTarget?.scrollTop ?? 0;
+    const prev = lastScrollTopRef.current;
+    const delta = y - prev;
+    if (y <= 12) {
+      if (headerCollapsed) setHeaderCollapsed(false);
+    } else if (delta > 14 && y > 48 && !headerCollapsed) {
+      setHeaderCollapsed(true);
+    } else if (delta < -14 && headerCollapsed) {
+      setHeaderCollapsed(false);
+    }
+    lastScrollTopRef.current = y;
+  };
   const [filterText, setFilterText] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -139,6 +171,24 @@ export default function Sidebar({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [mobileSmartOpen]);
+
+  useEffect(() => {
+    if (!topMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (topMenuRef.current && !topMenuRef.current.contains(e.target)) {
+        setTopMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setTopMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [topMenuOpen]);
 
   const selectCategoryTab = (nextTab) => {
     setActiveCategoryTab(nextTab);
@@ -239,20 +289,28 @@ export default function Sidebar({
   const visibleInAllCount = useMemo(
     () =>
       projects.filter(
-        (p) => !hiddenProjSet.has(p.id) && (!p.category_id || !hiddenCatSet.has(p.category_id))
+        (p) =>
+          !folderProjSet.has(p.id) &&
+          !hiddenProjSet.has(p.id) &&
+          (!p.category_id || !hiddenCatSet.has(p.category_id))
       ).length,
-    [projects, hiddenCatSet, hiddenProjSet]
+    [projects, folderProjSet, hiddenCatSet, hiddenProjSet]
   );
 
   const displayedProjects = useMemo(() => {
     if (resolvedCategoryTab === 'all') {
       return visibleProjects.filter(
-        (p) => !hiddenProjSet.has(p.id) && (!p.category_id || !hiddenCatSet.has(p.category_id))
+        (p) =>
+          !folderProjSet.has(p.id) &&
+          !hiddenProjSet.has(p.id) &&
+          (!p.category_id || !hiddenCatSet.has(p.category_id))
       );
     }
-    if (resolvedCategoryTab === 'general') return grouped.generalUncat;
-    return grouped.byCat.get(resolvedCategoryTab) || [];
-  }, [resolvedCategoryTab, visibleProjects, grouped, hiddenCatSet, hiddenProjSet]);
+    if (resolvedCategoryTab === 'general') {
+      return grouped.generalUncat.filter((p) => !folderProjSet.has(p.id));
+    }
+    return (grouped.byCat.get(resolvedCategoryTab) || []).filter((p) => !folderProjSet.has(p.id));
+  }, [resolvedCategoryTab, visibleProjects, grouped, folderProjSet, hiddenCatSet, hiddenProjSet]);
 
   const renderLastMessage = (last) => {
     if (!last) return 'No tasks yet — tap to start';
@@ -332,7 +390,7 @@ export default function Sidebar({
               className="w-11 h-11 md:w-12 md:h-12 rounded-full border flex items-center justify-center text-lg md:text-xl shrink-0 overflow-hidden"
             >
               {!project.icon || project.icon === '📁' ? (
-                <img src="/icon.svg" alt={project.name} className="w-full h-full object-cover" />
+                <img src="/icon.svg?v=2" alt={project.name} className="w-full h-full object-cover" />
               ) : (
                 project.icon
               )}
@@ -502,36 +560,47 @@ export default function Sidebar({
 
   return (
     <aside className="relative w-full md:w-[320px] lg:w-[368px] xl:w-[400px] shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] select-none">
-      {/* Top App Bar (WhatsApp Web style on desktop, Stitch Material-Sage on mobile) */}
-      <div className="px-3.5 pt-[max(0.7rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Compact Collapsible Top App Bar */}
+      <div
+        className={`px-3 bg-[var(--bg-header)] flex items-center justify-between gap-2 transition-all duration-200 ease-out overflow-hidden ${
+          headerCollapsed
+            ? 'max-h-0 opacity-0 pt-0 pb-0 pointer-events-none'
+            : 'max-h-16 opacity-100 pt-[max(0.45rem,env(safe-area-inset-top))] pb-1.5'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
           <img
-            src="/icon.svg"
-            alt="TaskChat"
-            className="w-10 h-10 md:w-9 md:h-9 rounded-xl shadow-sm shrink-0"
+            src="/icon.svg?v=2"
+            alt="SelfSpace"
+            className="w-7 h-7 rounded-lg shadow-sm shrink-0"
           />
-          <div className="min-w-0">
-            <h1 className="text-[20px] md:text-[15px] font-bold text-[var(--text-primary)] leading-tight tracking-tight truncate">
-              TaskChat
-            </h1>
-            <button
-              type="button"
-              onClick={onOpenCloud}
-              className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <span
-                className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                  isCloudConnected ? 'bg-emerald-500' : 'bg-sky-400'
-                }`}
-              />
-              <span className="truncate">
-                {isCloudConnected ? 'Cloud synced' : 'Local mode'}
-              </span>
-            </button>
-          </div>
+          <h1 className="text-[16px] md:text-[15px] font-bold text-[var(--text-primary)] leading-none tracking-tight truncate">
+            SelfSpace
+          </h1>
+          <button
+            type="button"
+            onClick={onOpenCloud}
+            title={
+              isCloudConnected
+                ? 'Cloud synced — click to manage'
+                : 'Local mode — click to connect Cloud'
+            }
+            aria-label={isCloudConnected ? 'Cloud synced' : 'Local mode'}
+            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+              isCloudConnected
+                ? 'bg-emerald-500/15 text-[var(--fg-emerald)] hover:bg-emerald-500/25'
+                : 'bg-sky-500/15 text-[var(--fg-sky)] hover:bg-sky-500/25'
+            }`}
+          >
+            {isCloudConnected ? (
+              <Cloud className="w-3.5 h-3.5" />
+            ) : (
+              <HardDrive className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {/* Desktop quick-create (+) dropdown */}
           <div ref={createMenuRef} className="relative hidden md:block">
             <button
@@ -540,7 +609,7 @@ export default function Sidebar({
               title="New Project, Folder, or Category"
               aria-label="Create new"
               aria-expanded={createMenuOpen}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer ${
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
                 createMenuOpen
                   ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
                   : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)]'
@@ -606,7 +675,7 @@ export default function Sidebar({
               });
             }}
             aria-label="Filter projects"
-            className={`md:hidden w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer ${
+            className={`md:hidden w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
               mobileSearchOpen
                 ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
                 : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -621,7 +690,7 @@ export default function Sidebar({
             onClick={onOpenSearch}
             title="Search all projects & folders (Ctrl+K)"
             aria-label="Global search"
-            className="hidden md:flex w-9 h-9 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] items-center justify-center cursor-pointer"
+            className="hidden md:flex w-8 h-8 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] items-center justify-center cursor-pointer"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -632,46 +701,161 @@ export default function Sidebar({
               onClick={onLockNow}
               title="Lock Workspace"
               aria-label="Lock workspace"
-              className="w-9 h-9 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--fg-amber)] hover:bg-[var(--bg-active)] flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--fg-amber)] hover:bg-[var(--bg-active)] flex items-center justify-center cursor-pointer"
             >
-              <Lock className="w-4 h-4" />
+              <Lock className="w-3.5 h-3.5" />
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="Settings, Password, Notifications & Backup"
-            aria-label="Settings"
-            className="w-9 h-9 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] flex items-center justify-center cursor-pointer"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
+          <div ref={topMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setTopMenuOpen((v) => !v)}
+              title="Options & Settings"
+              aria-label="More options"
+              aria-expanded={topMenuOpen}
+              className="w-8 h-8 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] flex items-center justify-center cursor-pointer"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+            {topMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 z-50 w-60 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-1.5 space-y-0.5 text-xs">
+                {hubMode === 'chats' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTopMenuOpen(false);
+                        onNewProject(activeCategoryObj?.id || null, { isFolder: false });
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-[var(--bg-hover)] text-left cursor-pointer"
+                    >
+                      <CheckSquare className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
+                      <div className="font-semibold text-[var(--text-primary)]">New Project</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTopMenuOpen(false);
+                        onNewCategory();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-[var(--bg-hover)] text-left cursor-pointer"
+                    >
+                      <FolderPlus className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                      <div className="font-semibold text-[var(--text-primary)]">New Category</div>
+                    </button>
+                  </>
+                )}
+                {hubMode === 'saves' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      onNewProject(null, { isFolder: true });
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-[var(--bg-hover)] text-left cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4 text-[var(--fg-sky)] shrink-0" />
+                    <div className="font-semibold text-[var(--text-primary)]">Add Folder</div>
+                  </button>
+                )}
+                {hubMode === 'spend' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      setSpendSettingsOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-[var(--bg-hover)] text-left cursor-pointer"
+                  >
+                    <Wallet className="w-4 h-4 text-[var(--fg-amber)] shrink-0" />
+                    <div>
+                      <div className="font-semibold text-[var(--text-primary)]">Spend Settings</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">Groups, accounts, categories &amp; currency</div>
+                    </div>
+                  </button>
+                )}
+                <div className="my-1 border-t border-[var(--border-subtle)]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTopMenuOpen(false);
+                    onOpenSettings();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-[var(--bg-hover)] text-left cursor-pointer"
+                >
+                  <Settings className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">Global Settings</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">Storage Manager, Cloud &amp; Security</div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Compact Amazon/Flipkart-Style Top Mode Switcher */}
-      <div className="px-3 py-1.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)]">
-        <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
+      {/* Compact 3-Pill Navigation Bar (Chats | Saves | Spend) */}
+      <div className="px-3 pb-1.5 pt-1 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] flex items-center gap-1.5">
+        {headerCollapsed && (
+          <button
+            type="button"
+            onClick={() => setHeaderCollapsed(false)}
+            title="Show SelfSpace header"
+            aria-label="Show SelfSpace header"
+            className="w-7 h-7 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <div className="flex-1 grid grid-cols-3 gap-0.5 p-0.5 rounded-xl bg-[var(--bg-hover)]/85">
           {[
-            { id: 'chats', label: 'Chats', Icon: MessageSquare },
-            { id: 'links', label: 'Links', Icon: Link2 },
-            { id: 'habits', label: 'Habits', Icon: AlarmClock },
-            { id: 'spend', label: 'Spend', Icon: Wallet },
-          ].map(({ id, label, Icon }) => {
+            {
+              id: 'chats',
+              label: 'Chats',
+              Icon: MessageSquare,
+              activeBorder: 'border-emerald-500/50',
+              activeBg: 'bg-emerald-500/12',
+              activeIcon: 'text-[var(--fg-emerald)]',
+              activeText: 'text-[var(--fg-emerald)]',
+            },
+            {
+              id: 'saves',
+              label: 'Saves',
+              Icon: Bookmark,
+              activeBorder: 'border-sky-500/50',
+              activeBg: 'bg-sky-500/12',
+              activeIcon: 'text-[var(--fg-sky)]',
+              activeText: 'text-[var(--fg-sky)]',
+            },
+            {
+              id: 'spend',
+              label: 'Spend',
+              Icon: Wallet,
+              activeBorder: 'border-amber-500/50',
+              activeBg: 'bg-amber-500/12',
+              activeIcon: 'text-[var(--fg-amber)]',
+              activeText: 'text-[var(--fg-amber)]',
+            },
+          ].map(({ id, label, Icon, activeBorder, activeBg, activeIcon, activeText }) => {
             const active = hubMode === id;
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => setHubMode(id)}
-                className={`flex items-center justify-center gap-1 py-1.5 rounded-[10px] text-[11px] font-bold transition cursor-pointer ${
+                onClick={() => {
+                  setHubMode(id);
+                  setHeaderCollapsed(false);
+                  lastScrollTopRef.current = 0;
+                }}
+                className={`flex items-center justify-center gap-1.5 py-1 rounded-[9px] text-[11.5px] font-semibold transition cursor-pointer ${
                   active
-                    ? 'bg-[var(--bg-modal)] text-[var(--text-primary)] border border-emerald-500/50 shadow-xs'
+                    ? `${activeBg} ${activeText} border ${activeBorder} shadow-xs`
                     : 'text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--fg-emerald)]' : 'text-[var(--text-muted)]'}`} />
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? activeIcon : 'text-[var(--text-muted)]'}`} />
                 <span className="truncate">{label}</span>
               </button>
             );
@@ -679,22 +863,39 @@ export default function Sidebar({
         </div>
       </div>
 
-      {hubMode === 'links' ? (
-        <WebLinksBoard
+      {hubMode === 'saves' ? (
+        <WebSavesBoard
           messages={allMessages}
           projects={projects}
+          folderProjectIds={folderProjectIds}
           linkMeta={linkMeta}
           onUpdateLinkMeta={onUpdateLinkMeta}
+          onAddFolder={() => onNewProject(null, { isFolder: true })}
+          onEditFolder={(folder) => onEditProject?.(folder)}
+          onQuickSave={onQuickSaveToFolder}
+          onDeleteMessage={onDeleteSavedMessage}
           onOpenProject={(projectId) => onSelectProject(projectId)}
         />
-      ) : hubMode === 'habits' ? (
-        <WebHabitsPanel habits={habits} onSaveHabits={onSaveHabits} />
       ) : hubMode === 'spend' ? (
         <WebExpensesPanel
           expenses={expenses}
+          moneyAccounts={moneyAccounts}
+          moneyAccountGroups={moneyAccountGroups}
+          customMoneyCategories={customMoneyCategories}
+          moneySubcategories={moneySubcategories}
+          defaultCurrency={defaultCurrency}
           messages={allMessages}
           projects={projects}
+          settingsOpen={spendSettingsOpen}
+          onCloseSettings={() => setSpendSettingsOpen(false)}
+          onOpenSettings={() => setSpendSettingsOpen(true)}
           onSaveExpenses={onSaveExpenses}
+          onSaveAccounts={onSaveMoneyAccounts}
+          onSaveAccountGroups={onSaveMoneyAccountGroups}
+          onSaveCustomCategories={onSaveCustomMoneyCategories}
+          onSaveSubcategories={onSaveMoneySubcategories}
+          onSaveDefaultCurrency={onSaveDefaultCurrency}
+          onScroll={handlePaneScroll}
         />
       ) : (
       <>
@@ -866,7 +1067,7 @@ export default function Sidebar({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto" onScroll={handlePaneScroll}>
         {/* Desktop Smart Views (mobile uses the compact Smart Views button + dropdown above) */}
         <div className="hidden md:block px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)]">
           <button

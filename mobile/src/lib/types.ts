@@ -159,6 +159,46 @@ export interface WallpaperPrefs {
   hiddenCategoryIds: string[];
   hiddenProjectIds: string[];
   folderProjectIds: string[];
+  linkMeta?: Record<string, { tag?: 'to_buy' | 'to_watch' | 'bought' | 'watched'; price?: string }>;
+  expenses?: Array<{
+    id: string;
+    type?: 'expense' | 'income' | 'transfer';
+    title: string;
+    amount: number;
+    currency: '₹' | '$' | '€';
+    category: string;
+    subcategory?: string;
+    accountId?: string;
+    toAccountId?: string;
+    date: string;
+    time?: string;
+    createdAt: string;
+  }>;
+  moneyAccounts?: Array<{
+    id: string;
+    name: string;
+    icon: string;
+    color: string;
+    type: 'bank' | 'cash' | 'wallet' | 'card';
+    groupId?: string;
+    openingBalance: number;
+  }>;
+  moneyAccountGroups?: Array<{
+    id: string;
+    name: string;
+    icon: string;
+    color: string;
+    isDefault?: boolean;
+  }>;
+  customMoneyCategories?: Array<{
+    id: string;
+    label: string;
+    emoji: string;
+    color: string;
+    kind: 'expense' | 'income';
+  }>;
+  moneySubcategories?: Record<string, string[]>;
+  defaultCurrency?: '₹' | '$' | '€';
   updatedAt: string;
 }
 

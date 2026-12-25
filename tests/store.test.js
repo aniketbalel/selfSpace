@@ -635,16 +635,13 @@ test('19. Wallpaper storageKey and customUrl block traversal and CSS/URL injecti
   }
 });
 
-test('23. superFeatures classify links, parse expenses, and compute habit streaks/next occurrence', async () => {
+test('23. superFeatures classify links, parse expenses, and normalize bookmark tags', async () => {
   const {
     classifyUrl,
     extractFirstUrl,
     extractYouTubeId,
     parseExpenseFromText,
-    computeHabitStreak,
-    computeNextHabitOccurrence,
     normalizeLinkMetaMap,
-    todayDateKey,
   } = await import('../src/lib/superFeatures.js');
 
   assert.equal(extractFirstUrl('Check this https://youtu.be/dQw4w9WgXcQ!'), 'https://youtu.be/dQw4w9WgXcQ');
@@ -669,9 +666,105 @@ test('23. superFeatures classify links, parse expenses, and compute habit streak
   });
   assert.deepEqual(meta, { m1: { tag: 'to_buy', price: '₹1,299' } });
 
-  const today = new Date('2026-12-25T10:00:00');
-  const yesterday = new Date('2026-12-24T10:00:00');
-  assert.equal(computeHabitStreak([todayDateKey(yesterday), todayDateKey(today)], today), 2);
-  const next = computeNextHabitOccurrence({ enabled: true, schedule: 'daily', time: '09:00' }, today);
-  assert.equal(next.getDate(), 26);
+  const {
+    computeAccountBalances,
+    normalizeAccountGroups,
+    resolveAccountGroupId,
+    groupMoneyAccounts,
+  } = await import('../src/lib/superFeatures.js');
+  const bals = computeAccountBalances(
+    [
+      { id: 'bank', openingBalance: 1000 },
+      { id: 'cash', openingBalance: 200 },
+    ],
+    [
+      { type: 'income', amount: 500, accountId: 'bank' },
+      { type: 'expense', amount: 300, accountId: 'bank' },
+      { type: 'transfer', amount: 400, accountId: 'bank', toAccountId: 'cash' },
+    ]
+  );
+  assert.equal(bals.bank, 800);
+  assert.equal(bals.cash, 600);
+
+  const customGroups = normalizeAccountGroups([
+    { id: 'bank', name: 'Ignored default clash' },
+    { id: 'grp_inv', name: 'Investments', icon: '📈', color: '#10b981' },
+    { id: 'grp_inv', name: 'Duplicate id ignored' },
+  ]);
+  assert.equal(customGroups.length, 1);
+  assert.equal(customGroups[0].id, 'grp_inv');
+
+  const testAccounts = [
+    { id: 'a1', name: 'HDFC', type: 'bank', openingBalance: 5000 },
+    { id: 'a2', name: 'ICICI Coral', type: 'card', openingBalance: -1200 },
+    { id: 'a3', name: 'Zerodha', type: 'bank', groupId: 'grp_inv', openingBalance: 15000 },
+    { id: 'a4', name: 'Old Custom', type: 'bank', groupId: 'deleted_group', openingBalance: 200 },
+  ];
+  assert.equal(resolveAccountGroupId(testAccounts[0], customGroups), 'bank');
+  assert.equal(resolveAccountGroupId(testAccounts[1], customGroups), 'card');
+  assert.equal(resolveAccountGroupId(testAccounts[2], customGroups), 'grp_inv');
+  assert.equal(resolveAccountGroupId(testAccounts[3], customGroups), 'bank');
+
+  const grouped = groupMoneyAccounts(testAccounts, customGroups, {
+    a1: 5000,
+    a2: -1200,
+    a3: 15000,
+    a4: 200,
+  });
+  const bankBucket = grouped.find((b) => b.group.id === 'bank');
+  const invBucket = grouped.find((b) => b.group.id === 'grp_inv');
+  assert.equal(bankBucket.accounts.length, 2);
+  assert.equal(bankBucket.totalBalance, 5200);
+  assert.equal(invBucket.accounts.length, 1);
+  assert.equal(invBucket.totalBalance, 15000);
+
+  const prefsRow = serializeAppPrefsRow({
+    theme: 'dark',
+    moneyAccountGroups: customGroups,
+    moneyAccounts: testAccounts,
+  });
+  const parsedPrefs = parseAppPrefsRow(prefsRow);
+  assert.equal(parsedPrefs.moneyAccountGroups.length, 1);
+  assert.equal(parsedPrefs.moneyAccountGroups[0].name, 'Investments');
+  assert.equal(parsedPrefs.moneyAccounts.find((a) => a.id === 'a3').groupId, 'grp_inv');
+
+  const {
+    evaluateCalcExpression,
+    shiftMonthKey,
+    formatMonthLabel,
+    formatDateGroupLabel,
+    normalizeMoneySubcategories,
+    formatDisplayTime12h,
+  } = await import('../src/lib/superFeatures.js');
+  assert.equal(evaluateCalcExpression('100 + 250'), 350);
+  assert.equal(evaluateCalcExpression('500 - 120.5'), 379.5);
+  assert.equal(evaluateCalcExpression('10 + 5 × 2'), 20);
+  assert.equal(evaluateCalcExpression('100 + 18%'), 118);
+  assert.equal(evaluateCalcExpression('10 ÷ 0'), null);
+  assert.equal(evaluateCalcExpression('250+'), 250);
+  assert.equal(shiftMonthKey('2026-12', 1), '2027-01');
+  assert.equal(shiftMonthKey('2026-01', -1), '2025-12');
+  assert.equal(formatMonthLabel('2026-12'), 'December 2026');
+  assert.equal(formatDateGroupLabel('2026-12-25', '2026-12-25'), 'Today · 25 Dec');
+  assert.equal(formatDateGroupLabel('2026-12-24', '2026-12-25'), 'Yesterday · 24 Dec');
+
+  const subs = normalizeMoneySubcategories({
+    food: ['Dining Out', 'dining out', '  Groceries ', ''],
+    empty: ['   '],
+  });
+  assert.deepEqual(subs, { food: ['Dining Out', 'Groceries'] });
+  assert.equal(formatDisplayTime12h('16:05'), '4:05 PM');
+  assert.equal(formatDisplayTime12h('00:30'), '12:30 AM');
+
+  const subRow = serializeAppPrefsRow({
+    theme: 'dark',
+    moneySubcategories: subs,
+    expenses: [
+      { id: 'e1', type: 'expense', title: 'Lunch', amount: 250, currency: '₹', category: 'food', subcategory: 'Dining Out', date: '2026-12-25', time: '13:15' },
+    ],
+  });
+  const parsedSub = parseAppPrefsRow(subRow);
+  assert.deepEqual(parsedSub.moneySubcategories, { food: ['Dining Out', 'Groceries'] });
+  assert.equal(parsedSub.expenses[0].subcategory, 'Dining Out');
+  assert.equal(parsedSub.expenses[0].time, '13:15');
 });

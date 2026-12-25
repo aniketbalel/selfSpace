@@ -226,25 +226,9 @@ export function createLocalStore() {
 
     if (!alreadySeeded && existingCats.length === 0 && existingProjects.length === 0) {
       const now = new Date().toISOString();
-      const cat1 = await sealJson({
-        id: 'cat-work-default',
-        name: 'Work & Projects',
-        icon: '💼',
-        color: '#10b981',
-        sort_order: 0,
-        created_at: now,
-      });
-      const cat2 = await sealJson({
-        id: 'cat-personal-default',
-        name: 'Personal',
-        icon: '🏠',
-        color: '#0ea5e9',
-        sort_order: 1,
-        created_at: now,
-      });
       const inbox = await sealJson({
         id: 'proj-quick-inbox-default',
-        category_id: 'cat-work-default',
+        category_id: null,
         name: 'Quick Inbox',
         description: 'Drop quick voice & text tasks here from anywhere',
         icon: '📥',
@@ -256,9 +240,7 @@ export function createLocalStore() {
         updated_at: now,
       });
 
-      await withStore(['categories', 'projects'], 'readwrite', (tx) => {
-        tx.objectStore('categories').put(cat1);
-        tx.objectStore('categories').put(cat2);
+      await withStore(['projects'], 'readwrite', (tx) => {
         tx.objectStore('projects').put(inbox);
       });
       localStorage.setItem(SEEDED_KEY, '1');

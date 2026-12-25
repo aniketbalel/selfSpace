@@ -1,5 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isValidSupabaseUrl } from './helpers';
+import {
+  normalizeAccountGroups,
+  normalizeCustomMoneyCategories,
+  normalizeExpenses,
+  normalizeLinkMetaMap,
+  normalizeMoneyAccounts,
+  normalizeMoneySubcategories,
+} from './superFeatures';
 import type { WallpaperPrefs } from './types';
 
 export const APP_PREFS_ID = 'wallpaper_prefs';
@@ -36,6 +44,13 @@ export const DEFAULT_WALLPAPER_PREFS: WallpaperPrefs = {
   hiddenCategoryIds: [],
   hiddenProjectIds: [],
   folderProjectIds: [],
+  linkMeta: {},
+  expenses: [],
+  moneyAccounts: [],
+  moneyAccountGroups: [],
+  customMoneyCategories: [],
+  moneySubcategories: {},
+  defaultCurrency: '₹',
   updatedAt: '',
 };
 
@@ -103,6 +118,13 @@ export function normalizeWallpaperPrefs(raw: unknown): WallpaperPrefs {
     hiddenCategoryIds: normalizeHiddenCategoryIds(src.hiddenCategoryIds),
     hiddenProjectIds: normalizeHiddenCategoryIds(src.hiddenProjectIds),
     folderProjectIds: normalizeHiddenCategoryIds(src.folderProjectIds),
+    linkMeta: normalizeLinkMetaMap(src.linkMeta),
+    expenses: normalizeExpenses(src.expenses),
+    moneyAccounts: normalizeMoneyAccounts(src.moneyAccounts),
+    moneyAccountGroups: normalizeAccountGroups(src.moneyAccountGroups),
+    customMoneyCategories: normalizeCustomMoneyCategories(src.customMoneyCategories),
+    moneySubcategories: normalizeMoneySubcategories(src.moneySubcategories),
+    defaultCurrency: src.defaultCurrency === '$' || src.defaultCurrency === '€' ? src.defaultCurrency : '₹',
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -118,6 +140,13 @@ export function serializeAppPrefsRow(prefs: Partial<WallpaperPrefs>) {
     hiddenCategoryIds: norm.hiddenCategoryIds,
     hiddenProjectIds: norm.hiddenProjectIds,
     folderProjectIds: norm.folderProjectIds,
+    linkMeta: norm.linkMeta || {},
+    expenses: norm.expenses || [],
+    moneyAccounts: norm.moneyAccounts || [],
+    moneyAccountGroups: norm.moneyAccountGroups || [],
+    customMoneyCategories: norm.customMoneyCategories || [],
+    moneySubcategories: norm.moneySubcategories || {},
+    defaultCurrency: norm.defaultCurrency || '₹',
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -167,6 +196,13 @@ export async function saveCachedWallpaperPrefs(prefs: Partial<WallpaperPrefs>): 
         hiddenCategoryIds: norm.hiddenCategoryIds,
         hiddenProjectIds: norm.hiddenProjectIds,
         folderProjectIds: norm.folderProjectIds,
+        linkMeta: norm.linkMeta || {},
+        expenses: norm.expenses || [],
+        moneyAccounts: norm.moneyAccounts || [],
+        moneyAccountGroups: norm.moneyAccountGroups || [],
+        customMoneyCategories: norm.customMoneyCategories || [],
+        moneySubcategories: norm.moneySubcategories || {},
+        defaultCurrency: norm.defaultCurrency || '₹',
         updatedAt: norm.updatedAt,
       })
     );

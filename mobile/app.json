@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "TaskChat",
+    "name": "SelfSpace",
     "slug": "taskchat",
     "scheme": "taskchat",
     "version": "3.0.0",
@@ -34,7 +34,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow TaskChat to scan Cloud Sync QR codes."
+          "cameraPermission": "Allow SelfSpace to scan Cloud Sync QR codes."
         }
       ],
       "./plugins/withTaskChatAndroid",

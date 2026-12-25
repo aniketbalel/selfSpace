@@ -1,5 +1,12 @@
 import { isValidSupabaseUrl } from './helpers.js';
-import { normalizeExpenses, normalizeHabits, normalizeLinkMetaMap } from './superFeatures.js';
+import {
+  normalizeAccountGroups,
+  normalizeCustomMoneyCategories,
+  normalizeExpenses,
+  normalizeLinkMetaMap,
+  normalizeMoneyAccounts,
+  normalizeMoneySubcategories,
+} from './superFeatures.js';
 
 export const APP_PREFS_ID = 'wallpaper_prefs';
 export const WALLPAPER_LOCAL_CACHE_KEY = 'taskchat_wallpaper_v1';
@@ -162,8 +169,12 @@ export const DEFAULT_WALLPAPER_PREFS = {
   hiddenProjectIds: [],
   folderProjectIds: [],
   linkMeta: {},
-  habits: [],
   expenses: [],
+  moneyAccounts: [],
+  moneyAccountGroups: [],
+  customMoneyCategories: [],
+  moneySubcategories: {},
+  defaultCurrency: '₹',
   updatedAt: '',
 };
 
@@ -212,8 +223,12 @@ export function normalizeWallpaperPrefs(raw) {
     hiddenProjectIds: normalizeHiddenCategoryIds(src.hiddenProjectIds),
     folderProjectIds: normalizeHiddenCategoryIds(src.folderProjectIds),
     linkMeta: normalizeLinkMetaMap(src.linkMeta),
-    habits: normalizeHabits(src.habits),
     expenses: normalizeExpenses(src.expenses),
+    moneyAccounts: normalizeMoneyAccounts(src.moneyAccounts),
+    moneyAccountGroups: normalizeAccountGroups(src.moneyAccountGroups),
+    customMoneyCategories: normalizeCustomMoneyCategories(src.customMoneyCategories),
+    moneySubcategories: normalizeMoneySubcategories(src.moneySubcategories),
+    defaultCurrency: src.defaultCurrency === '$' || src.defaultCurrency === '€' ? src.defaultCurrency : '₹',
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -231,8 +246,12 @@ export function serializeAppPrefsRow(prefs) {
     hiddenProjectIds: norm.hiddenProjectIds,
     folderProjectIds: norm.folderProjectIds,
     linkMeta: norm.linkMeta || {},
-    habits: norm.habits || [],
     expenses: norm.expenses || [],
+    moneyAccounts: norm.moneyAccounts || [],
+    moneyAccountGroups: norm.moneyAccountGroups || [],
+    customMoneyCategories: norm.customMoneyCategories || [],
+    moneySubcategories: norm.moneySubcategories || {},
+    defaultCurrency: norm.defaultCurrency || '₹',
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -328,8 +347,12 @@ export function saveCachedWallpaperPrefs(prefs) {
         hiddenProjectIds: norm.hiddenProjectIds,
         folderProjectIds: norm.folderProjectIds,
         linkMeta: norm.linkMeta || {},
-        habits: norm.habits || [],
         expenses: norm.expenses || [],
+        moneyAccounts: norm.moneyAccounts || [],
+        moneyAccountGroups: norm.moneyAccountGroups || [],
+        customMoneyCategories: norm.customMoneyCategories || [],
+        moneySubcategories: norm.moneySubcategories || {},
+        defaultCurrency: norm.defaultCurrency || '₹',
         updatedAt: norm.updatedAt,
       })
     );
