@@ -46,7 +46,7 @@ export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: Voi
 
   const bars = useMemo(() => {
     const src = Array.isArray(waveform) && waveform.length >= 8 ? waveform : DEFAULT_BARS;
-    const count = 24;
+    const count = 30;
     const out: number[] = [];
     for (let i = 0; i < count; i++) {
       const idx = Math.floor((i / count) * src.length);
@@ -135,7 +135,7 @@ export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: Voi
       <View className="flex-1">
         <View className="flex-row items-center gap-[2px] h-7">
           {bars.map((h, i) => {
-            const active = i / bars.length <= progress;
+            const active = progress > 0 && i / bars.length < progress;
             return (
               <Pressable
                 key={i}
@@ -156,15 +156,19 @@ export function VoicePlayer({ uri, durationMs = 0, waveform = [], palette }: Voi
           })}
         </View>
         <View className="flex-row items-center justify-between mt-0.5">
-          <Text style={{ color: palette.textSecondary }} className="text-[10px]">
+          <Text
+            style={{ color: palette.textSecondary, fontVariant: ['tabular-nums'] }}
+            className="text-[10px]"
+          >
             {status.playing || currentSec > 0
               ? `${formatDurationMs(currentSec * 1000)} / ${formatDurationMs(totalSec * 1000)}`
               : formatDurationMs(totalSec * 1000)}
           </Text>
           <Pressable
             onPress={cycleSpeed}
+            hitSlop={8}
             style={{ backgroundColor: palette.surfaceElevated }}
-            className="px-1.5 py-0.5 rounded-full"
+            className="px-2 py-0.5 rounded-full"
           >
             <Text style={{ color: palette.textPrimary }} className="text-[10px] font-bold">
               {rate}×

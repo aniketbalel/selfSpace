@@ -18,6 +18,7 @@ import { ReminderModal } from './ReminderModal';
 import { ThemedConfirmModal } from './ThemedSheet';
 import {
   AlarmClock,
+  Calendar,
   Check,
   CheckSquare,
   Clock,
@@ -28,20 +29,33 @@ import {
   Pin,
   RefreshCw,
   Reply,
+  Share2,
   SmilePlus,
   Square,
   Star,
   Trash2,
   X,
 } from 'lucide-react-native';
-import { STATUS_MAP, STATUS_STICKERS, formatRemindBadge, formatTime } from '../lib/constants';
+import {
+  STATUS_MAP,
+  STATUS_STICKERS,
+  formatDueLabel,
+  formatRemindBadge,
+  formatTime,
+  isOverdueDate,
+  isReminderDue,
+  offsetIsoDate,
+  todayIsoDate,
+} from '../lib/constants';
 import type { ThemePalette } from '../lib/constants';
 import { isImageAttachment, uuid } from '../lib/helpers';
 import type { ChecklistItem, Message, Project, TaskStatus } from '../lib/types';
+import { StatusIcon } from './StatusIcon';
 import { VoicePlayer } from './VoicePlayer';
 
 interface MessageCardProps {
   message: Message;
+  isFolder?: boolean;
   palette: ThemePalette;
   isLight: boolean;
   showProjectBadge?: boolean;
@@ -53,6 +67,7 @@ interface MessageCardProps {
   onUpdate: (id: string, patch: Record<string, any>) => void;
   onDelete: (id: string) => void;
   onReply?: (msg: Message) => void;
+  onJumpToMessage?: (id: string) => void;
   onOpenStickerPicker: (msg: Message) => void;
   onToggleReaction: (id: string, stickerId: string) => void;
   onMoveMessage?: (id: string, targetProjectId: string) => void;
@@ -63,6 +78,7 @@ interface MessageCardProps {
 
 export function MessageCard({
   message,
+  isFolder = false,
   palette,
   isLight,
   showProjectBadge = false,
@@ -74,6 +90,7 @@ export function MessageCard({
   onUpdate,
   onDelete,
   onReply,
+  onJumpToMessage,
   onOpenStickerPicker,
   onToggleReaction,
   onMoveMessage,
@@ -90,18 +107,22 @@ export function MessageCard({
   const [editDraft, setEditDraft] = useState(message.content || '');
   const [moveOpen, setMoveOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [addingChecklist, setAddingChecklist] = useState(false);
   const [newCheckText, setNewCheckText] = useState('');
 
   const statusMeta = STATUS_MAP[message.status] || STATUS_MAP.pending;
+  const overdue = isOverdueDate(message.due_at, message.status);
+  const remindDue = isReminderDue(message.remind_at, message.status);
+  const isDone = message.status === 'done';
+  const isQueuedOffline = Boolean(message.__queuedOffline);
   const bubbleBg =
     message.status === 'done'
       ? palette.bgBubbleDone
-      : message.status === 'due'
+      : message.status === 'due' || overdue || remindDue
         ? palette.bgBubbleDue
         : palette.bgBubble;
 
   const isImg =
-    message.type === 'file' &&
     Boolean(message.attachment_url) &&
     isImageAttachment(message.attachment_mime, message.attachment_name);
 
@@ -115,8 +136,15 @@ export function MessageCard({
     }
   }
 
-  function toggleChecklistItem(itemId: string) {
-    const next = checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c));
+  function toggleChecklistItem(itemId: string | undefined, idx: number) {
+    const next = checklist.map((c, i) =>
+      (c.id && itemId ? c.id === itemId : i === idx) ? { ...c, done: !c.done } : c
+    );
+    onUpdate(message.id, { checklist: next });
+  }
+
+  function removeChecklistItem(idx: number) {
+    const next = checklist.filter((_, i) => i !== idx);
     onUpdate(message.id, { checklist: next });
   }
 
@@ -127,6 +155,7 @@ export function MessageCard({
       checklist: [...checklist, { id: uuid(), text: txt, done: false }],
     });
     setNewCheckText('');
+    setAddingChecklist(false);
   }
 
   async function handleCopy() {
@@ -187,8 +216,8 @@ export function MessageCard({
           style={{
             backgroundColor: bubbleBg,
             borderColor:
-              message.status === 'due'
-                ? 'rgba(244,63,94,0.35)'
+              message.status === 'due' || overdue || remindDue
+                ? 'rgba(244,63,94,0.38)'
                 : message.status === 'done'
                   ? 'rgba(16,185,129,0.28)'
                   : palette.borderSubtle,
@@ -215,35 +244,42 @@ export function MessageCard({
                 </Pressable>
               ) : null}
 
-              <Pressable
-                onPress={() => {
-                  const nextStatus: TaskStatus = message.status === 'done' ? 'pending' : 'done';
-                  onStatusChange(message.id, nextStatus);
-                }}
-                style={{
-                  backgroundColor: isLight ? statusMeta.lightBg : statusMeta.darkBg,
-                  borderColor: isLight ? statusMeta.lightBorder : statusMeta.darkBorder,
-                  borderWidth: 1,
-                }}
-                className="flex-row items-center gap-1 px-2 py-0.5 rounded-full"
-              >
-                <Text className="text-[10px]">{statusMeta.emoji}</Text>
-                <Text
-                  style={{ color: isLight ? statusMeta.lightText : statusMeta.darkText }}
-                  className="text-[10px] font-bold"
-                >
-                  {statusMeta.shortLabel}
-                </Text>
-              </Pressable>
-
               {message.remind_at && message.status !== 'done' && message.status !== 'not_happened' ? (
                 <View
-                  style={{ backgroundColor: 'rgba(245,158,11,0.16)' }}
+                  style={{
+                    backgroundColor: remindDue
+                      ? 'rgba(245,158,11,0.22)'
+                      : 'rgba(14,165,233,0.16)',
+                    borderColor: remindDue ? 'rgba(245,158,11,0.45)' : 'transparent',
+                    borderWidth: remindDue ? 1 : 0,
+                  }}
                   className="flex-row items-center gap-1 px-1.5 py-0.5 rounded-full"
                 >
-                  <AlarmClock size={10} color="#f59e0b" />
-                  <Text style={{ color: palette.fgAmber }} className="text-[10px] font-semibold">
+                  <AlarmClock size={10} color={remindDue ? '#f59e0b' : palette.fgSky} />
+                  <Text
+                    style={{ color: remindDue ? palette.fgAmber : palette.fgSky }}
+                    className="text-[10px] font-semibold"
+                  >
                     {formatRemindBadge(message.remind_at)}
+                  </Text>
+                </View>
+              ) : null}
+
+              {message.due_at ? (
+                <View
+                  style={{
+                    backgroundColor: overdue
+                      ? 'rgba(244,63,94,0.2)'
+                      : 'rgba(245,158,11,0.16)',
+                  }}
+                  className="flex-row items-center gap-1 px-1.5 py-0.5 rounded-full"
+                >
+                  <Calendar size={10} color={overdue ? palette.fgRose : palette.fgAmber} />
+                  <Text
+                    style={{ color: overdue ? palette.fgRose : palette.fgAmber }}
+                    className="text-[10px] font-semibold"
+                  >
+                    {overdue ? `Overdue (${formatDueLabel(message.due_at)})` : formatDueLabel(message.due_at)}
                   </Text>
                 </View>
               ) : null}
@@ -259,9 +295,10 @@ export function MessageCard({
             ) : null}
           </View>
 
-          {/* Reply preview */}
+          {/* Clickable Reply preview */}
           {message.reply_to ? (
-            <View
+            <Pressable
+              onPress={() => message.reply_to?.id && onJumpToMessage?.(message.reply_to.id)}
               style={{
                 backgroundColor: palette.surfaceElevated,
                 borderLeftColor: palette.accent,
@@ -269,13 +306,16 @@ export function MessageCard({
               }}
               className="rounded-lg px-2.5 py-1.5 mb-2"
             >
+              <Text style={{ color: palette.fgEmerald }} className="text-[10px] font-semibold mb-0.5">
+                {message.reply_to.type === 'voice' ? 'Voice note' : 'Replying to task'}
+              </Text>
               <Text style={{ color: palette.textSecondary }} className="text-[11px]" numberOfLines={2}>
                 {message.reply_to.content ||
                   (message.reply_to.type === 'voice'
                     ? '🎤 Voice note'
                     : message.reply_to.attachment_name || 'Attachment')}
               </Text>
-            </View>
+            </Pressable>
           ) : null}
 
           {/* Voice player */}
@@ -345,8 +385,8 @@ export function MessageCard({
             <Text
               style={{
                 color: palette.textPrimary,
-                textDecorationLine: message.status === 'done' ? 'line-through' : 'none',
-                opacity: message.status === 'done' ? 0.72 : 1,
+                textDecorationLine: !isFolder && message.status === 'done' ? 'line-through' : 'none',
+                opacity: !isFolder && message.status === 'done' ? 0.72 : 1,
               }}
               className="text-[14px] leading-5"
               selectable
@@ -373,29 +413,38 @@ export function MessageCard({
           ) : null}
 
           {/* Checklist */}
-          {checklist.length > 0 ? (
+          {checklist.length > 0 || addingChecklist ? (
             <View className="mt-2 gap-1.5">
-              {checklist.map((item) => (
-                <Pressable
-                  key={item.id}
-                  onPress={() => toggleChecklistItem(item.id)}
-                  className="flex-row items-center gap-2"
-                >
-                  {item.done ? (
-                    <CheckSquare size={15} color="#10b981" />
-                  ) : (
-                    <Square size={15} color={palette.textSecondary} />
-                  )}
-                  <Text
-                    style={{
-                      color: item.done ? palette.textMuted : palette.textPrimary,
-                      textDecorationLine: item.done ? 'line-through' : 'none',
-                    }}
-                    className="text-xs flex-1"
+              {checklist.map((item, idx) => (
+                <View key={item.id || `chk-${idx}`} className="flex-row items-center gap-2">
+                  <Pressable
+                    onPress={() => toggleChecklistItem(item.id, idx)}
+                    className="flex-row items-center gap-2 flex-1 min-w-0"
                   >
-                    {item.text}
-                  </Text>
-                </Pressable>
+                    {item.done ? (
+                      <CheckSquare size={15} color="#10b981" />
+                    ) : (
+                      <Square size={15} color={palette.textSecondary} />
+                    )}
+                    <Text
+                      style={{
+                        color: item.done ? palette.textMuted : palette.textPrimary,
+                        textDecorationLine: item.done ? 'line-through' : 'none',
+                      }}
+                      className="text-xs flex-1"
+                    >
+                      {item.text}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => removeChecklistItem(idx)}
+                    hitSlop={8}
+                    accessibilityLabel="Remove step"
+                    className="p-0.5"
+                  >
+                    <X size={13} color={palette.textMuted} />
+                  </Pressable>
+                </View>
               ))}
               <View className="flex-row items-center gap-1.5 mt-1">
                 <TextInput
@@ -403,6 +452,7 @@ export function MessageCard({
                   onChangeText={setNewCheckText}
                   placeholder="Add subtask…"
                   placeholderTextColor={palette.textMuted}
+                  autoFocus={addingChecklist}
                   onSubmitEditing={addChecklistItem}
                   returnKeyType="done"
                   style={{
@@ -418,34 +468,16 @@ export function MessageCard({
                 <Pressable onPress={addChecklistItem} className="px-2 py-1 rounded-lg bg-emerald-600">
                   <Text className="text-white text-[10px] font-bold">Add</Text>
                 </Pressable>
+                {addingChecklist && !newCheckText.trim() ? (
+                  <Pressable onPress={() => setAddingChecklist(false)} hitSlop={8} className="p-1">
+                    <X size={14} color={palette.textMuted} />
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           ) : null}
 
-          {/* Sticker reactions */}
-          {(message.reactions || []).length > 0 ? (
-            <View className="flex-row flex-wrap gap-1.5 mt-2">
-              {message.reactions!.map((r) => (
-                <Pressable
-                  key={r.id}
-                  onPress={() => onToggleReaction(message.id, r.id)}
-                  style={{
-                    backgroundColor: `${r.color}22`,
-                    borderColor: `${r.color}55`,
-                    borderWidth: 1,
-                  }}
-                  className="flex-row items-center gap-1 px-2 py-0.5 rounded-full"
-                >
-                  <Text className="text-[11px]">{r.emoji}</Text>
-                  <Text style={{ color: palette.textPrimary }} className="text-[10px] font-semibold">
-                    {r.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-
-          {/* Footer: timestamp & pending/offline/failed status */}
+          {/* Sticker reactions & footer */}
           <View className="flex-row items-center justify-end gap-1.5 mt-1.5">
             {message.__pending ? (
               <View className="flex-row items-center gap-1">
@@ -485,206 +517,358 @@ export function MessageCard({
         </View>
       </View>
 
+      {/* Beside/Below-card Quick-Done + Status Pill + Reactions + SmilePlus strip (matches Web) */}
+      {!message.__pending && !message.__failed && !selectMode ? (
+        <View
+          className="flex-row flex-wrap items-center gap-1.5 mt-1 pl-1"
+          style={{ opacity: isQueuedOffline ? 0.5 : 1 }}
+        >
+          {!isFolder ? (
+            <>
+              <Pressable
+                disabled={isQueuedOffline}
+                onPress={() => onStatusChange(message.id, isDone ? 'pending' : 'done')}
+                hitSlop={6}
+                accessibilityLabel={isDone ? 'Mark as pending' : 'Mark as done'}
+                style={{
+                  backgroundColor: isDone ? '#10b981' : palette.bgBubble,
+                  borderColor: isDone ? '#34d399' : palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="w-7 h-7 rounded-full items-center justify-center"
+              >
+                <Check size={13} color={isDone ? '#020617' : palette.textSecondary} strokeWidth={2.6} />
+              </Pressable>
+
+              <Pressable
+                disabled={isQueuedOffline}
+                onPress={() => onOpenStickerPicker(message)}
+                style={{
+                  backgroundColor: isLight ? statusMeta.lightBg : statusMeta.darkBg,
+                  borderColor: isLight ? statusMeta.lightBorder : statusMeta.darkBorder,
+                  borderWidth: 1,
+                }}
+                className="flex-row items-center gap-1 px-2.5 py-1 rounded-md"
+              >
+                <StatusIcon
+                  status={message.status || 'pending'}
+                  size={11}
+                  color={isLight ? statusMeta.lightText : statusMeta.darkText}
+                />
+                <Text
+                  style={{ color: isLight ? statusMeta.lightText : statusMeta.darkText }}
+                  className="text-[11px] font-semibold"
+                >
+                  {statusMeta.shortLabel}
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
+
+          {(message.reactions || []).map((r) => (
+            <Pressable
+              key={r.id}
+              disabled={isQueuedOffline}
+              onPress={() => onToggleReaction(message.id, r.id)}
+              style={{
+                backgroundColor: `${r.color || '#64748b'}22`,
+                borderColor: `${r.color || '#64748b'}55`,
+                borderWidth: 1,
+              }}
+              className="flex-row items-center gap-1 px-2 py-1 rounded-full"
+            >
+              <Text className="text-[11px]">{r.emoji}</Text>
+              <Text style={{ color: palette.textPrimary }} className="text-[10px] font-semibold">
+                {r.label}
+              </Text>
+            </Pressable>
+          ))}
+
+          <Pressable
+            disabled={isQueuedOffline}
+            onPress={() => onOpenStickerPicker(message)}
+            hitSlop={6}
+            accessibilityLabel="React with sticker"
+            style={{
+              backgroundColor: palette.bgBubble,
+              borderColor: palette.borderSubtle,
+              borderWidth: 1,
+            }}
+            className="w-7 h-7 rounded-full items-center justify-center"
+          >
+            <SmilePlus size={13} color={palette.textSecondary} />
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Action Sheet Modal */}
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Modal visible={menuOpen} transparent animationType="slide" onRequestClose={() => setMenuOpen(false)}>
         <Pressable className="flex-1 bg-black/55 justify-end" onPress={() => setMenuOpen(false)}>
           <Pressable
+            onPress={(e) => e.stopPropagation?.()}
             style={{
               backgroundColor: palette.bgModal,
               borderColor: palette.borderSubtle,
               borderTopWidth: 1,
               paddingBottom: Math.max(insets.bottom, 20),
             }}
-            className="rounded-t-3xl p-4"
+            className="rounded-t-3xl p-4 max-h-[82%]"
           >
             <View
               style={{ backgroundColor: palette.borderSubtle }}
               className="w-10 h-1 rounded-full self-center mb-3 opacity-80"
             />
 
-            {/* Status row */}
-            <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-2">
-              Change Status
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
-              <View className="flex-row gap-2">
-                {STATUS_STICKERS.map((st) => {
-                  const active = message.status === st.id;
-                  return (
-                    <Pressable
-                      key={st.id}
-                      onPress={() => {
-                        setMenuOpen(false);
-                        onStatusChange(message.id, st.id);
-                      }}
-                      style={{
-                        backgroundColor: active
-                          ? isLight
-                            ? st.lightBg
-                            : st.darkBg
-                          : palette.bgActive,
-                        borderColor: active ? st.dotColor : 'transparent',
-                        borderWidth: 1,
-                      }}
-                      className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl"
-                    >
-                      <Text>{st.emoji}</Text>
-                      <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
-                        {st.shortLabel}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </ScrollView>
+            <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+              {/* Status row */}
+              <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-2">
+                Change Status
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
+                <View className="flex-row gap-2">
+                  {STATUS_STICKERS.map((st) => {
+                    const active = message.status === st.id;
+                    const tint = isLight ? st.lightText : st.darkText;
+                    return (
+                      <Pressable
+                        key={st.id}
+                        disabled={isQueuedOffline}
+                        onPress={() => {
+                          setMenuOpen(false);
+                          onStatusChange(message.id, st.id);
+                        }}
+                        style={{
+                          backgroundColor: active
+                            ? isLight
+                              ? st.lightBg
+                              : st.darkBg
+                            : palette.bgActive,
+                          borderColor: active ? st.dotColor : 'transparent',
+                          borderWidth: 1,
+                          opacity: isQueuedOffline ? 0.45 : 1,
+                        }}
+                        className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl"
+                      >
+                        <StatusIcon status={st.id} size={13} color={tint} />
+                        <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                          {st.shortLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
 
-            {/* Quick actions */}
-            <View className="gap-1">
-              {onReply ? (
+              {/* Set Due Date quick row */}
+              <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-1.5">
+                Set Due Date
+              </Text>
+              <View className="flex-row flex-wrap gap-1.5 mb-3">
+                {[
+                  { label: 'Today', value: todayIsoDate() },
+                  { label: 'Tomorrow', value: offsetIsoDate(1) },
+                  { label: '+7 Days', value: offsetIsoDate(7) },
+                ].map((opt) => (
+                  <Pressable
+                    key={opt.label}
+                    disabled={isQueuedOffline}
+                    onPress={() => {
+                      setMenuOpen(false);
+                      onUpdate(message.id, { due_at: opt.value });
+                      onToast?.(`Due set to ${opt.label}`);
+                    }}
+                    style={{
+                      backgroundColor: message.due_at === opt.value ? 'rgba(245,158,11,0.22)' : palette.bgActive,
+                      borderColor: message.due_at === opt.value ? '#f59e0b' : 'transparent',
+                      borderWidth: 1,
+                      opacity: isQueuedOffline ? 0.45 : 1,
+                    }}
+                    className="px-3 py-1.5 rounded-lg"
+                  >
+                    <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                ))}
+                {message.due_at ? (
+                  <Pressable
+                    disabled={isQueuedOffline}
+                    onPress={() => {
+                      setMenuOpen(false);
+                      onUpdate(message.id, { due_at: null });
+                      onToast?.('Due date cleared');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-rose-500/15"
+                  >
+                    <Text style={{ color: palette.fgRose }} className="text-xs font-semibold">
+                      Clear
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {/* Quick actions */}
+              <View className="gap-1">
+                {onReply ? (
+                  <Pressable
+                    disabled={isQueuedOffline}
+                    onPress={() => {
+                      setMenuOpen(false);
+                      onReply(message);
+                    }}
+                    style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
+                    className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+                  >
+                    <Reply size={18} color={palette.textPrimary} />
+                    <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                      Reply
+                    </Text>
+                  </Pressable>
+                ) : null}
+
                 <Pressable
+                  disabled={isQueuedOffline}
                   onPress={() => {
                     setMenuOpen(false);
-                    onReply(message);
+                    onOpenStickerPicker(message);
                   }}
+                  style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
                   className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
                 >
-                  <Reply size={18} color={palette.textPrimary} />
+                  <SmilePlus size={18} color={palette.textPrimary} />
                   <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                    Reply
+                    Add Sticker / Tag
                   </Text>
                 </Pressable>
-              ) : null}
 
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  onOpenStickerPicker(message);
-                }}
-                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
-              >
-                <SmilePlus size={18} color={palette.textPrimary} />
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                  Add Sticker / Tag
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  setReminderModalOpen(true);
-                }}
-                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
-              >
-                <AlarmClock size={18} color="#f59e0b" />
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                  {message.remind_at ? 'Edit / Clear Reminder' : 'Set Reminder / Alarm'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  onUpdate(message.id, { is_starred: !message.is_starred });
-                }}
-                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
-              >
-                <Star size={18} color="#f59e0b" fill={message.is_starred ? '#f59e0b' : 'none'} />
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                  {message.is_starred ? 'Unstar' : 'Star Task'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  onUpdate(message.id, { is_pinned: !message.is_pinned });
-                }}
-                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
-              >
-                <Pin size={18} color={palette.accent} />
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                  {message.is_pinned ? 'Unpin' : 'Pin to Top'}
-                </Text>
-              </Pressable>
-
-              {message.type !== 'voice' ? (
                 <Pressable
+                  disabled={isQueuedOffline}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    setReminderModalOpen(true);
+                  }}
+                  style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
+                  className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+                >
+                  <AlarmClock size={18} color="#f59e0b" />
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                    {message.remind_at ? 'Edit / Clear Reminder' : 'Set Reminder / Alarm'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  disabled={isQueuedOffline}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    onUpdate(message.id, { is_starred: !message.is_starred });
+                  }}
+                  style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
+                  className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+                >
+                  <Star size={18} color="#f59e0b" fill={message.is_starred ? '#f59e0b' : 'none'} />
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                    {message.is_starred ? 'Unstar' : 'Star Task'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  disabled={isQueuedOffline}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    onUpdate(message.id, { is_pinned: !message.is_pinned });
+                  }}
+                  style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
+                  className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+                >
+                  <Pin size={18} color={palette.accent} />
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                    {message.is_pinned ? 'Unpin' : 'Pin to Top'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  disabled={isQueuedOffline}
                   onPress={() => {
                     setMenuOpen(false);
                     setEditDraft(message.content || '');
                     setEditing(true);
                   }}
+                  style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
                   className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
                 >
                   <FileText size={18} color={palette.textPrimary} />
                   <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                    Edit Text
+                    {message.type === 'voice'
+                      ? message.content
+                        ? 'Edit Caption'
+                        : 'Add Note'
+                      : 'Edit Text'}
                   </Text>
                 </Pressable>
-              ) : null}
 
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  if (checklist.length === 0) {
-                    onUpdate(message.id, {
-                      checklist: [{ id: uuid(), text: 'Subtask 1', done: false }],
-                    });
-                  }
-                }}
-                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
-              >
-                <CheckSquare size={18} color={palette.accent} />
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                  Add Subtask Checklist
-                </Text>
-              </Pressable>
+                <Pressable
+                  disabled={isQueuedOffline}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    setAddingChecklist(true);
+                  }}
+                  style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
+                  className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+                >
+                  <CheckSquare size={18} color={palette.accent} />
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                    Add Subtask Checklist
+                  </Text>
+                </Pressable>
 
-              {onMoveMessage && projects.length > 1 ? (
+                {onMoveMessage && projects.length > 1 ? (
+                  <Pressable
+                    disabled={isQueuedOffline}
+                    onPress={() => {
+                      setMenuOpen(false);
+                      setMoveOpen(true);
+                    }}
+                    style={{ opacity: isQueuedOffline ? 0.45 : 1 }}
+                    className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
+                  >
+                    <FolderInput size={18} color={palette.textPrimary} />
+                    <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                      Move to Project
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                <Pressable onPress={handleCopy} className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl">
+                  <Copy size={18} color={palette.textPrimary} />
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
+                    Copy Text
+                  </Text>
+                </Pressable>
+
                 <Pressable
                   onPress={() => {
                     setMenuOpen(false);
-                    setMoveOpen(true);
+                    setConfirmDeleteOpen(true);
                   }}
+                  style={({ pressed }) => ({
+                    backgroundColor: pressed
+                      ? isLight
+                        ? 'rgba(220,38,38,0.08)'
+                        : 'rgba(251,113,133,0.12)'
+                      : 'transparent',
+                  })}
                   className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
                 >
-                  <FolderInput size={18} color={palette.textPrimary} />
-                  <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                    Move to Project
+                  <Trash2 size={18} color={isLight ? '#DC2626' : '#FB7185'} />
+                  <Text
+                    style={{ color: isLight ? '#DC2626' : '#FB7185' }}
+                    className="text-sm font-semibold"
+                  >
+                    Delete
                   </Text>
                 </Pressable>
-              ) : null}
-
-              <Pressable onPress={handleCopy} className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl">
-                <Copy size={18} color={palette.textPrimary} />
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-medium">
-                  Copy Text
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  setConfirmDeleteOpen(true);
-                }}
-                style={({ pressed }) => ({
-                  backgroundColor: pressed
-                    ? isLight
-                      ? 'rgba(220,38,38,0.08)'
-                      : 'rgba(251,113,133,0.12)'
-                    : 'transparent',
-                })}
-                className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
-              >
-                <Trash2 size={18} color={isLight ? '#DC2626' : '#FB7185'} />
-                <Text
-                  style={{ color: isLight ? '#DC2626' : '#FB7185' }}
-                  className="text-sm font-semibold"
-                >
-                  Delete
-                </Text>
-              </Pressable>
-            </View>
+              </View>
+            </ScrollView>
             <Pressable
               onPress={() => setMenuOpen(false)}
               style={({ pressed }) => ({
@@ -739,15 +923,39 @@ export function MessageCard({
       {isImg ? (
         <Modal visible={lightboxOpen} transparent animationType="fade" onRequestClose={() => setLightboxOpen(false)}>
           <View className="flex-1 bg-black/95 items-center justify-center">
-            <Pressable
-              onPress={() => setLightboxOpen(false)}
-              className="absolute top-12 right-4 z-10 p-2 rounded-full bg-white/15"
+            <View
+              style={{
+                position: 'absolute',
+                top: Math.max(insets.top, 12) + 6,
+                left: 14,
+                right: 14,
+                zIndex: 10,
+              }}
+              className="flex-row items-center justify-between gap-3"
             >
-              <X size={24} color="#fff" />
-            </Pressable>
+              <Text className="text-white text-sm font-medium flex-1" numberOfLines={1}>
+                {message.attachment_name || 'Photo'}
+              </Text>
+              <View className="flex-row items-center gap-2">
+                <Pressable
+                  onPress={handleOpenAttachment}
+                  className="p-2 rounded-full bg-white/15"
+                  accessibilityLabel="Share photo"
+                >
+                  <Share2 size={19} color="#fff" />
+                </Pressable>
+                <Pressable
+                  onPress={() => setLightboxOpen(false)}
+                  className="p-2 rounded-full bg-white/15"
+                  accessibilityLabel="Close preview"
+                >
+                  <X size={21} color="#fff" />
+                </Pressable>
+              </View>
+            </View>
             <Image
               source={{ uri: message.attachment_url! }}
-              style={{ width: '96%', height: '80%' }}
+              style={{ width: '96%', height: '78%' }}
               resizeMode="contain"
             />
             {message.content ? (

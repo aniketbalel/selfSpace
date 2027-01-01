@@ -60,6 +60,20 @@ function withTaskChatManifest(config) {
     // Disable ADB/Cloud backup for security
     app.$['android:allowBackup'] = 'false';
 
+    // Ensure Google Play Services ML Kit downloads the OCR model automatically
+    app['meta-data'] = app['meta-data'] || [];
+    const hasMlkitOcr = app['meta-data'].some(
+      (m) => m.$?.['android:name'] === 'com.google.mlkit.vision.DEPENDENCIES'
+    );
+    if (!hasMlkitOcr) {
+      app['meta-data'].push({
+        $: {
+          'android:name': 'com.google.mlkit.vision.DEPENDENCIES',
+          'android:value': 'ocr',
+        },
+      });
+    }
+
     // 2. MainActivity share intent filters & launchMode
     app.activity = app.activity || [];
     const mainActivity = app.activity.find(
@@ -265,27 +279,35 @@ function withTaskChatMainActivity(config) {
 function withTaskChatBuildGradle(config) {
   return withAppBuildGradle(config, (cfg) => {
     let contents = cfg.modResults.contents;
-    if (contents.includes('ANDROID_VERSION_CODE')) return cfg;
 
-    // 1. Dynamic versionCode / versionName from CI env vars
-    contents = contents.replace(
-      /versionCode\s+\d+/,
-      'versionCode ((System.getenv("ANDROID_VERSION_CODE") ?: "100").toInteger())'
-    );
-    contents = contents.replace(
-      /versionName\s+["'][^"']+["']/,
-      'versionName (System.getenv("ANDROID_VERSION_NAME") ?: "3.0.0")'
-    );
-
-    // 2. Optional release signing from CI secrets
-    if (contents.includes('signingConfigs {') && !contents.includes('ANDROID_KEYSTORE_PATH')) {
+    // 1. Dynamic versionCode / versionName & optional release signing from CI env vars
+    if (!contents.includes('ANDROID_VERSION_CODE')) {
       contents = contents.replace(
-        /signingConfigs\s*\{/,
-        `signingConfigs {\n        def tcKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")\n        if (tcKeystorePath) {\n            release {\n                storeFile file(tcKeystorePath)\n                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")\n                keyAlias System.getenv("ANDROID_KEY_ALIAS")\n                keyPassword System.getenv("ANDROID_KEY_PASSWORD")\n            }\n        }`
+        /versionCode\s+\d+/,
+        'versionCode ((System.getenv("ANDROID_VERSION_CODE") ?: "100").toInteger())'
       );
       contents = contents.replace(
-        /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/,
-        '$1signingConfig (System.getenv("ANDROID_KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.debug)'
+        /versionName\s+["'][^"']+["']/,
+        'versionName (System.getenv("ANDROID_VERSION_NAME") ?: "3.0.0")'
+      );
+
+      if (contents.includes('signingConfigs {') && !contents.includes('ANDROID_KEYSTORE_PATH')) {
+        contents = contents.replace(
+          /signingConfigs\s*\{/,
+          `signingConfigs {\n        def tcKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")\n        if (tcKeystorePath) {\n            release {\n                storeFile file(tcKeystorePath)\n                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")\n                keyAlias System.getenv("ANDROID_KEY_ALIAS")\n                keyPassword System.getenv("ANDROID_KEY_PASSWORD")\n            }\n        }`
+        );
+        contents = contents.replace(
+          /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/,
+          '$1signingConfig (System.getenv("ANDROID_KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.debug)'
+        );
+      }
+    }
+
+    // 2. Unbundled Google Play Services ML Kit Text Recognition (~260 KB) for on-device receipt OCR
+    if (!contents.includes('play-services-mlkit-text-recognition')) {
+      contents = contents.replace(
+        /dependencies\s*\{/,
+        'dependencies {\n    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")'
       );
     }
 

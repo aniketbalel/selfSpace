@@ -924,7 +924,7 @@ export function createLocalStore() {
 
     async importRawBackup(data) {
       if (!data || !Array.isArray(data.projects) || !Array.isArray(data.messages)) {
-        throw new Error('Invalid TaskChat backup JSON file');
+        throw new Error('Invalid SelfSpace backup JSON file');
       }
       const decodedBlobs = [];
       for (const b of data.blobs || []) {

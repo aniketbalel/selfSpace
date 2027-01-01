@@ -3,7 +3,7 @@ export default function LaunchSplash({ exiting = false, stillLoading = false }) 
     <div
       role="status"
       aria-label="Opening SelfSpace"
-      className={`fixed inset-0 z-[100] h-[var(--vvh,100dvh)] w-full flex flex-col items-center justify-center overflow-hidden select-none bg-[#0b141a] transition-all duration-300 ease-out ${
+      className={`fixed inset-0 z-[100] h-[var(--vvh,100dvh)] w-full flex flex-col items-center justify-center overflow-hidden select-none bg-[#0e1511] transition-all duration-300 ease-out ${
         exiting ? 'opacity-0 scale-[1.04] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
@@ -64,7 +64,7 @@ export default function LaunchSplash({ exiting = false, stillLoading = false }) 
 
         {/* Brand wordmark & color-coded pillars */}
         <div className="mt-5 text-center space-y-2">
-          <div className="splash-wordmark text-[26px] font-bold tracking-tight text-[#e9edef]">
+          <div className="splash-wordmark text-[26px] font-bold tracking-tight text-[#dde4dd]">
             Self<span className="text-emerald-400">Space</span>
           </div>
           <div className="splash-tagline flex items-center justify-center gap-3 text-[11px] font-semibold tracking-[0.1em] uppercase">

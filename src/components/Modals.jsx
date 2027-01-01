@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
   Bell,
   Bookmark,
   CheckSquare,
@@ -13,12 +16,15 @@ import {
   KeyRound,
   Lock,
   Moon,
+  NotebookPen,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sun,
   Trash2,
   Unlock,
   Upload,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -29,9 +35,18 @@ import {
   formatDurationMs,
 } from '../lib/constants.js';
 import {
+  CURRENCIES,
+  HUB_TAB_IDS,
+  HUB_TABS_META,
+  moveHubTabInOrder,
+  normalizeDefaultHubTab,
+  normalizeHubTabOrder,
+} from '../lib/superFeatures.js';
+import {
   checkExactAlarmStatus,
   checkFullScreenAlarmStatus,
   checkOverlayAlarmStatus,
+  getDefaultRemindType,
   getNotificationPermissionStatus,
   isNativeApp,
   openExactAlarmSettings,
@@ -39,15 +54,18 @@ import {
   openOemPopupSettings,
   openOverlayAlarmSettings,
   requestNotificationPermission,
+  setDefaultRemindType,
 } from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
+import { ResponsiveModal, ThemedConfirmModal } from './MobileSheet.jsx';
 
-export function CategoryModal({ category, showInAll = true, onSave, onClose }) {
+export function CategoryModal({ category, showInAll = true, onSave, onDelete, onClose }) {
   const [name, setName] = useState(category?.name || '');
   const [icon, setIcon] = useState(category?.icon || '📂');
   const [color, setColor] = useState(category?.color || '#10b981');
   const [includeInAll, setIncludeInAll] = useState(Boolean(showInAll));
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,31 +80,16 @@ export function CategoryModal({ category, showInAll = true, onSave, onClose }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/55 p-3"
-      onClick={onClose}
-    >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={category ? 'Edit Category' : 'Create Category'}
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto w-full max-w-md max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-3 sm:space-y-4"
+    <>
+      <ResponsiveModal
+        open
+        onClose={onClose}
+        title={category ? 'Edit Category' : 'Create Category'}
+        maxWidthClass="md:max-w-md"
+        maxHeightClass="max-h-[90dvh] md:max-h-[85vh]"
+        bodyClassName="p-0"
       >
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[var(--text-primary)]">
-            {category ? 'Edit Category' : 'Create Category'}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3 sm:space-y-4">
 
         <div className="space-y-3">
           <div>
@@ -108,15 +111,16 @@ export function CategoryModal({ category, showInAll = true, onSave, onClose }) {
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
               Icon
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-6 gap-1.5">
               {CATEGORY_ICONS.map((em) => (
                 <button
                   key={em}
                   type="button"
                   onClick={() => setIcon(em)}
-                  className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border cursor-pointer ${
+                  style={icon === em ? { borderColor: color, backgroundColor: `${color}26` } : undefined}
+                  className={`w-full aspect-square max-w-[44px] rounded-xl text-lg flex items-center justify-center border cursor-pointer ${
                     icon === em
-                      ? 'border-emerald-400 bg-emerald-500/20'
+                      ? ''
                       : 'border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
@@ -146,55 +150,87 @@ export function CategoryModal({ category, showInAll = true, onSave, onClose }) {
             </div>
           </div>
 
-          <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 cursor-pointer">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[var(--text-primary)]">
-                Show in &quot;All&quot; tab
+          {category && (
+            <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 cursor-pointer">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Show in &quot;All&quot; tab
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  {includeInAll
+                    ? 'Projects appear in both All and this category tab'
+                    : 'Hidden from All — visible only inside this category tab'}
+                </div>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                {includeInAll
-                  ? 'Projects appear in both All and this category tab'
-                  : 'Hidden from All — visible only inside this category tab'}
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={includeInAll}
-              onChange={(e) => setIncludeInAll(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
-            />
-          </label>
+              <input
+                type="checkbox"
+                checked={includeInAll}
+                onChange={(e) => setIncludeInAll(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
+              />
+            </label>
+          )}
         </div>
 
-        <div className="sticky bottom-0 -mx-4 px-4 sm:mx-0 sm:px-0 pt-2.5 pb-0.5 bg-[var(--bg-modal)] border-t border-[var(--border-subtle)] sm:border-t-0 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={!name.trim() || saving}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-60 disabled:bg-[var(--bg-active)] disabled:text-[var(--text-secondary)] disabled:hover:bg-[var(--bg-active)] disabled:cursor-not-allowed cursor-pointer"
-          >
-            {saving ? 'Saving...' : category ? 'Save Category' : 'Create Category'}
-          </button>
-        </div>
-      </form>
-    </div>
+          <div className="pt-2 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)]">
+            <div>
+              {category && onDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!name.trim() || saving}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-60 disabled:bg-[var(--bg-active)] disabled:text-[var(--text-secondary)] disabled:hover:bg-[var(--bg-active)] disabled:cursor-not-allowed cursor-pointer"
+              >
+                {saving ? 'Saving...' : category ? 'Save Category' : 'Create Category'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </ResponsiveModal>
+      <ThemedConfirmModal
+        open={confirmDeleteOpen}
+        title="Delete category?"
+        message={`Projects & folders inside "${category?.name || ''}" will remain uncategorized.`}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={async () => {
+          setConfirmDeleteOpen(false);
+          await onDelete?.(category);
+          onClose();
+        }}
+      />
+    </>
   );
 }
 
-const FOLDER_ICONS = ['🔖', '🛍️', '🎬', '🔗', '📌', '🗂️', '💡', '📚', '🎧', '🍔', '✈️', '🏷️'];
+const FOLDER_ICONS = ['🔖', '🛍️', '🎬', '🔗', '📌', '🗂️', '💡', '📚', '🎧', '🍔', '✈️', '🏷️', '🎵', '📰', '🏠', '🎯'];
 
 export function ProjectModal({
   project,
   categories = [],
+  hiddenCategoryIds = [],
   defaultCategoryId = null,
   showInAll = true,
   isFolder: initialIsFolder = false,
+  lockThreadType = false,
   onSave,
   onClearChat,
   onExportChat,
@@ -214,9 +250,10 @@ export function ProjectModal({
   const [includeInAll, setIncludeInAll] = useState(Boolean(showInAll));
   const [saving, setSaving] = useState(false);
 
-  const iconChoices = isFolder
-    ? Array.from(new Set([...FOLDER_ICONS, ...PROJECT_ICONS]))
-    : PROJECT_ICONS;
+  const iconChoices = isFolder ? FOLDER_ICONS : PROJECT_ICONS;
+  const parentCategoryHidden =
+    !isFolder && Boolean(categoryId) && Array.isArray(hiddenCategoryIds) && hiddenCategoryIds.includes(categoryId);
+  const savedCount = project ? (project.message_count ?? project.total_tasks ?? 0) : 0;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -240,108 +277,112 @@ export function ProjectModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/55 p-3"
-      onClick={onClose}
+    <ResponsiveModal
+      open
+      onClose={onClose}
+      maxWidthClass="md:max-w-md"
+      maxHeightClass="max-h-[92dvh] md:max-h-[86vh]"
+      bodyClassName="p-0"
+      headerIcon={project ? <Info className="w-4 h-4 text-[var(--fg-emerald)]" /> : undefined}
+      title={
+        project
+          ? isFolder
+            ? 'Folder Info & Edit'
+            : 'Project Info & Edit'
+          : isFolder
+            ? 'Create New Folder'
+            : 'Create New Project'
+      }
     >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={project ? 'Project Info & Edit' : 'Create New Project'}
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-3 sm:space-y-4 max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto"
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
-            {project ? <Info className="w-4 h-4 text-[var(--fg-emerald)]" /> : null}
-            <span>
-              {project
-                ? isFolder
-                  ? 'Folder Info & Edit'
-                  : 'Project Info & Edit'
-                : isFolder
-                  ? 'Create New Folder'
-                  : 'Create New Project'}
-            </span>
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3 sm:space-y-4">
 
         {project && (
-          <div className="grid grid-cols-4 gap-2 p-2.5 rounded-xl bg-[var(--bg-hover)]/60 border border-[var(--border-subtle)] text-center">
-            <div>
-              <div className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
-                {project.total_tasks || 0}
+          isFolder ? (
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30">
+              <div className="flex items-center gap-2">
+                <Bookmark className="w-4 h-4 text-[var(--fg-sky)]" />
+                <span className="text-xs font-semibold text-[var(--text-primary)]">Saved Folder</span>
               </div>
-              <div className="text-[10px] text-[var(--text-secondary)]">Total</div>
+              <span className="text-xs font-bold text-[var(--fg-sky)] tabular-nums">
+                {savedCount} {savedCount === 1 ? 'saved item' : 'saved items'}
+              </span>
             </div>
-            <div>
-              <div className="text-sm font-bold text-[var(--fg-amber)] tabular-nums">
-                {project.pending_count || 0}
+          ) : (
+            <div className="grid grid-cols-4 gap-2 p-2.5 rounded-xl bg-[var(--bg-hover)]/60 border border-[var(--border-subtle)] text-center">
+              <div>
+                <div className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                  {project.total_tasks || 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">Total</div>
               </div>
-              <div className="text-[10px] text-[var(--text-secondary)]">Active</div>
-            </div>
-            <div>
-              <div className="text-sm font-bold text-[var(--fg-emerald)] tabular-nums">
-                {project.done_count || 0}
+              <div>
+                <div className="text-sm font-bold text-[var(--fg-amber)] tabular-nums">
+                  {project.pending_count || 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">Active</div>
               </div>
-              <div className="text-[10px] text-[var(--text-secondary)]">Done</div>
-            </div>
-            <div>
-              <div className="text-sm font-bold text-[var(--fg-sky)] tabular-nums">
-                {project.voice_count || 0}
+              <div>
+                <div className="text-sm font-bold text-[var(--fg-emerald)] tabular-nums">
+                  {project.done_count || 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">Done</div>
               </div>
-              <div className="text-[10px] text-[var(--text-secondary)]">Voice</div>
+              <div>
+                <div className="text-sm font-bold text-[var(--fg-sky)] tabular-nums">
+                  {project.voice_count || 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">Voice</div>
+              </div>
             </div>
-          </div>
+          )
         )}
 
         <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-              Thread Type
-            </label>
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)]">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFolder(false);
-                  if (!project && icon === '🔖') setIcon('📁');
-                }}
-                className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  !isFolder
-                    ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>Task Project</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFolder(true);
-                  if (!project && icon === '📁') setIcon('🔖');
-                }}
-                className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  isFolder
-                    ? 'bg-sky-500 text-slate-950 shadow-xs'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
-              >
-                <Bookmark className="w-3.5 h-3.5" />
-                <span>Saved Folder</span>
-              </button>
+          {!lockThreadType && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Thread Type
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsFolder(false);
+                    if (!project) {
+                      if (icon === '🔖') setIcon('📁');
+                      if (color === '#0ea5e9') setColor('#10b981');
+                    }
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    !isFolder
+                      ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  <span>Task Project</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsFolder(true);
+                    if (!project) {
+                      if (icon === '📁') setIcon('🔖');
+                      if (color === '#10b981') setColor('#0ea5e9');
+                    }
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    isFolder
+                      ? 'bg-sky-500 text-slate-950 shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span>Saved Folder</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
@@ -358,27 +399,31 @@ export function ProjectModal({
               }
               autoFocus
               required
-              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+              className={`w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none ${
+                isFolder ? 'focus:border-sky-500' : 'focus:border-emerald-500'
+              }`}
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              Category
-            </label>
-            <select
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
-            >
-              <option value="">General (No Category)</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.icon} {cat.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!isFolder && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                Category
+              </label>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+              >
+                <option value="">General (No Category)</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.icon} {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
@@ -388,8 +433,14 @@ export function ProjectModal({
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="What tasks belong in this group?"
-              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-emerald-500"
+              placeholder={
+                isFolder
+                  ? 'Reels, product links, articles saved for later'
+                  : 'What tasks belong in this group?'
+              }
+              className={`w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none ${
+                isFolder ? 'focus:border-sky-500' : 'focus:border-emerald-500'
+              }`}
             />
           </div>
 
@@ -397,15 +448,16 @@ export function ProjectModal({
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
               Icon
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-8 gap-1.5">
               {iconChoices.map((em) => (
                 <button
                   key={em}
                   type="button"
                   onClick={() => setIcon(em)}
-                  className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border overflow-hidden cursor-pointer ${
+                  style={icon === em ? { borderColor: color, backgroundColor: `${color}26` } : undefined}
+                  className={`w-full aspect-square rounded-xl text-lg flex items-center justify-center border overflow-hidden cursor-pointer ${
                     icon === em
-                      ? 'border-emerald-400 bg-emerald-500/20'
+                      ? ''
                       : 'border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
@@ -439,34 +491,47 @@ export function ProjectModal({
             </div>
           </div>
 
-          <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 cursor-pointer">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[var(--text-primary)]">
-                Show in &quot;All&quot; tab
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                {includeInAll
-                  ? 'Visible in both All and its category tab'
-                  : 'Hidden from All — visible only inside its category tab'}
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={includeInAll}
-              onChange={(e) => setIncludeInAll(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
-            />
-          </label>
+          {!isFolder && (
+            <>
+              <label
+                className={`flex items-start justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 ${
+                  parentCategoryHidden ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    Show in &quot;All&quot; tab
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    {parentCategoryHidden
+                      ? 'Hidden from All because its category is hidden.'
+                      : includeInAll
+                        ? 'Visible in both All and its category tab'
+                        : 'Hidden from All — visible only inside its category tab'}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={parentCategoryHidden ? false : includeInAll}
+                  disabled={parentCategoryHidden}
+                  onChange={(e) => setIncludeInAll(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-500 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                />
+              </label>
 
-          <label className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={isPinned}
-              onChange={(e) => setIsPinned(e.target.checked)}
-              className="accent-emerald-500"
-            />
-            Pin this project at top of sidebar
-          </label>
+              <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 cursor-pointer">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Pin to top
+                </span>
+                <input
+                  type="checkbox"
+                  checked={isPinned}
+                  onChange={(e) => setIsPinned(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
+                />
+              </label>
+            </>
+          )}
         </div>
 
         <div className="sticky bottom-0 -mx-4 px-4 sm:mx-0 sm:px-0 pt-2.5 pb-0.5 bg-[var(--bg-modal)] border-t border-[var(--border-subtle)] sm:border-t-0 flex justify-end gap-2">
@@ -480,9 +545,21 @@ export function ProjectModal({
           <button
             type="submit"
             disabled={!name.trim() || saving}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-60 disabled:bg-[var(--bg-active)] disabled:text-[var(--text-secondary)] disabled:hover:bg-[var(--bg-active)] disabled:cursor-not-allowed cursor-pointer"
+            className={`px-4 py-2 rounded-xl text-xs font-semibold text-slate-950 disabled:opacity-60 disabled:bg-[var(--bg-active)] disabled:text-[var(--text-secondary)] disabled:hover:bg-[var(--bg-active)] disabled:cursor-not-allowed cursor-pointer ${
+              isFolder
+                ? 'bg-sky-500 hover:bg-sky-400'
+                : 'bg-emerald-500 hover:bg-emerald-400'
+            }`}
           >
-            {saving ? 'Saving...' : project ? 'Save Changes' : 'Create Project'}
+            {saving
+              ? 'Saving...'
+              : project
+                ? isFolder
+                  ? 'Save Folder'
+                  : 'Save Project'
+                : isFolder
+                  ? 'Create Folder'
+                  : 'Create Project'}
           </button>
         </div>
 
@@ -511,27 +588,31 @@ export function ProjectModal({
                 <Archive className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                 <span>{project.is_archived ? 'Unarchive Project' : 'Archive Project'}</span>
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await onClearChat?.(project, { onlyDone: true });
-                  if (ok) onClose();
-                }}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
-              >
-                <Eraser className="w-3.5 h-3.5" />
-                <span>Clear Done Tasks</span>
-              </button>
+              {!isFolder && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await onClearChat?.(project, { onlyDone: true });
+                    if (ok) onClose();
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-[var(--fg-amber)] font-medium cursor-pointer"
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                  <span>Clear Done Tasks</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={async () => {
                   const ok = await onClearChat?.(project, { onlyDone: false });
                   if (ok) onClose();
                 }}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-[var(--fg-amber)] font-semibold cursor-pointer"
+                className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-[var(--fg-amber)] font-semibold cursor-pointer ${
+                  isFolder ? 'col-span-2' : ''
+                }`}
               >
                 <Eraser className="w-3.5 h-3.5" />
-                <span>Clear Chat</span>
+                <span>{isFolder ? 'Clear Folder' : 'Clear Chat'}</span>
               </button>
             </div>
             <button
@@ -543,12 +624,12 @@ export function ProjectModal({
               className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-semibold cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Project</span>
+              <span>{isFolder ? 'Delete Folder' : 'Delete Project'}</span>
             </button>
           </div>
         )}
       </form>
-    </div>
+    </ResponsiveModal>
   );
 }
 
@@ -561,8 +642,9 @@ export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, on
   const matchingProjects = trimmed
     ? projects.filter(
         (p) =>
-          p.name?.toLowerCase().includes(trimmed) ||
-          p.description?.toLowerCase().includes(trimmed)
+          !p.is_archived &&
+          (p.name?.toLowerCase().includes(trimmed) ||
+            p.description?.toLowerCase().includes(trimmed))
       )
     : [];
 
@@ -596,18 +678,16 @@ export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, on
   }, [q, onSearch]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3 pt-3 sm:pt-20"
-      onClick={onClose}
+    <ResponsiveModal
+      open
+      onClose={onClose}
+      title="Search SelfSpace"
+      maxWidthClass="md:max-w-xl"
+      maxHeightClass="max-h-[90dvh] md:max-h-[78vh]"
+      bodyClassName="p-0 flex flex-col min-h-0"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Global Search"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[calc(var(--vvh,100dvh)-1.5rem)] sm:max-h-[calc(var(--vvh,100dvh)-6rem)] flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl overflow-hidden"
-      >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-subtle)]">
+      <div className="flex flex-col flex-1 min-h-0">
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-subtle)] shrink-0">
           <Search className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
           <input
             type="text"
@@ -617,17 +697,19 @@ export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, on
             autoFocus
             className="flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none"
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {q && (
+            <button
+              type="button"
+              onClick={() => setQ('')}
+              aria-label="Clear search"
+              className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        <div className="flex-1 min-h-0 sm:max-h-[60dvh] overflow-y-auto divide-y divide-[var(--border-subtle)]">
+        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border-subtle)]">
           {!q.trim() ? (
             <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
               Type a keyword to find any project folder, task, or voice note.
@@ -714,7 +796,7 @@ export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, on
           )}
         </div>
       </div>
-    </div>
+    </ResponsiveModal>
   );
 }
 
@@ -722,6 +804,11 @@ export function SettingsModal({
   isCloudConnected,
   authRecord,
   theme,
+  hubTabOrder = ['chats', 'saves', 'spend'],
+  defaultHubTab = 'auto',
+  onSaveHubNavPrefs,
+  defaultCurrency = '₹',
+  onSaveDefaultCurrency,
   dictationLangId = 'en-IN',
   onChangeDictationLang,
   onToggleTheme,
@@ -749,6 +836,7 @@ export function SettingsModal({
   const [exactAlarmState, setExactAlarmState] = useState('web');
   const [fullScreenAlarmGranted, setFullScreenAlarmGranted] = useState(true);
   const [overlayAlarmState, setOverlayAlarmState] = useState({ granted: true, isXiaomiOem: false });
+  const [defaultRemindMode, setDefaultRemindMode] = useState(() => getDefaultRemindType());
   const [backupMsg, setBackupMsg] = useState('');
   const [backupIsError, setBackupIsError] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -914,28 +1002,14 @@ export function SettingsModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/60 p-3"
-      onClick={onClose}
+    <ResponsiveModal
+      open
+      onClose={onClose}
+      title="Settings & Backup"
+      maxWidthClass="md:max-w-md"
+      maxHeightClass="max-h-[92dvh] md:max-h-[88vh]"
+      bodyClassName="p-4 sm:p-5 space-y-4"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Settings and Backup"
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-4 max-h-[calc(var(--vvh,100dvh)-1.5rem)] sm:max-h-[88dvh] overflow-y-auto"
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[var(--text-primary)]">Settings &amp; Backup</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         {/* Theme & Chat Wallpaper */}
         <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5">
@@ -970,30 +1044,222 @@ export function SettingsModal({
           )}
         </div>
 
-        {/* Voice Dictation Language */}
-        <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-              <span>Voice Dictation Language</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-semibold uppercase tracking-wide">
-                Beta
-              </span>
+        {/* Navigation Order & Startup Tab */}
+        {(() => {
+          const orderedTabs = normalizeHubTabOrder(hubTabOrder);
+          const normDefault = normalizeDefaultHubTab(defaultHubTab);
+          const isDefaultOrder = orderedTabs.every((id, i) => id === HUB_TAB_IDS[i]);
+          const iconMap = {
+            chats: { Icon: NotebookPen, color: 'text-[var(--fg-emerald)]' },
+            saves: { Icon: Bookmark, color: 'text-[var(--fg-sky)]' },
+            spend: { Icon: Wallet, color: 'text-[var(--fg-amber)]' },
+          };
+          return (
+            <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
+                    <ArrowLeftRight className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
+                    <span>Navigation &amp; Startup Tab</span>
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    Reorder top tabs and pick which screen opens first
+                  </div>
+                </div>
+                {(!isDefaultOrder || normDefault !== 'auto') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSaveHubNavPrefs?.({ hubTabOrder: [...HUB_TAB_IDS], defaultHubTab: 'auto' })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-active)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                {orderedTabs.map((id, idx) => {
+                  const meta = HUB_TABS_META[id];
+                  const { Icon, color } = iconMap[id];
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-bold text-[var(--text-muted)] w-4 tabular-nums">
+                          {idx + 1}.
+                        </span>
+                        <Icon className={`w-4 h-4 shrink-0 ${color}`} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                            {meta.label}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                            {meta.shortDesc}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            onSaveHubNavPrefs?.({
+                              hubTabOrder: moveHubTabInOrder(orderedTabs, id, -1),
+                            })
+                          }
+                          aria-label={`Move ${meta.label} up`}
+                          className="p-1.5 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === orderedTabs.length - 1}
+                          onClick={() =>
+                            onSaveHubNavPrefs?.({
+                              hubTabOrder: moveHubTabInOrder(orderedTabs, id, 1),
+                            })
+                          }
+                          aria-label={`Move ${meta.label} down`}
+                          className="p-1.5 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5 pt-0.5">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  Open First When SelfSpace Starts
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'auto', label: `1st Tab (${HUB_TABS_META[orderedTabs[0]].label})` },
+                    { id: 'chats', label: 'Notes' },
+                    { id: 'saves', label: 'Saves' },
+                    { id: 'spend', label: 'Spend' },
+                  ].map((opt) => {
+                    const active = normDefault === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onSaveHubNavPrefs?.({ defaultHubTab: opt.id })}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer transition ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)]'
+                            : 'bg-[var(--bg-sidebar)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
+          );
+        })()}
+
+        {/* Default Currency (moved out of Spend) */}
+        <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5">
+          <div>
+            <div className="text-sm font-medium text-[var(--text-primary)]">Default Currency</div>
             <div className="text-xs text-[var(--text-secondary)]">
-              Speech-to-text language used by live dictation (direct voice recording works in any language)
+              Used across Spend, Stats, Accounts &amp; Excel/CSV imports
             </div>
           </div>
-          <select
-            value={dictationLangId}
-            onChange={(e) => onChangeDictationLang?.(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500 cursor-pointer"
-          >
-            {DICTATION_LANGS.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.fullLabel}
-              </option>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { sym: '₹', name: 'INR' },
+              { sym: '$', name: 'USD' },
+              { sym: '€', name: 'EUR' },
+            ].map(({ sym, name }) => {
+              const active = defaultCurrency === sym;
+              return (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => onSaveDefaultCurrency?.(sym)}
+                  className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                    active
+                      ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)]'
+                      : 'bg-[var(--bg-sidebar)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="text-base">{sym}</span>
+                  <span>{name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Voice Dictation Language (only shown when SpeechRecognition is supported) */}
+        {typeof window !== 'undefined' &&
+          Boolean(window.SpeechRecognition || window.webkitSpeechRecognition) && (
+            <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+                  <span>Voice Dictation Language</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-semibold uppercase tracking-wide">
+                    Beta
+                  </span>
+                </div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Speech-to-text language used by live dictation (direct voice recording works in any language)
+                </div>
+              </div>
+              <select
+                value={dictationLangId}
+                onChange={(e) => onChangeDictationLang?.(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                {DICTATION_LANGS.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.fullLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+        {/* Default Reminder Alert Mode */}
+        <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2">
+          <div className="text-sm font-medium text-[var(--text-primary)]">
+            Default Reminder Alert
+          </div>
+          <div className={`grid gap-1.5 ${isNativeApp() ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {[
+              { id: 'in_app', label: 'In-App Only' },
+              { id: 'notification', label: 'Notification' },
+              ...(isNativeApp() ? [{ id: 'alarm', label: 'Lock Alarm' }] : []),
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setDefaultRemindMode(opt.id);
+                  setDefaultRemindType(opt.id);
+                }}
+                className={`py-2 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                  defaultRemindMode === opt.id
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-[var(--fg-emerald)]'
+                    : 'bg-[var(--bg-input-field)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {opt.label}
+              </button>
             ))}
-          </select>
+          </div>
         </div>
 
         {/* Notifications & Android Alarms */}
@@ -1174,12 +1440,16 @@ export function SettingsModal({
               )}
               <div>
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  Database Login &amp; Password
+                  {isCloudConnected ? 'Database Login & Password' : 'App Lock Password'}
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)]">
                   {hasPassword
-                    ? `Protected (@${authRecord.username}) in ${isCloudConnected ? 'Supabase app_auth' : 'Local DB app_auth'}`
-                    : 'Set a login password stored inside your database'}
+                    ? isCloudConnected
+                      ? `Protected (@${authRecord.username}) in Supabase app_auth`
+                      : `Protected (@${authRecord.username}) locally on this browser`
+                    : isCloudConnected
+                      ? 'Set a login password stored inside your database'
+                      : 'Protect SelfSpace on this browser with a password'}
                 </div>
               </div>
             </div>
@@ -1202,21 +1472,31 @@ export function SettingsModal({
           {!hasPassword ? (
             <form onSubmit={handleEnablePasswordSubmit} className="space-y-2">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
-                  placeholder="Username (e.g. aniket)"
-                  required
-                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
-                />
-                <input
-                  type="text"
-                  value={hintInput}
-                  onChange={(e) => setHintInput(e.target.value)}
-                  placeholder="Password hint (optional)"
-                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
-                />
+                <div>
+                  <label className="block text-[10px] font-medium text-[var(--text-muted)] mb-0.5">
+                    Username
+                  </label>
+                  <input
+                    type="text"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    placeholder="e.g. aniket"
+                    required
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-medium text-[var(--text-muted)] mb-0.5">
+                    Password Hint (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={hintInput}
+                    onChange={(e) => setHintInput(e.target.value)}
+                    placeholder="Optional hint"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
@@ -1455,7 +1735,6 @@ export function SettingsModal({
         <div className="text-center text-[11px] text-[var(--text-muted)] pt-1">
           SelfSpace v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0'}
         </div>
-      </div>
-    </div>
+    </ResponsiveModal>
   );
 }

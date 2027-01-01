@@ -144,8 +144,8 @@ export function buildNativeReminderPlan(messages = [], nowMs = Date.now(), remin
 
     const title =
       remindType === 'alarm'
-        ? `TaskChat Alarm${m.project_name ? ` — ${m.project_name}` : ''}`
-        : `TaskChat Reminder${m.project_name ? ` — ${m.project_name}` : ''}`;
+        ? `SelfSpace Alarm${m.project_name ? ` — ${m.project_name}` : ''}`
+        : `SelfSpace Reminder${m.project_name ? ` — ${m.project_name}` : ''}`;
     const body =
       String(m.content || '').trim() ||
       (m.type === 'voice' ? 'Voice task reminder' : 'Scheduled task reminder');

@@ -43,6 +43,7 @@ export interface Project {
   created_at: string;
   updated_at: string;
   total_tasks?: number;
+  message_count?: number;
   done_count?: number;
   pending_count?: number;
   due_count?: number;
@@ -168,6 +169,9 @@ export interface WallpaperPrefs {
     currency: '₹' | '$' | '€';
     category: string;
     subcategory?: string;
+    tags?: string[];
+    note?: string;
+    emiAccountId?: string;
     accountId?: string;
     toAccountId?: string;
     date: string;
@@ -179,9 +183,23 @@ export interface WallpaperPrefs {
     name: string;
     icon: string;
     color: string;
-    type: 'bank' | 'cash' | 'wallet' | 'card';
+    type: 'bank' | 'cash' | 'wallet' | 'debit_card' | 'card' | 'emi' | 'investment' | 'other';
     groupId?: string;
     openingBalance: number;
+    creditLimit?: number;
+    cardBilling?: {
+      statementDay?: number;
+      dueDay?: number;
+    };
+    emi?: {
+      totalAmount: number;
+      monthlyEmi: number;
+      tenureMonths: number;
+      initialPaidMonths?: number;
+      dueDay?: number;
+      startMonth?: string;
+      linkedAccountId?: string;
+    };
   }>;
   moneyAccountGroups?: Array<{
     id: string;
@@ -198,7 +216,10 @@ export interface WallpaperPrefs {
     kind: 'expense' | 'income';
   }>;
   moneySubcategories?: Record<string, string[]>;
+  moneyTags?: string[];
   defaultCurrency?: '₹' | '$' | '€';
+  hubTabOrder?: Array<'chats' | 'saves' | 'spend'>;
+  defaultHubTab?: 'auto' | 'chats' | 'saves' | 'spend';
   updatedAt: string;
 }
 

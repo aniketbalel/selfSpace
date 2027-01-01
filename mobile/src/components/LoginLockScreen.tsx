@@ -46,6 +46,7 @@ export function LoginLockScreen() {
   } = useTaskChat();
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inFlightRef = useRef(false);
@@ -126,39 +127,7 @@ export function LoginLockScreen() {
                 style={{ color: isCloud ? palette.fgEmerald : palette.fgSky }}
                 className="text-xs font-semibold"
               >
-                {biometricEnabled && !authRecord?.__offlineAuthPlaceholder ? (
-              <Pressable
-                disabled={busy}
-                onPress={async () => {
-                  if (inFlightRef.current || busy) return;
-                  inFlightRef.current = true;
-                  setBusy(true);
-                  setError('');
-                  try {
-                    const ok = await unlockWithBiometrics();
-                    if (!ok) {
-                      setError('Biometric unlock cancelled or unavailable. Use password.');
-                    }
-                  } finally {
-                    inFlightRef.current = false;
-                    setBusy(false);
-                  }
-                }}
-                style={{
-                  backgroundColor: palette.bgHover,
-                  borderColor: palette.borderSubtle,
-                  borderWidth: 1,
-                }}
-                className="mt-2.5 py-3 rounded-xl items-center justify-center flex-row gap-2"
-              >
-                <Fingerprint size={18} color={palette.fgEmerald} />
-                <Text style={{ color: palette.fgEmerald }} className="text-sm font-semibold">
-                  Unlock with Fingerprint / Face
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {isCloud ? (online ? 'Cloud Mode' : 'Cloud (Offline Cache)') : 'Local Device Mode'}
+                {isCloud ? (online ? 'Cloud Mode' : 'Cloud (Offline Cache)') : 'Local Device Mode'}
               </Text>
             </View>
           </View>
@@ -215,9 +184,31 @@ export function LoginLockScreen() {
             </View>
 
             {authRecord?.hint ? (
-              <Text style={{ color: palette.textMuted }} className="text-xs mt-2">
-                Hint: {authRecord.hint}
-              </Text>
+              <View className="mt-2">
+                <Pressable
+                  onPress={() => setShowHint((v) => !v)}
+                  hitSlop={8}
+                  className="self-start py-0.5"
+                >
+                  <Text style={{ color: palette.fgSky }} className="text-xs font-semibold">
+                    {showHint ? 'Hide hint' : 'Show hint'}
+                  </Text>
+                </Pressable>
+                {showHint ? (
+                  <View
+                    style={{
+                      backgroundColor: 'rgba(14,165,233,0.1)',
+                      borderColor: 'rgba(14,165,233,0.3)',
+                      borderWidth: 1,
+                    }}
+                    className="rounded-xl px-3 py-1.5 mt-1.5"
+                  >
+                    <Text style={{ color: palette.fgSky }} className="text-xs">
+                      Hint: {authRecord.hint}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             ) : null}
 
             {error ? (
@@ -231,8 +222,10 @@ export function LoginLockScreen() {
                 }}
                 className="flex-row items-center gap-2 rounded-xl px-3 py-2 mt-3"
               >
-                <AlertCircle size={15} color="#fb7185" />
-                <Text className="text-xs text-rose-400 font-medium flex-1">{error}</Text>
+                <AlertCircle size={15} color={palette.fgRose} />
+                <Text style={{ color: palette.fgRose }} className="text-xs font-medium flex-1">
+                  {error}
+                </Text>
               </Animated.View>
             ) : null}
 
@@ -241,21 +234,17 @@ export function LoginLockScreen() {
               disabled={busy}
               accessibilityState={{ disabled: busy, busy }}
               style={({ pressed }) => ({
-                backgroundColor: busy
-                  ? '#047857'
-                  : pressed
-                    ? '#059669'
-                    : '#059669',
+                backgroundColor: palette.accent,
                 opacity: busy ? 0.72 : pressed ? 0.88 : 1,
               })}
               className="mt-4 py-3.5 rounded-xl items-center justify-center flex-row gap-2"
             >
               {busy ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={palette.accentFg} />
               ) : (
-                <ShieldCheck size={18} color="#fff" />
+                <ShieldCheck size={18} color={palette.accentFg} />
               )}
-              <Text className="text-white font-bold text-sm">
+              <Text style={{ color: palette.accentFg }} className="font-bold text-sm">
                 {busy ? 'Verifying password…' : 'Unlock SelfSpace'}
               </Text>
             </Pressable>

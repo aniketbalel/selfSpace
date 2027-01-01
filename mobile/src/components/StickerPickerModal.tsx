@@ -11,9 +11,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, Trash2, X } from 'lucide-react-native';
+import { STATUS_STICKERS } from '../lib/constants';
 import { PROJECT_COLORS, STICKER_QUICK_EMOJIS } from '../lib/constants';
 import { useTaskChat } from '../context/TaskChatContext';
-import type { Message } from '../lib/types';
+import type { Message, TaskStatus } from '../lib/types';
+import { StatusIcon } from './StatusIcon';
 
 interface StickerPickerModalProps {
   visible: boolean;
@@ -23,7 +25,7 @@ interface StickerPickerModalProps {
 
 export function StickerPickerModal({ visible, targetMessage, onClose }: StickerPickerModalProps) {
   const insets = useSafeAreaInsets();
-  const { palette, stickers, toggleReaction, createSticker, deleteSticker, toast } = useTaskChat();
+  const { palette, isLight, stickers, toggleReaction, createSticker, deleteSticker, updateMessage, toast } = useTaskChat();
   const [creating, setCreating] = useState(false);
   const [emoji, setEmoji] = useState('🔥');
   const [label, setLabel] = useState('');
@@ -50,9 +52,13 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1 bg-black/60 justify-end"
       >
+        <Pressable
+          onPress={onClose}
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        />
         <View
           style={{
             backgroundColor: palette.bgModal,
@@ -60,12 +66,23 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
             borderTopWidth: 1,
             paddingBottom: Math.max(insets.bottom, 20),
           }}
-          className="rounded-t-3xl p-4 max-h-[82%]"
+          className="rounded-t-3xl px-4 pt-2.5 pb-4 max-h-[84%]"
         >
-          <View className="flex-row items-center justify-between mb-3">
-            <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
-              Stickers & Tags
-            </Text>
+          <View className="items-center mb-2">
+            <View style={{ backgroundColor: palette.borderSubtle }} className="w-10 h-1 rounded-full opacity-80" />
+          </View>
+          <View
+            style={{ borderBottomColor: palette.borderSubtle, borderBottomWidth: 1 }}
+            className="flex-row items-center justify-between pb-3 mb-3"
+          >
+            <View>
+              <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
+                React with Task Sticker
+              </Text>
+              <Text style={{ color: palette.textMuted }} className="text-[11px]">
+                Set task status or attach stickers (multi-select)
+              </Text>
+            </View>
             <View className="flex-row items-center gap-2">
               <Pressable
                 onPress={() => setCreating((v) => !v)}
@@ -84,6 +101,44 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
           </View>
 
           <ScrollView keyboardShouldPersistTaps="handled">
+            {/* Task Status Row */}
+            {targetMessage ? (
+              <View className="mb-4">
+                <Text style={{ color: palette.textSecondary }} className="text-[10px] font-bold uppercase tracking-wider mb-2">
+                  Task Status
+                </Text>
+                <View className="flex-row flex-wrap gap-1.5">
+                  {STATUS_STICKERS.map((s) => {
+                    const active = targetMessage.status === s.id;
+                    const tint = isLight ? s.lightText : s.darkText;
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={async () => {
+                          await updateMessage(targetMessage.id, { status: s.id as TaskStatus });
+                          onClose();
+                        }}
+                        style={{
+                          backgroundColor: active ? (isLight ? s.lightBg : s.darkBg) : palette.bgActive,
+                          borderColor: active ? s.dotColor : palette.borderSubtle,
+                          borderWidth: active ? 1.5 : 1,
+                        }}
+                        className="flex-row items-center gap-1.5 px-2.5 py-2 rounded-xl"
+                      >
+                        <StatusIcon status={s.id as TaskStatus} size={13} color={tint} />
+                        <Text style={{ color: active ? tint : palette.textPrimary }} className="text-xs font-semibold">
+                          {s.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            <Text style={{ color: palette.textSecondary }} className="text-[10px] font-bold uppercase tracking-wider mb-2">
+              Stickers &amp; Reactions (multi-select)
+            </Text>
             {creating ? (
               <View
                 style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
@@ -147,7 +202,6 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
                       onPress={async () => {
                         if (targetMessage) {
                           await toggleReaction(targetMessage.id, st.id);
-                          onClose();
                         }
                       }}
                       style={{
@@ -179,6 +233,16 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
               })}
             </View>
           </ScrollView>
+
+          <Pressable
+            onPress={onClose}
+            style={{ backgroundColor: palette.accent }}
+            className="mt-3 py-3 rounded-2xl items-center"
+          >
+            <Text style={{ color: palette.accentFg }} className="text-sm font-bold">
+              Done
+            </Text>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
     </Modal>

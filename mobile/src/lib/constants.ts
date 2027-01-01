@@ -20,18 +20,20 @@ export interface ThemePalette {
   textMuted: string;
   accent: string;
   accentHover: string;
+  accentFg: string;
   fgEmerald: string;
   fgAmber: string;
   fgSky: string;
   fgRose: string;
   fgViolet: string;
   surfaceElevated: string;
+  surfaceHover: string;
 }
 
 export const DARK_THEME: ThemePalette = {
   mode: 'dark',
   bgApp: '#0E1511',
-  bgSidebar: '#1A211D',
+  bgSidebar: '#161D19',
   bgHeader: '#0E1511',
   bgChat: '#0E1511',
   bgBubble: '#1A211D',
@@ -42,18 +44,20 @@ export const DARK_THEME: ThemePalette = {
   bgHover: '#242C27',
   bgActive: '#2F3632',
   bgModal: '#161D19',
-  borderSubtle: '#3C4A42',
+  borderSubtle: 'rgba(60, 74, 66, 0.72)',
   textPrimary: '#DDE4DD',
   textSecondary: '#BBCABF',
   textMuted: '#86948A',
   accent: '#10B981',
   accentHover: '#4EDEA3',
+  accentFg: '#020617',
   fgEmerald: '#4EDEA3',
   fgAmber: '#FDE68A',
   fgSky: '#7dd3fc',
   fgRose: '#FFB3AF',
   fgViolet: '#c4b5fd',
-  surfaceElevated: 'rgba(14, 21, 17, 0.45)',
+  surfaceElevated: 'rgba(14, 21, 17, 0.36)',
+  surfaceHover: 'rgba(255, 255, 255, 0.07)',
 };
 
 export const LIGHT_THEME: ThemePalette = {
@@ -70,18 +74,20 @@ export const LIGHT_THEME: ThemePalette = {
   bgHover: '#E8F0E9',
   bgActive: '#DDE4DD',
   bgModal: '#FFFFFF',
-  borderSubtle: '#BBCABF',
+  borderSubtle: 'rgba(187, 202, 191, 0.78)',
   textPrimary: '#161D19',
   textSecondary: '#3C4A42',
   textMuted: '#6C7A71',
   accent: '#006C49',
   accentHover: '#10B981',
+  accentFg: '#FFFFFF',
   fgEmerald: '#006C49',
   fgAmber: '#B45309',
   fgSky: '#0369A1',
   fgRose: '#A43A3A',
   fgViolet: '#6d28d9',
   surfaceElevated: 'rgba(22, 29, 25, 0.06)',
+  surfaceHover: 'rgba(22, 29, 25, 0.07)',
 };
 
 export function getThemePalette(mode: ThemeMode): ThemePalette {
@@ -271,9 +277,44 @@ export function formatRemindBadge(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const sameDay = getDateKey(iso) === getDateKey(new Date().toISOString());
-  if (sameDay) return `Today ${formatTime(iso)}`;
+  const now = new Date();
+  const key = getDateKey(iso);
+  if (key === getDateKey(now.toISOString())) return `Today ${formatTime(iso)}`;
+  const tom = new Date(now);
+  tom.setDate(now.getDate() + 1);
+  if (key === getDateKey(tom.toISOString())) return `Tomorrow ${formatTime(iso)}`;
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${formatTime(iso)}`;
+}
+
+export function todayIsoDate(): string {
+  return getDateKey(new Date().toISOString());
+}
+
+export function offsetIsoDate(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return getDateKey(d.toISOString());
+}
+
+export function isOverdueDate(dueAt?: string | null, status?: string | null): boolean {
+  if (!dueAt || status === 'done' || status === 'not_happened') return false;
+  return dueAt < todayIsoDate();
+}
+
+export function isReminderDue(remindAt?: string | null, status?: string | null): boolean {
+  if (!remindAt || status === 'done' || status === 'not_happened') return false;
+  const ts = new Date(remindAt).getTime();
+  return Number.isFinite(ts) && ts <= Date.now();
+}
+
+export function formatDueLabel(dueAt?: string | null): string {
+  if (!dueAt) return '';
+  const today = todayIsoDate();
+  if (dueAt === today) return 'Due Today';
+  if (dueAt === offsetIsoDate(1)) return 'Due Tomorrow';
+  const d = new Date(`${dueAt}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dueAt;
+  return `Due ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
 }
 
 export function reminderPresetIso(preset: string): string | null {

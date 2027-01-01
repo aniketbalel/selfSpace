@@ -21,6 +21,7 @@
   --text-muted: #86948a;
   --accent: #10b981;
   --accent-hover: #4edea3;
+  --accent-fg: #020617;
   --fg-emerald: #4edea3;
   --fg-amber: #fde68a;
   --fg-sky: #7dd3fc;
@@ -50,6 +51,7 @@
   --text-muted: #6c7a71;
   --accent: #006c49;
   --accent-hover: #10b981;
+  --accent-fg: #ffffff;
   --fg-emerald: #006c49;
   --fg-amber: #b45309;
   --fg-sky: #0369a1;

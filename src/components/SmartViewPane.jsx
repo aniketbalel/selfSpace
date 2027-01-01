@@ -42,6 +42,7 @@ export default function SmartViewPane({
   onUpdateMessage,
   onToggleReaction,
   onCreateSticker,
+  onDeleteSticker,
   onMoveMessage,
   onDeleteMessage,
 }) {
@@ -111,6 +112,7 @@ export default function SmartViewPane({
               onUpdate={onUpdateMessage}
               onToggleReaction={onToggleReaction}
               onCreateSticker={onCreateSticker}
+              onDeleteSticker={onDeleteSticker}
               onMove={onMoveMessage}
               onDelete={onDeleteMessage}
             />

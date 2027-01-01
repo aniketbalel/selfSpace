@@ -16,13 +16,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import {
+  ArrowDown,
   ArrowLeft,
   Bookmark,
   Check,
   CheckSquare,
   ChevronDown,
+  ChevronUp,
   Download,
   Info,
+  Mic,
   MoreVertical,
   Palette,
   Pin,
@@ -34,6 +37,7 @@ import { ChatComposer } from '../../src/components/ChatComposer';
 import { ChatWallpaperLayer } from '../../src/components/ChatWallpaperLayer';
 import { MessageCard } from '../../src/components/MessageCard';
 import { ProjectModal } from '../../src/components/ProjectModal';
+import { StatusIcon } from '../../src/components/StatusIcon';
 import { StickerPickerModal } from '../../src/components/StickerPickerModal';
 import { ThemedActionSheet, ThemedConfirmModal, type ConfirmState } from '../../src/components/ThemedSheet';
 import { WallpaperModal } from '../../src/components/WallpaperModal';
@@ -42,8 +46,13 @@ import { formatDateDivider, getDateKey } from '../../src/lib/constants';
 import { filterProjectMessages } from '../../src/lib/helpers';
 import type { Message, TaskStatus } from '../../src/lib/types';
 
+const DARK_ACCENTS = new Set(['#ef4444', '#6366f1', '#8b5cf6', '#ec4899', '#e11d48', '#0284c7']);
+function getContrastFg(hex: string) {
+  return DARK_ACCENTS.has(String(hex || '').toLowerCase()) ? '#ffffff' : '#020617';
+}
+
 export default function ProjectChatScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, highlightId } = useLocalSearchParams<{ id: string; highlightId?: string }>();
   const router = useRouter();
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -81,7 +90,9 @@ export default function ProjectChatScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pinsExpanded, setPinsExpanded] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
   const isNearBottomRef = useRef(true);
   const initialScrolledRef = useRef(false);
@@ -94,10 +105,20 @@ export default function ProjectChatScreen() {
     setShowScrollBottom(false);
     setSearchOpen(false);
     setInChatQuery('');
+    setReplyTo(null);
+    setSelectMode(false);
+    setSelectedIds([]);
+    setStatusFilter('all');
+    setTypeFilter('');
+    setPinnedOnly(false);
+    setPinsExpanded(false);
   }, [id]);
 
   const project = useMemo(() => projects.find((p) => p.id === id) || null, [projects, id]);
   const isFolder = Boolean(project && folderProjectIds.includes(project.id));
+  const accentColor = project?.color || (isFolder ? '#0ea5e9' : '#10b981');
+  const activeChipFg = getContrastFg(accentColor);
+  const savedCount = project ? (project.message_count ?? project.total_tasks ?? 0) : 0;
 
   const rawProjectMessages = useMemo(
     () => allMessages.filter((m) => m.project_id === id),
@@ -123,10 +144,39 @@ export default function ProjectChatScreen() {
     setShowScrollBottom(!near && filteredMessages.length > 4);
   };
 
-  const pinnedCount = useMemo(
-    () => rawProjectMessages.filter((m) => m.is_pinned).length,
+  const pinnedMessages = useMemo(
+    () => rawProjectMessages.filter((m) => m.is_pinned),
     [rawProjectMessages]
   );
+  const pinnedCount = pinnedMessages.length;
+
+  function jumpToMessage(targetId: string) {
+    const idx = filteredMessages.findIndex((m) => m.id === targetId);
+    if (idx >= 0) {
+      setHighlightedId(targetId);
+      try {
+        listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.45 });
+      } catch {
+        // fallback handled by onScrollToIndexFailed
+      }
+      setTimeout(() => setHighlightedId((cur) => (cur === targetId ? null : cur)), 1800);
+    } else if (statusFilter !== 'all' || typeFilter || pinnedOnly || inChatQuery) {
+      setStatusFilter('all');
+      setTypeFilter('');
+      setPinnedOnly(false);
+      setInChatQuery('');
+      setHighlightedId(targetId);
+      setTimeout(() => setHighlightedId((cur) => (cur === targetId ? null : cur)), 1800);
+    }
+  }
+
+  useEffect(() => {
+    if (!highlightId || filteredMessages.length === 0) return;
+    const t = setTimeout(() => {
+      jumpToMessage(String(highlightId));
+    }, 260);
+    return () => clearTimeout(t);
+  }, [highlightId, id, filteredMessages.length]);
 
   function toggleSelect(msgId: string) {
     setSelectedIds((prev) =>
@@ -144,7 +194,7 @@ export default function ProjectChatScreen() {
             m.type === 'voice' ? `(Voice ${Math.round((m.duration_ms || 0) / 1000)}s) ` : ''
           }${m.content || m.attachment_name || ''}`
       );
-      const dest = `${FileSystem.cacheDirectory || FileSystem.documentDirectory}taskchat-${project.name.replace(/[^a-z0-9]/gi, '_')}.txt`;
+      const dest = `${FileSystem.cacheDirectory || FileSystem.documentDirectory}selfspace-${project.name.replace(/[^a-z0-9]/gi, '_')}.txt`;
       await FileSystem.writeAsStringAsync(dest, `${project.name}\n\n${lines.join('\n')}`);
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
@@ -192,43 +242,72 @@ export default function ProjectChatScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bgHeader }}>
-      {/* Header */}
+      {/* Header with 3px accent top bar + 40x40 ringed avatar + inline Done/Saved pill */}
       <View
         style={{
           backgroundColor: palette.bgHeader,
-          borderBottomColor: palette.borderSubtle,
+          borderTopColor: accentColor,
+          borderTopWidth: 3,
+          borderBottomColor: `${accentColor}44`,
           borderBottomWidth: 1,
         }}
         className="px-2 py-2 flex-row items-center justify-between gap-2"
       >
-        <View className="flex-row items-center gap-2 flex-1">
+        <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
           <Pressable onPress={() => router.back()} className="p-2" hitSlop={8}>
             <ArrowLeft size={21} color={palette.textPrimary} />
           </Pressable>
           <Pressable
             onPress={() => setProjModalOpen(true)}
-            className="flex-row items-center gap-2.5 flex-1"
+            className="flex-row items-center gap-2.5 flex-1 min-w-0"
           >
             <View
-              style={{ backgroundColor: `${project?.color || '#10b981'}28` }}
-              className="w-9 h-9 rounded-full items-center justify-center"
+              style={{
+                backgroundColor: `${accentColor}24`,
+                borderColor: `${accentColor}58`,
+                borderWidth: 1,
+              }}
+              className="w-10 h-10 rounded-full items-center justify-center shrink-0"
             >
-              <Text className="text-lg">{project?.icon || '📁'}</Text>
+              <Text className="text-lg">{project?.icon || (isFolder ? '🔖' : '📁')}</Text>
             </View>
-            <View className="flex-1">
-              <Text
-                style={{ color: palette.textPrimary }}
-                className="text-[15px] font-bold"
-                numberOfLines={1}
-              >
-                {project?.name || 'Project'}
-              </Text>
+            <View className="flex-1 min-w-0">
+              <View className="flex-row items-center gap-1.5">
+                <Text
+                  style={{ color: palette.textPrimary }}
+                  className="text-[15px] font-bold flex-shrink"
+                  numberOfLines={1}
+                >
+                  {project?.name || 'Project'}
+                </Text>
+                {project && (isFolder || (project.total_tasks || 0) > 0) ? (
+                  <View
+                    style={{
+                      backgroundColor: isFolder ? 'rgba(56,189,248,0.16)' : `${accentColor}24`,
+                    }}
+                    className="px-1.5 py-0.5 rounded-md shrink-0"
+                  >
+                    <Text
+                      style={{
+                        color: isFolder ? palette.fgSky : accentColor,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                      className="text-[10px] font-bold"
+                    >
+                      {isFolder
+                        ? `${savedCount} Saved`
+                        : `${project.done_count || 0}/${project.total_tasks || 0} Done`}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={{ color: palette.textSecondary }} className="text-[11px]" numberOfLines={1}>
-                {project
-                  ? isFolder
-                    ? `${project.total_tasks || 0} saved ${project.total_tasks === 1 ? 'item' : 'items'}`
-                    : `${project.pending_count || 0} pending · ${project.done_count || 0} done`
-                  : 'Tap for details'}
+                {project?.description ||
+                  (project
+                    ? isFolder
+                      ? `${savedCount} saved links, reels & notes · Tap for info`
+                      : `${project.pending_count || 0} active · ${project.voice_count || 0} voice · Tap for info`
+                    : 'Tap for details')}
               </Text>
             </View>
           </Pressable>
@@ -292,28 +371,56 @@ export default function ProjectChatScreen() {
       {/* Bulk Select Bar OR Filter Chips */}
       {selectMode ? (
         <View
-          style={{ backgroundColor: palette.bgHeader, borderBottomColor: palette.borderSubtle, borderBottomWidth: 1 }}
-          className="flex-row items-center justify-between px-3 py-2"
+          style={{
+            backgroundColor: 'rgba(16,185,129,0.14)',
+            borderBottomColor: 'rgba(16,185,129,0.32)',
+            borderBottomWidth: 1,
+          }}
+          className="flex-row items-center justify-between px-3 py-2 gap-2"
         >
-          <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-            {selectedIds.length} selected
-          </Text>
           <View className="flex-row items-center gap-2">
+            <Text style={{ color: palette.fgEmerald, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
+              {selectedIds.length} selected
+            </Text>
             <Pressable
-              onPress={async () => {
-                if (selectedIds.length) {
-                  await updateMessagesStatusBulk(selectedIds, 'done');
-                  toast(`Marked ${selectedIds.length} done`);
-                }
-                setSelectMode(false);
-                setSelectedIds([]);
+              onPress={() => {
+                const allSel =
+                  filteredMessages.length > 0 &&
+                  filteredMessages.every((m) => selectedIds.includes(m.id));
+                setSelectedIds(allSel ? [] : filteredMessages.map((m) => m.id));
               }}
-              className="flex-row items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600"
+              style={{ backgroundColor: palette.surfaceElevated }}
+              className="px-2 py-1 rounded-lg"
             >
-              <Check size={13} color="#fff" />
-              <Text className="text-white text-xs font-bold">Done</Text>
+              <Text style={{ color: palette.textPrimary }} className="text-[11px] font-semibold">
+                {filteredMessages.length > 0 &&
+                filteredMessages.every((m) => selectedIds.includes(m.id))
+                  ? 'Unselect All'
+                  : 'Select All'}
+              </Text>
             </Pressable>
+          </View>
+          <View className="flex-row items-center gap-1.5">
+            {!isFolder ? (
+              <Pressable
+                disabled={selectedIds.length === 0}
+                onPress={async () => {
+                  if (selectedIds.length) {
+                    await updateMessagesStatusBulk(selectedIds, 'done');
+                    toast(`Marked ${selectedIds.length} done`);
+                  }
+                  setSelectMode(false);
+                  setSelectedIds([]);
+                }}
+                style={{ opacity: selectedIds.length === 0 ? 0.4 : 1 }}
+                className="flex-row items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600"
+              >
+                <Check size={13} color="#fff" />
+                <Text className="text-white text-xs font-bold">Done</Text>
+              </Pressable>
+            ) : null}
             <Pressable
+              disabled={selectedIds.length === 0}
               onPress={() => {
                 if (!selectedIds.length) return;
                 setConfirmState({
@@ -328,10 +435,11 @@ export default function ProjectChatScreen() {
                   },
                 });
               }}
+              style={{ opacity: selectedIds.length === 0 ? 0.4 : 1 }}
               className="flex-row items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20"
             >
               <Trash2 size={13} color="#fb7185" />
-              <Text className="text-rose-400 text-xs font-bold">Delete</Text>
+              <Text style={{ color: palette.fgRose }} className="text-xs font-bold">Delete</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -349,14 +457,17 @@ export default function ProjectChatScreen() {
           style={{ backgroundColor: palette.bgHeader, borderBottomColor: palette.borderSubtle, borderBottomWidth: 1 }}
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 6, gap: 6 }}>
-            {[
-              { id: 'all', label: 'All' },
-              { id: 'active', label: 'Pending' },
-              { id: 'working', label: 'Working' },
-              { id: 'done', label: 'Done' },
-              { id: 'due', label: 'Due' },
-              { id: 'not_happened', label: 'Not Happened' },
-            ].map((chip) => {
+            {(isFolder
+              ? [{ id: 'all', label: 'All' }]
+              : [
+                  { id: 'all', label: 'All' },
+                  { id: 'pending', label: 'Pending' },
+                  { id: 'working', label: 'Working' },
+                  { id: 'due', label: 'Due' },
+                  { id: 'done', label: 'Done' },
+                  { id: 'not_happened', label: 'Not Happened' },
+                ]
+            ).map((chip) => {
               const active = statusFilter === chip.id && !typeFilter && !pinnedOnly;
               return (
                 <Pressable
@@ -367,14 +478,22 @@ export default function ProjectChatScreen() {
                     setPinnedOnly(false);
                   }}
                   style={{
-                    backgroundColor: active ? 'rgba(16,185,129,0.22)' : palette.bgActive,
-                    borderColor: active ? palette.accent : 'transparent',
+                    backgroundColor: active ? accentColor : palette.bgActive,
+                    borderColor: active ? accentColor : palette.borderSubtle,
                     borderWidth: 1,
+                    minHeight: 34,
                   }}
-                  className="px-3 py-1 rounded-full"
+                  className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg"
                 >
+                  {chip.id !== 'all' ? (
+                    <StatusIcon
+                      status={chip.id}
+                      size={12}
+                      color={active ? activeChipFg : palette.textSecondary}
+                    />
+                  ) : null}
                   <Text
-                    style={{ color: active ? palette.fgEmerald : palette.textSecondary }}
+                    style={{ color: active ? activeChipFg : palette.textSecondary }}
                     className="text-xs font-semibold"
                   >
                     {chip.label}
@@ -389,42 +508,98 @@ export default function ProjectChatScreen() {
                 setPinnedOnly(false);
               }}
               style={{
-                backgroundColor: typeFilter === 'voice' ? 'rgba(14,165,233,0.22)' : palette.bgActive,
-                borderColor: typeFilter === 'voice' ? '#0ea5e9' : 'transparent',
+                backgroundColor: typeFilter === 'voice' ? accentColor : palette.bgActive,
+                borderColor: typeFilter === 'voice' ? accentColor : palette.borderSubtle,
                 borderWidth: 1,
+                minHeight: 34,
               }}
-              className="px-3 py-1 rounded-full"
+              className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg"
             >
+              <Mic size={12} color={typeFilter === 'voice' ? activeChipFg : palette.textSecondary} />
               <Text
-                style={{ color: typeFilter === 'voice' ? palette.fgSky : palette.textSecondary }}
+                style={{ color: typeFilter === 'voice' ? activeChipFg : palette.textSecondary }}
                 className="text-xs font-semibold"
               >
-                🎤 Voice
+                Voice
               </Text>
             </Pressable>
-            {pinnedCount > 0 ? (
-              <Pressable
-                onPress={() => {
-                  setPinnedOnly((v) => !v);
-                  setStatusFilter('all');
-                  setTypeFilter('');
-                }}
-                style={{
-                  backgroundColor: pinnedOnly ? 'rgba(16,185,129,0.22)' : palette.bgActive,
-                  borderColor: pinnedOnly ? palette.accent : 'transparent',
-                  borderWidth: 1,
-                }}
-                className="flex-row items-center gap-1 px-3 py-1 rounded-full"
+            <Pressable
+              onPress={() => {
+                setPinnedOnly((v) => !v);
+                setStatusFilter('all');
+                setTypeFilter('');
+              }}
+              style={{
+                backgroundColor: pinnedOnly ? accentColor : palette.bgActive,
+                borderColor: pinnedOnly ? accentColor : palette.borderSubtle,
+                borderWidth: 1,
+                minHeight: 34,
+              }}
+              className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg"
+            >
+              <Pin size={12} color={pinnedOnly ? activeChipFg : palette.textSecondary} />
+              <Text
+                style={{ color: pinnedOnly ? activeChipFg : palette.textSecondary }}
+                className="text-xs font-semibold"
               >
-                <Pin size={11} color={palette.accent} />
-                <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
-                  {pinnedCount}
-                </Text>
-              </Pressable>
-            ) : null}
+                Pinned{pinnedCount > 0 ? ` (${pinnedCount})` : ''}
+              </Text>
+            </Pressable>
           </ScrollView>
         </View>
       )}
+
+      {/* Collapsible Pinned Messages Banner */}
+      {pinnedMessages.length > 0 ? (
+        <View
+          style={{
+            backgroundColor: 'rgba(16,185,129,0.1)',
+            borderBottomColor: 'rgba(16,185,129,0.22)',
+            borderBottomWidth: 1,
+          }}
+          className="px-3 py-1.5"
+        >
+          <Pressable
+            onPress={() =>
+              pinnedMessages.length === 1
+                ? jumpToMessage(pinnedMessages[0].id)
+                : setPinsExpanded((v) => !v)
+            }
+            className="flex-row items-center justify-between gap-2"
+          >
+            <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
+              <Pin size={13} color={palette.fgEmerald} />
+              <Text
+                style={{ color: palette.fgEmerald }}
+                className="text-xs font-semibold flex-1"
+                numberOfLines={1}
+              >
+                {pinnedMessages.length === 1
+                  ? `Pinned: ${pinnedMessages[0].content || 'Voice task'}`
+                  : `${pinnedMessages.length} Pinned Tasks`}
+              </Text>
+            </View>
+            {pinnedMessages.length > 1 ? (
+              pinsExpanded ? (
+                <ChevronUp size={15} color={palette.fgEmerald} />
+              ) : (
+                <ChevronDown size={15} color={palette.fgEmerald} />
+              )
+            ) : null}
+          </Pressable>
+          {pinsExpanded && pinnedMessages.length > 1 ? (
+            <View className="mt-1.5 gap-1 pl-5">
+              {pinnedMessages.map((pm) => (
+                <Pressable key={pm.id} onPress={() => jumpToMessage(pm.id)}>
+                  <Text style={{ color: palette.textPrimary }} className="text-xs" numberOfLines={1}>
+                    {pm.content ? `• ${pm.content}` : '• Voice note'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       {/* Chat Area with Wallpaper + KeyboardAvoidingView */}
       <KeyboardAvoidingView
@@ -441,6 +616,14 @@ export default function ProjectChatScreen() {
             contentContainerStyle={{ paddingVertical: 10 }}
             onScroll={handleListScroll}
             scrollEventThrottle={100}
+            onScrollToIndexFailed={(info) => {
+              setTimeout(() => {
+                listRef.current?.scrollToOffset({
+                  offset: Math.max(0, info.averageItemLength * info.index - 80),
+                  animated: true,
+                });
+              }, 120);
+            }}
             onContentSizeChange={() => {
               if (filteredMessages.length === 0) {
                 prevCountRef.current = 0;
@@ -448,6 +631,10 @@ export default function ProjectChatScreen() {
               }
               const addedNew = filteredMessages.length > prevCountRef.current;
               prevCountRef.current = filteredMessages.length;
+              if (highlightId) {
+                initialScrolledRef.current = true;
+                return;
+              }
               if (!initialScrolledRef.current) {
                 initialScrolledRef.current = true;
                 listRef.current?.scrollToEnd({ animated: false });
@@ -460,7 +647,13 @@ export default function ProjectChatScreen() {
               const prevKey = index > 0 ? getDateKey(filteredMessages[index - 1].created_at) : '';
               const showDivider = Boolean(curKey && curKey !== prevKey);
               return (
-                <View>
+                <View
+                  style={
+                    highlightedId === item.id
+                      ? { backgroundColor: 'rgba(16,185,129,0.18)', borderRadius: 14 }
+                      : undefined
+                  }
+                >
                   {showDivider ? (
                     <View className="items-center my-2">
                       <View
@@ -481,6 +674,7 @@ export default function ProjectChatScreen() {
                   ) : null}
                   <MessageCard
                     message={item}
+                    isFolder={isFolder}
                     palette={palette}
                     isLight={isLight}
                     selectMode={selectMode}
@@ -493,6 +687,7 @@ export default function ProjectChatScreen() {
                     onUpdate={updateMessage}
                     onDelete={deleteMessage}
                     onReply={(msg) => setReplyTo(msg)}
+                    onJumpToMessage={jumpToMessage}
                     onOpenStickerPicker={(msg) => setStickerTarget(msg)}
                     onToggleReaction={toggleReaction}
                     onMoveMessage={moveMessage}
@@ -503,16 +698,29 @@ export default function ProjectChatScreen() {
               );
             }}
             ListEmptyComponent={
-              <View className="items-center justify-center py-20 px-8">
-                <Text className="text-3xl mb-2">{project?.icon || '💬'}</Text>
-                <Text style={{ color: palette.textPrimary }} className="text-sm font-bold">
-                  {isFolder ? 'No saved items yet' : 'No tasks match this filter'}
-                </Text>
-                <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1">
-                  {isFolder
-                    ? 'Paste reels, shopping links, articles, photos, or notes to save for later.'
-                    : 'Send a text task, voice note, or compressed photo below.'}
-                </Text>
+              <View className="items-center justify-center py-16 px-6">
+                <View
+                  style={{
+                    backgroundColor: palette.bgModal,
+                    borderColor: palette.borderSubtle,
+                    borderWidth: 1,
+                  }}
+                  className="w-full max-w-[310px] rounded-2xl p-6 items-center"
+                >
+                  <Text className="text-3xl mb-2">{project?.icon || (isFolder ? '🔖' : '💬')}</Text>
+                  <Text style={{ color: palette.textPrimary }} className="text-sm font-bold text-center">
+                    {statusFilter !== 'all' || typeFilter || pinnedOnly || inChatQuery
+                      ? 'No matching tasks for this filter'
+                      : isFolder
+                        ? `Start saving items to ${project?.name || 'this folder'}`
+                        : `Start adding tasks to ${project?.name || 'this project'}`}
+                  </Text>
+                  <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1.5 leading-4">
+                    {isFolder
+                      ? 'Paste reels, shopping links, articles, photos, or notes to save for later.'
+                      : 'Send a text task, drop a voice note, or schedule a reminder below.'}
+                  </Text>
+                </View>
               </View>
             }
           />
@@ -523,6 +731,7 @@ export default function ProjectChatScreen() {
                 setShowScrollBottom(false);
                 listRef.current?.scrollToEnd({ animated: true });
               }}
+              accessibilityLabel="Scroll to latest"
               style={{
                 position: 'absolute',
                 right: 14,
@@ -534,12 +743,16 @@ export default function ProjectChatScreen() {
               }}
               className="w-10 h-10 rounded-full items-center justify-center"
             >
-              <ChevronDown size={20} color={palette.textPrimary} />
+              <ArrowDown size={19} color={palette.textPrimary} />
             </Pressable>
           ) : null}
         </View>
 
         <ChatComposer
+          key={id || 'chat-composer'}
+          projectName={project?.name}
+          isFolder={isFolder}
+          accentColor={accentColor}
           palette={palette}
           isLight={isLight}
           defaultRemindType={defaultRemindType}
@@ -563,7 +776,7 @@ export default function ProjectChatScreen() {
         subtitle={
           project
             ? isFolder
-              ? `Saved Folder · ${project.total_tasks || 0} saved`
+              ? `Saved Folder · ${savedCount} saved`
               : `${project.pending_count || 0} pending · ${project.done_count || 0} done`
             : undefined
         }

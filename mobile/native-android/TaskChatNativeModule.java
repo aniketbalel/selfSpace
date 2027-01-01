@@ -15,8 +15,13 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.ReadableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -255,6 +260,54 @@ public class TaskChatNativeModule extends ReactContextBaseJavaModule {
             promise.resolve(true);
         } catch (Exception err) {
             promise.resolve(false);
+        }
+    }
+
+    @ReactMethod
+    public void recognizeTextFromImage(String uriOrPath, Promise promise) {
+        TextRecognizer recognizer = null;
+        try {
+            if (uriOrPath == null || uriOrPath.trim().isEmpty()) {
+                JSONObject empty = new JSONObject();
+                empty.put("text", "");
+                promise.resolve(empty.toString());
+                return;
+            }
+            String trimmed = uriOrPath.trim();
+            Uri uri = (trimmed.startsWith("file://") || trimmed.startsWith("content://"))
+                    ? Uri.parse(trimmed)
+                    : Uri.fromFile(new File(trimmed));
+            InputImage image = InputImage.fromFilePath(getReactApplicationContext(), uri);
+            recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            final TextRecognizer activeRecognizer = recognizer;
+            activeRecognizer.process(image)
+                    .addOnSuccessListener(visionText -> {
+                        try {
+                            activeRecognizer.close();
+                        } catch (Exception ignored) {}
+                        try {
+                            JSONObject out = new JSONObject();
+                            out.put("text", visionText != null && visionText.getText() != null
+                                    ? visionText.getText()
+                                    : "");
+                            promise.resolve(out.toString());
+                        } catch (Exception e) {
+                            promise.resolve("{\"text\":\"\"}");
+                        }
+                    })
+                    .addOnFailureListener(err -> {
+                        try {
+                            activeRecognizer.close();
+                        } catch (Exception ignored) {}
+                        promise.resolve("{\"text\":\"\"}");
+                    });
+        } catch (Exception err) {
+            if (recognizer != null) {
+                try {
+                    recognizer.close();
+                } catch (Exception ignored) {}
+            }
+            promise.resolve("{\"text\":\"\"}");
         }
     }
 

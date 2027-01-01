@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   FlatList,
   Pressable,
@@ -13,9 +14,11 @@ import { useRouter } from 'expo-router';
 import {
   AlarmClock,
   Archive,
+  ArrowLeftRight,
   Bookmark,
   CheckSquare,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Cloud,
@@ -31,6 +34,7 @@ import {
   Mic,
   MoreHorizontal,
   MoreVertical,
+  NotebookPen,
   Pin,
   Plus,
   Search,
@@ -55,7 +59,17 @@ import { WallpaperModal } from '../src/components/WallpaperModal';
 import { useTaskChat } from '../src/context/TaskChatContext';
 import { formatDurationMs, formatTime } from '../src/lib/constants';
 import { computeSmartViewMessages } from '../src/lib/helpers';
+import {
+  HUB_TABS_META,
+  moveHubTabInOrder,
+  normalizeDefaultHubTab,
+  normalizeHubTabOrder,
+  resolveStartupHubTab,
+  type HubTabId,
+} from '../src/lib/superFeatures';
 import type { Category, Project, SmartViewType } from '../src/lib/types';
+
+const NAV_TIP_DISMISSED_KEY = 'selfspace_nav_customize_tip_v1';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -80,7 +94,12 @@ export default function HomeScreen() {
     moneyAccountGroups,
     customMoneyCategories,
     moneySubcategories,
+    moneyTags,
     defaultCurrency,
+    prefs,
+    hubTabOrder,
+    defaultHubTab,
+    saveHubNavPrefs,
     sendMessage,
     deleteMessage,
     setLinkMetaForMessage,
@@ -89,6 +108,7 @@ export default function HomeScreen() {
     saveMoneyAccountGroups,
     saveCustomMoneyCategories,
     saveMoneySubcategories,
+    saveMoneyTags,
     saveDefaultCurrency,
     refreshWorkspace,
     lockAppNow,
@@ -98,7 +118,36 @@ export default function HomeScreen() {
     toast,
   } = useTaskChat();
 
-  const [hubMode, setHubMode] = useState<'chats' | 'saves' | 'spend'>('chats');
+  const [hubMode, setHubMode] = useState<HubTabId>(() =>
+    resolveStartupHubTab(hubTabOrder, defaultHubTab)
+  );
+  const userSwitchedHubRef = useRef(false);
+  const appliedRemoteStartupRef = useRef(Boolean(prefs.updatedAt));
+  useEffect(() => {
+    if (!appliedRemoteStartupRef.current && prefs.updatedAt) {
+      appliedRemoteStartupRef.current = true;
+      if (!userSwitchedHubRef.current) {
+        setHubMode(resolveStartupHubTab(prefs.hubTabOrder, prefs.defaultHubTab));
+      }
+    }
+  }, [prefs.updatedAt, prefs.hubTabOrder, prefs.defaultHubTab]);
+
+  const [navEditMode, setNavEditMode] = useState(false);
+  const [showNavTip, setShowNavTip] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem(NAV_TIP_DISMISSED_KEY)
+      .then((val) => {
+        if (val !== '1') setShowNavTip(true);
+      })
+      .catch(() => {});
+  }, []);
+  function dismissNavTip() {
+    setShowNavTip(false);
+    AsyncStorage.setItem(NAV_TIP_DISMISSED_KEY, '1').catch(() => {});
+  }
+  const orderedTabIds = useMemo(() => normalizeHubTabOrder(hubTabOrder), [hubTabOrder]);
+  const normDefaultTab = normalizeDefaultHubTab(defaultHubTab);
+  const effectiveStartupTab = resolveStartupHubTab(orderedTabIds, normDefaultTab);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const lastScrollYRef = useRef(0);
 
@@ -131,6 +180,7 @@ export default function HomeScreen() {
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [projModalOpen, setProjModalOpen] = useState(false);
   const [projDefaultFolder, setProjDefaultFolder] = useState(false);
+  const [projLockType, setProjLockType] = useState(false);
   const [editingProj, setEditingProj] = useState<Project | null>(null);
   const [actionProject, setActionProject] = useState<Project | null>(null);
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
@@ -185,7 +235,12 @@ export default function HomeScreen() {
           (p.last_message?.content || '').toLowerCase().includes(q)
         );
       });
-  }, [projects, selectedCat, hiddenSet, filterQuery]);
+  }, [projects, selectedCat, hiddenSet, hiddenProjSet, folderSet, filterQuery]);
+
+  const generalChatCount = useMemo(
+    () => projects.filter((p) => !p.is_archived && !folderSet.has(p.id) && !p.category_id).length,
+    [projects, folderSet]
+  );
 
   const archivedProjects = useMemo(() => projects.filter((p) => p.is_archived), [projects]);
 
@@ -263,11 +318,12 @@ export default function HomeScreen() {
   function renderProject({ item: p }: { item: Project }) {
     const isFolder = folderSet.has(p.id);
     const total = p.total_tasks || 0;
+    const savedCount = p.message_count ?? p.total_tasks ?? 0;
     const done = p.done_count || 0;
     const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
     const pending = p.pending_count || 0;
     const due = p.due_count || 0;
-    const isEmpty = !p.last_message && total === 0;
+    const isEmpty = !p.last_message && (isFolder ? savedCount : total) === 0;
     const isAllDone = !isFolder && total > 0 && done === total;
 
     const cardBg = isEmpty
@@ -314,9 +370,9 @@ export default function HomeScreen() {
           borderColor: cardBorder,
           borderWidth: 1,
         })}
-        className="mx-4 mb-2.5 rounded-2xl p-3.5"
+        className="mx-3 mb-1.5 rounded-2xl px-2.5 py-2"
       >
-        <View className="flex-row items-start gap-3">
+        <View className="flex-row items-center gap-2.5">
           <View
             style={{
               backgroundColor:
@@ -326,20 +382,20 @@ export default function HomeScreen() {
                     : '#3B2806'
                   : `${p.color || '#10B981'}26`,
             }}
-            className="w-11 h-11 rounded-full items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-full items-center justify-center shrink-0"
           >
-            <Text className="text-xl">{p.icon || '📁'}</Text>
+            <Text className="text-base">{p.icon || '📁'}</Text>
           </View>
 
           <View className="flex-1 min-w-0">
-            <View className="flex-row items-center justify-between gap-2">
-              <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
-                {p.is_pinned ? <Pin size={12} color={palette.fgEmerald} /> : null}
-                {isFolder ? <Bookmark size={12} color={palette.fgSky} /> : null}
-                {hiddenProjSet.has(p.id) ? <EyeOff size={12} color={palette.textMuted} /> : null}
+            <View className="flex-row items-center justify-between gap-1.5">
+              <View className="flex-row items-center gap-1 flex-1 min-w-0">
+                {p.is_pinned ? <Pin size={11} color={palette.fgEmerald} /> : null}
+                {isFolder ? <Bookmark size={11} color={palette.fgSky} /> : null}
+                {hiddenProjSet.has(p.id) ? <EyeOff size={11} color={palette.textMuted} /> : null}
                 <Text
                   style={{ color: palette.textPrimary }}
-                  className="text-[16px] font-semibold flex-shrink"
+                  className="text-[14px] font-semibold flex-shrink"
                   numberOfLines={1}
                 >
                   {p.name}
@@ -367,10 +423,10 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            <View className="flex-row items-center justify-between gap-2 mt-1">
+            <View className="flex-row items-center justify-between gap-2 mt-0.5">
               {renderSubtitle(p)}
               {isFolder ? (
-                total > 0 ? (
+                savedCount > 0 ? (
                   <View
                     style={{
                       backgroundColor: isLight ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.18)',
@@ -381,7 +437,7 @@ export default function HomeScreen() {
                       style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
                       className="text-[11px] font-semibold"
                     >
-                      {total} saved
+                      {savedCount} saved
                     </Text>
                   </View>
                 ) : null
@@ -497,31 +553,33 @@ export default function HomeScreen() {
           </Pressable>
 
           <View className="flex-row items-center gap-1">
-            <Pressable
-              onPress={() => {
-                setSearchExpanded((v) => {
-                  if (v) setFilterQuery('');
-                  return !v;
-                });
-              }}
-              style={{
-                backgroundColor: searchExpanded
-                  ? isLight
-                    ? '#B7EBCE'
-                    : '#21523C'
-                  : isLight
-                    ? '#E3EAE3'
-                    : '#242C27',
-              }}
-              className="w-8 h-8 rounded-full items-center justify-center"
-              accessibilityLabel="Search projects"
-            >
-              {searchExpanded ? (
-                <X size={16} color={isLight ? '#006C49' : '#4EDEA3'} />
-              ) : (
-                <Search size={16} color={palette.textSecondary} />
-              )}
-            </Pressable>
+            {hubMode === 'chats' ? (
+              <Pressable
+                onPress={() => {
+                  setSearchExpanded((v) => {
+                    if (v) setFilterQuery('');
+                    return !v;
+                  });
+                }}
+                style={{
+                  backgroundColor: searchExpanded
+                    ? isLight
+                      ? '#B7EBCE'
+                      : '#21523C'
+                    : isLight
+                      ? '#E3EAE3'
+                      : '#242C27',
+                }}
+                className="w-8 h-8 rounded-full items-center justify-center"
+                accessibilityLabel="Search projects"
+              >
+                {searchExpanded ? (
+                  <X size={16} color={isLight ? '#006C49' : '#4EDEA3'} />
+                ) : (
+                  <Search size={16} color={palette.textSecondary} />
+                )}
+              </Pressable>
+            ) : null}
 
             {authRecord?.password_hash ? (
               <Pressable
@@ -546,7 +604,7 @@ export default function HomeScreen() {
         </View>
         ) : null}
 
-        {/* Sleek 3-Pill Navigation Bar */}
+        {/* Sleek Movable 3-Pill Navigation Bar */}
         <View className="flex-row items-center gap-1.5">
           {headerCollapsed ? (
             <Pressable
@@ -565,65 +623,268 @@ export default function HomeScreen() {
             }}
             className="flex-row p-0.5 rounded-xl gap-0.5"
           >
-            {(
-              [
-                {
-                  id: 'chats',
-                  label: 'Chats',
-                  Icon: MessageSquare,
+            {orderedTabIds.map((id, idx) => {
+              const meta = {
+                chats: {
+                  label: HUB_TABS_META.chats.label,
+                  Icon: NotebookPen,
                   color: palette.fgEmerald,
                   tint: isLight ? 'rgba(16,185,129,0.14)' : 'rgba(16,185,129,0.16)',
                 },
-                {
-                  id: 'saves',
-                  label: 'Saves',
+                saves: {
+                  label: HUB_TABS_META.saves.label,
                   Icon: Bookmark,
                   color: palette.fgSky,
                   tint: isLight ? 'rgba(2,132,199,0.14)' : 'rgba(56,189,248,0.16)',
                 },
-                {
-                  id: 'spend',
-                  label: 'Spend',
+                spend: {
+                  label: HUB_TABS_META.spend.label,
                   Icon: Wallet,
                   color: isLight ? '#B45309' : '#FBBF24',
                   tint: isLight ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.18)',
                 },
-              ] as const
-            ).map(({ id, label, Icon, color, tint }) => {
+              }[id];
+              const { label, Icon, color, tint } = meta;
               const active = hubMode === id;
+              const isStartup = effectiveStartupTab === id;
               return (
-                <Pressable
+                <View
                   key={id}
-                  onPress={() => {
-                    setHubMode(id);
-                    setHeaderCollapsed(false);
-                    lastScrollYRef.current = 0;
-                  }}
                   style={{
                     backgroundColor: active ? tint : 'transparent',
                     borderColor: active ? color : 'transparent',
                     borderWidth: active ? 1 : 0,
+                    flex: 1,
                   }}
-                  className="flex-1 flex-row items-center justify-center gap-1 py-1.5 rounded-[10px]"
+                  className="flex-row items-center rounded-[10px]"
                 >
-                  <Icon
-                    size={13}
-                    color={active ? color : palette.textMuted}
-                  />
-                  <Text
-                    style={{
-                      color: active ? color : palette.textSecondary,
+                  {navEditMode ? (
+                    <Pressable
+                      disabled={idx === 0}
+                      onPress={() =>
+                        saveHubNavPrefs({ hubTabOrder: moveHubTabInOrder(orderedTabIds, id, -1) })
+                      }
+                      hitSlop={4}
+                      accessibilityLabel={`Move ${label} left`}
+                      style={{ opacity: idx === 0 ? 0.25 : 1 }}
+                      className="pl-1 pr-0.5 py-1.5"
+                    >
+                      <ChevronLeft size={13} color={palette.textPrimary} />
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    onLongPress={() => {
+                      dismissNavTip();
+                      setNavEditMode(true);
                     }}
-                    className="text-[11px] font-bold"
-                    numberOfLines={1}
+                    delayLongPress={380}
+                    onPress={() => {
+                      if (navEditMode) return;
+                      userSwitchedHubRef.current = true;
+                      setHubMode(id);
+                      setHeaderCollapsed(false);
+                      lastScrollYRef.current = 0;
+                    }}
+                    className="flex-1 flex-row items-center justify-center gap-1 py-1.5"
                   >
-                    {label}
-                  </Text>
-                </Pressable>
+                    <Icon size={13} color={active ? color : palette.textMuted} />
+                    <Text
+                      style={{
+                        color: active ? color : palette.textSecondary,
+                      }}
+                      className="text-[11px] font-bold"
+                      numberOfLines={1}
+                    >
+                      {label}
+                    </Text>
+                    {navEditMode && isStartup ? (
+                      <View
+                        style={{
+                          width: 5,
+                          height: 5,
+                          borderRadius: 99,
+                          backgroundColor: color,
+                        }}
+                      />
+                    ) : null}
+                  </Pressable>
+                  {navEditMode ? (
+                    <Pressable
+                      disabled={idx === orderedTabIds.length - 1}
+                      onPress={() =>
+                        saveHubNavPrefs({ hubTabOrder: moveHubTabInOrder(orderedTabIds, id, 1) })
+                      }
+                      hitSlop={4}
+                      accessibilityLabel={`Move ${label} right`}
+                      style={{ opacity: idx === orderedTabIds.length - 1 ? 0.25 : 1 }}
+                      className="pr-1 pl-0.5 py-1.5"
+                    >
+                      <ChevronRight size={13} color={palette.textPrimary} />
+                    </Pressable>
+                  ) : null}
+                </View>
               );
             })}
           </View>
+          <Pressable
+            onPress={() => {
+              setNavEditMode((v) => !v);
+              if (showNavTip) dismissNavTip();
+            }}
+            accessibilityLabel="Customize navigation order"
+            style={{
+              backgroundColor: navEditMode
+                ? isLight
+                  ? 'rgba(16,185,129,0.2)'
+                  : 'rgba(16,185,129,0.22)'
+                : isLight
+                  ? '#E3EAE3'
+                  : '#242C27',
+              borderColor: navEditMode ? palette.fgEmerald : palette.borderSubtle,
+              borderWidth: 1,
+            }}
+            className="w-7 h-7 rounded-lg items-center justify-center"
+          >
+            <ArrowLeftRight size={13} color={navEditMode ? palette.fgEmerald : palette.textSecondary} />
+          </Pressable>
         </View>
+
+        {/* Inline Reorder & Startup Picker Panel */}
+        {navEditMode ? (
+          <View
+            style={{
+              backgroundColor: palette.bgApp,
+              borderColor: 'rgba(16,185,129,0.45)',
+              borderWidth: 1,
+            }}
+            className="rounded-xl p-2.5 gap-2"
+          >
+            <View className="flex-row items-center justify-between gap-2">
+              <Text style={{ color: palette.textSecondary }} className="text-[11px] font-medium flex-1">
+                Tap ‹ › above (or long-press tabs) to reorder
+              </Text>
+              <Pressable
+                onPress={() => setNavEditMode(false)}
+                style={{ backgroundColor: palette.accent }}
+                className="px-2.5 py-1 rounded-lg"
+              >
+                <Text style={{ color: palette.accentFg }} className="text-[11px] font-bold">
+                  Done
+                </Text>
+              </Pressable>
+            </View>
+            <View className="flex-row items-center flex-wrap gap-1.5">
+              <Text style={{ color: palette.textMuted }} className="text-[10px] font-bold uppercase">
+                Opens first:
+              </Text>
+              {(
+                [
+                  { id: 'auto', label: `1st Tab (${HUB_TABS_META[orderedTabIds[0]].label})` },
+                  { id: 'chats', label: 'Notes' },
+                  { id: 'saves', label: 'Saves' },
+                  { id: 'spend', label: 'Spend' },
+                ] as const
+              ).map((opt) => {
+                const selected = normDefaultTab === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => saveHubNavPrefs({ defaultHubTab: opt.id })}
+                    style={{
+                      backgroundColor: selected
+                        ? 'rgba(16,185,129,0.2)'
+                        : isLight
+                          ? '#E8F0E9'
+                          : '#1A211D',
+                      borderColor: selected ? palette.fgEmerald : palette.borderSubtle,
+                      borderWidth: 1,
+                    }}
+                    className="px-2 py-1 rounded-lg"
+                  >
+                    <Text
+                      style={{ color: selected ? palette.fgEmerald : palette.textSecondary }}
+                      className="text-[11px] font-semibold"
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        {/* First-Time Onboarding Guide Card */}
+        {showNavTip && !navEditMode ? (
+          <View
+            style={{
+              backgroundColor: isLight ? 'rgba(16,185,129,0.1)' : 'rgba(16,185,129,0.12)',
+              borderColor: 'rgba(16,185,129,0.4)',
+              borderWidth: 1,
+            }}
+            className="rounded-2xl p-3 gap-2"
+          >
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="flex-row items-center gap-1.5 flex-1">
+                <Sparkles size={14} color={palette.fgEmerald} />
+                <Text style={{ color: palette.fgEmerald }} className="text-[12px] font-bold">
+                  Customize Top Tabs &amp; Startup View
+                </Text>
+              </View>
+              <Pressable onPress={dismissNavTip} hitSlop={8} accessibilityLabel="Dismiss tip">
+                <X size={14} color={palette.textSecondary} />
+              </Pressable>
+            </View>
+            <Text style={{ color: palette.textSecondary }} className="text-[11px] leading-4">
+              Use Spend or Notes more? Long-press any tab above or tap ⇄ to move Spend, Notes, and Saves in any order. Your 1st tab opens automatically when SelfSpace starts.
+            </Text>
+            <View className="flex-row items-center flex-wrap gap-1.5">
+              <Pressable
+                onPress={() => {
+                  dismissNavTip();
+                  setNavEditMode(true);
+                }}
+                style={{ backgroundColor: palette.accent }}
+                className="px-2.5 py-1.5 rounded-lg"
+              >
+                <Text style={{ color: palette.accentFg }} className="text-[11px] font-bold">
+                  Try Reordering
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  dismissNavTip();
+                  saveHubNavPrefs({ hubTabOrder: ['spend', 'chats', 'saves'], defaultHubTab: 'auto' });
+                  userSwitchedHubRef.current = true;
+                  setHubMode('spend');
+                }}
+                style={{
+                  backgroundColor: 'rgba(245,158,11,0.18)',
+                  borderColor: 'rgba(245,158,11,0.55)',
+                  borderWidth: 1,
+                }}
+                className="px-2.5 py-1.5 rounded-lg"
+              >
+                <Text style={{ color: isLight ? '#B45309' : '#FBBF24' }} className="text-[11px] font-bold">
+                  Put Spend First
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={dismissNavTip}
+                style={{
+                  backgroundColor: isLight ? '#E3EAE3' : '#242C27',
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="px-2.5 py-1.5 rounded-lg"
+              >
+                <Text style={{ color: palette.textSecondary }} className="text-[11px] font-semibold">
+                  Got it
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {/* Collapsible Search Bar */}
         {hubMode === 'chats' && searchExpanded ? (
@@ -721,7 +982,7 @@ export default function HomeScreen() {
                 const active = selectedCat === c.id;
                 const isHiddenInAll = hiddenSet.has(c.id);
                 const count = projects.filter(
-                  (p) => !p.is_archived && p.category_id === c.id
+                  (p) => !p.is_archived && !folderSet.has(p.id) && p.category_id === c.id
                 ).length;
                 return (
                   <Pressable
@@ -774,6 +1035,55 @@ export default function HomeScreen() {
                   </Pressable>
                 );
               })}
+
+              {/* General chip for uncategorized chats */}
+              {generalChatCount > 0 ? (
+                <Pressable
+                  onPress={() => setSelectedCat('none')}
+                  style={{
+                    backgroundColor:
+                      selectedCat === 'none'
+                        ? isLight
+                          ? '#B7EBCE'
+                          : '#21523C'
+                        : isLight
+                          ? '#E3EAE3'
+                          : '#242C27',
+                    borderColor:
+                      selectedCat === 'none' ? palette.fgEmerald : palette.borderSubtle,
+                    borderWidth: 1,
+                  }}
+                  className="flex-row items-center gap-1.5 px-3.5 py-1.5 rounded-full"
+                >
+                  <Text
+                    style={{
+                      color:
+                        selectedCat === 'none'
+                          ? isLight
+                            ? '#00422B'
+                            : '#91C4A8'
+                          : palette.textSecondary,
+                    }}
+                    className="text-[12px] font-semibold"
+                  >
+                    General
+                  </Text>
+                  <Text
+                    style={{
+                      color:
+                        selectedCat === 'none'
+                          ? isLight
+                            ? '#00422B'
+                            : '#91C4A8'
+                          : palette.textMuted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="text-[12px] font-semibold"
+                  >
+                    {generalChatCount}
+                  </Text>
+                </Pressable>
+              ) : null}
 
               {/* Dashed + Category Chip */}
               <Pressable
@@ -829,9 +1139,11 @@ export default function HomeScreen() {
           onAddFolder={() => {
             setEditingProj(null);
             setProjDefaultFolder(true);
+            setProjLockType(true);
             setProjModalOpen(true);
           }}
           onEditFolder={(folder) => showProjectActions(folder)}
+          onRestoreFolder={(folder) => updateProject(folder.id, { is_archived: false })}
           onQuickSave={async (folderId, text) => {
             await sendMessage(folderId, { content: text, status: 'note' });
             toast('Saved for later');
@@ -840,7 +1152,14 @@ export default function HomeScreen() {
             await deleteMessage(messageId);
             toast('Removed');
           }}
-          onOpenProject={(projectId) => router.push(`/chat/${projectId}` as any)}
+          onScroll={handleListScroll}
+          onOpenProject={(projectId, highlightId) =>
+          router.push(
+            highlightId
+              ? ({ pathname: '/chat/[id]', params: { id: projectId, highlightId } } as any)
+              : (`/chat/${projectId}` as any)
+          )
+        }
         />
       ) : hubMode === 'spend' ? (
         <ExpensesPanel
@@ -849,6 +1168,7 @@ export default function HomeScreen() {
           moneyAccountGroups={moneyAccountGroups}
           customMoneyCategories={customMoneyCategories}
           moneySubcategories={moneySubcategories}
+          moneyTags={moneyTags}
           defaultCurrency={defaultCurrency}
           messages={allMessages}
           projects={projects}
@@ -863,7 +1183,9 @@ export default function HomeScreen() {
           onSaveAccountGroups={saveMoneyAccountGroups}
           onSaveCustomCategories={saveCustomMoneyCategories}
           onSaveSubcategories={saveMoneySubcategories}
+          onSaveMoneyTags={saveMoneyTags}
           onSaveDefaultCurrency={saveDefaultCurrency}
+          onScroll={handleListScroll}
           onToast={toast}
         />
       ) : (
@@ -1027,7 +1349,7 @@ export default function HomeScreen() {
               <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1">
                 {filterQuery.trim()
                   ? 'Try a different keyword or search across all tasks.'
-                  : 'Tap "New Project" below to start your first task chat thread.'}
+                  : 'Tap + below to start your first task chat thread.'}
               </Text>
             </View>
           }
@@ -1103,7 +1425,7 @@ export default function HomeScreen() {
             ? 'Spend Options'
             : hubMode === 'saves'
               ? 'Saves Options'
-              : 'Chats Options'
+              : 'Notes Options'
         }
         onClose={() => setTopMenuOpen(false)}
         actions={[
@@ -1117,16 +1439,8 @@ export default function HomeScreen() {
                   onPress: () => {
                     setEditingProj(null);
                     setProjDefaultFolder(false);
+                    setProjLockType(false);
                     setProjModalOpen(true);
-                  },
-                },
-                {
-                  label: 'New Category',
-                  subtitle: 'Organize your reminder & task chats',
-                  icon: FolderPlus,
-                  onPress: () => {
-                    setEditingCat(null);
-                    setCatModalOpen(true);
                   },
                 },
               ]
@@ -1140,6 +1454,7 @@ export default function HomeScreen() {
                     onPress: () => {
                       setEditingProj(null);
                       setProjDefaultFolder(true);
+                      setProjLockType(true);
                       setProjModalOpen(true);
                     },
                   },
@@ -1153,6 +1468,17 @@ export default function HomeScreen() {
                     onPress: () => setSpendSettingsOpen(true),
                   },
                 ]),
+          {
+            label: 'Reorder Tabs & Startup',
+            subtitle: 'Move Spend, Notes or Saves & pick opening tab',
+            icon: ArrowLeftRight,
+            iconColor: palette.fgEmerald,
+            onPress: () => {
+              setHeaderCollapsed(false);
+              dismissNavTip();
+              setNavEditMode(true);
+            },
+          },
           {
             label: 'Global Settings',
             subtitle: 'Storage Manager, Cloud Sync, Theme & Security',
@@ -1178,6 +1504,7 @@ export default function HomeScreen() {
             onPress: () => {
               setEditingProj(null);
               setProjDefaultFolder(false);
+              setProjLockType(false);
               setProjModalOpen(true);
             },
           },
@@ -1189,6 +1516,7 @@ export default function HomeScreen() {
             onPress: () => {
               setEditingProj(null);
               setProjDefaultFolder(true);
+              setProjLockType(false);
               setProjModalOpen(true);
             },
           },
@@ -1212,7 +1540,7 @@ export default function HomeScreen() {
         subtitle={
           actionProject
             ? folderSet.has(actionProject.id)
-              ? `Saved Folder · ${actionProject.total_tasks || 0} saved`
+              ? `Saved Folder · ${actionProject.message_count ?? actionProject.total_tasks ?? 0} saved`
               : `${actionProject.pending_count || 0} pending · ${actionProject.done_count || 0} done`
             : undefined
         }
@@ -1241,6 +1569,7 @@ export default function HomeScreen() {
                   onPress: () => {
                     setEditingProj(actionProject);
                     setProjDefaultFolder(folderSet.has(actionProject.id));
+                    setProjLockType(false);
                     setProjModalOpen(true);
                   },
                 },
@@ -1319,7 +1648,13 @@ export default function HomeScreen() {
       <GlobalSearchModal
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onOpenProject={(projectId) => router.push(`/chat/${projectId}` as any)}
+        onOpenProject={(projectId, highlightId) =>
+          router.push(
+            highlightId
+              ? ({ pathname: '/chat/[id]', params: { id: projectId, highlightId } } as any)
+              : (`/chat/${projectId}` as any)
+          )
+        }
       />
       <SettingsModal
         visible={settingsOpen}
@@ -1341,9 +1676,11 @@ export default function HomeScreen() {
         editingProject={editingProj}
         defaultCategoryId={selectedCat}
         defaultIsFolder={projDefaultFolder}
+        lockThreadType={projLockType}
         onClose={() => {
           setProjModalOpen(false);
           setEditingProj(null);
+          setProjLockType(false);
         }}
       />
     </SafeAreaView>

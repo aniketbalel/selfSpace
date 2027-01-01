@@ -1,6 +1,6 @@
 import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Defs, Path, Pattern, Rect } from 'react-native-svg';
 import type { WallpaperPrefs } from '../lib/types';
 import { WALLPAPER_PRESETS } from '../lib/wallpapers';
 
@@ -22,15 +22,17 @@ export function ChatWallpaperLayer({ prefs, isLight }: ChatWallpaperLayerProps) 
 
   const isCustom = prefs.kind === 'custom' && Boolean(prefs.customUrl);
   const dim = Number(prefs.dim || 0);
-  // Match Web wallpapers.js convention: negative dim darkens, positive dim lightens
+  // Match Web wallpapers.js scrim: negative darkens toward #0b141a, positive lightens toward #f8fafc, capped at 0.75
+  const clamped = Math.min(0.75, Math.abs(dim));
   const scrimColor =
     dim < 0
-      ? `rgba(0,0,0,${Math.min(0.8, Math.abs(dim))})`
-      : `rgba(255,255,255,${Math.min(0.8, dim)})`;
-  const doodleStroke =
-    preset.mode === 'light' || (preset.mode === 'auto' && isLight)
-      ? 'rgba(17, 27, 33, 0.055)'
-      : 'rgba(255, 255, 255, 0.045)';
+      ? `rgba(11, 20, 26, ${clamped})`
+      : `rgba(248, 250, 252, ${clamped})`;
+  const effectiveLight = preset.mode === 'light' || (preset.mode === 'auto' && isLight);
+  const doodleStroke = effectiveLight
+    ? 'rgba(17, 27, 33, 0.055)'
+    : 'rgba(255, 255, 255, 0.045)';
+  const showDoodle = !isCustom && (prefs.kind === 'default' || Boolean(preset.showDoodle));
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: baseBg }]}>
@@ -40,65 +42,67 @@ export function ChatWallpaperLayer({ prefs, isLight }: ChatWallpaperLayerProps) 
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
         />
-      ) : preset.showDoodle ? (
+      ) : showDoodle ? (
         <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-          {[0, 1, 2, 3, 4, 5, 6].map((row) =>
-            [0, 1, 2, 3].map((col) => {
-              const x = col * 110 + (row % 2 === 1 ? 45 : 15);
-              const y = row * 120 + 25;
-              const variant = (row * 3 + col) % 4;
-              if (variant === 0) {
-                return (
-                  <Rect
-                    key={`${row}-${col}`}
-                    x={x}
-                    y={y}
-                    width={30}
-                    height={22}
-                    rx={6}
-                    stroke={doodleStroke}
-                    strokeWidth={1.6}
-                    fill="none"
-                  />
-                );
-              }
-              if (variant === 1) {
-                return (
-                  <Circle
-                    key={`${row}-${col}`}
-                    cx={x + 16}
-                    cy={y + 12}
-                    r={11}
-                    stroke={doodleStroke}
-                    strokeWidth={1.6}
-                    fill="none"
-                  />
-                );
-              }
-              if (variant === 2) {
-                return (
-                  <Path
-                    key={`${row}-${col}`}
-                    d={`M${x} ${y + 10} L${x + 8} ${y + 18} L${x + 24} ${y + 2}`}
-                    stroke={doodleStroke}
-                    strokeWidth={1.8}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    fill="none"
-                  />
-                );
-              }
-              return (
-                <Path
-                  key={`${row}-${col}`}
-                  d={`M${x + 4} ${y + 4} L${x + 24} ${y + 4} M${x + 4} ${y + 11} L${x + 20} ${y + 11} M${x + 4} ${y + 18} L${x + 15} ${y + 18}`}
-                  stroke={doodleStroke}
-                  strokeWidth={1.6}
-                  strokeLinecap="round"
-                />
-              );
-            })
-          )}
+          <Defs>
+            <Pattern
+              id="selfspaceDoodle"
+              width={180}
+              height={180}
+              patternUnits="userSpaceOnUse"
+            >
+              <Rect
+                x={16}
+                y={20}
+                width={30}
+                height={22}
+                rx={6}
+                stroke={doodleStroke}
+                strokeWidth={1.6}
+                fill="none"
+              />
+              <Circle
+                cx={128}
+                cy={34}
+                r={11}
+                stroke={doodleStroke}
+                strokeWidth={1.6}
+                fill="none"
+              />
+              <Path
+                d="M28 118 L36 126 L52 110"
+                stroke={doodleStroke}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+              <Path
+                d="M110 108 L138 108 M110 116 L132 116 M110 124 L126 124"
+                stroke={doodleStroke}
+                strokeWidth={1.6}
+                strokeLinecap="round"
+              />
+              <Path
+                d="M78 72 L90 72 M84 66 L84 78"
+                stroke={doodleStroke}
+                strokeWidth={1.4}
+                strokeLinecap="round"
+              />
+              <Circle cx={158} cy={156} r={5} stroke={doodleStroke} strokeWidth={1.4} fill="none" />
+              <Rect
+                x={18}
+                y={150}
+                width={20}
+                height={14}
+                rx={4}
+                stroke={doodleStroke}
+                strokeWidth={1.4}
+                fill="none"
+              />
+            </Pattern>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#selfspaceDoodle)" />
         </Svg>
       ) : null}
       {dim !== 0 ? (

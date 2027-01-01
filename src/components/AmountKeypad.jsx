@@ -73,7 +73,9 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
   };
 
   const commitCalcAndDone = () => {
-    if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
+    if (expr.trim() === '') {
+      onChange?.('');
+    } else if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
       const clean = Math.abs(liveCalcResult);
       onChange?.(clean === 0 ? '' : String(Math.round(clean * 100) / 100));
     }
@@ -112,9 +114,9 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
                     key={key}
                     type="button"
                     onClick={() => handleCalcKey(key)}
-                    className={`h-10 rounded-xl text-sm font-bold flex items-center justify-center cursor-pointer active:scale-95 transition ${
+                    className={`h-[42px] rounded-xl text-[15px] font-bold flex items-center justify-center cursor-pointer active:scale-95 transition ${
                       isEq
-                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        ? 'bg-emerald-500 text-[#003824] hover:bg-emerald-400'
                         : isAc
                           ? 'bg-rose-500/15 text-[var(--fg-rose)] hover:bg-rose-500/25'
                           : isOp
@@ -140,7 +142,9 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
           <button
             type="button"
             onClick={() => {
-              if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
+              if (expr.trim() === '') {
+                onChange?.('');
+              } else if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
                 const clean = Math.abs(liveCalcResult);
                 onChange?.(clean === 0 ? '' : String(Math.round(clean * 100) / 100));
               }
@@ -153,7 +157,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
           <button
             type="button"
             onClick={commitCalcAndDone}
-            className="h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+            className="h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#003824] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
           >
             <Check className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>Done</span>
@@ -173,7 +177,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
               key={k}
               type="button"
               onClick={() => handleNumKey(k)}
-              className="h-10 rounded-xl bg-[var(--bg-bubble)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)]/60 text-sm font-bold text-[var(--text-primary)] tabular-nums active:scale-95 transition cursor-pointer"
+              className="h-[42px] rounded-xl bg-[var(--bg-bubble)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)]/60 text-[16px] font-bold text-[var(--text-primary)] tabular-nums active:scale-95 transition cursor-pointer"
             >
               {k}
             </button>
@@ -186,7 +190,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
             type="button"
             onClick={handleNumBackspace}
             aria-label="Backspace"
-            className="h-10 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] flex items-center justify-center active:scale-95 transition cursor-pointer"
+            className="h-[42px] rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] flex items-center justify-center active:scale-95 transition cursor-pointer"
           >
             <Delete className="w-4 h-4" />
           </button>
@@ -195,7 +199,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
             onClick={() => openCalc('-')}
             aria-label="Subtract in calculator"
             title="Open calculator with minus"
-            className="h-10 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-[var(--fg-sky)] text-base font-bold flex items-center justify-center active:scale-95 transition cursor-pointer"
+            className="h-[42px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-[var(--fg-sky)] text-lg font-bold flex items-center justify-center active:scale-95 transition cursor-pointer"
           >
             −
           </button>
@@ -203,7 +207,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
             type="button"
             onClick={() => onDone?.()}
             aria-label="Done entering amount"
-            className="h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-0.5 active:scale-95 transition cursor-pointer"
+            className="h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#003824] text-[11px] font-bold flex items-center justify-center gap-0.5 active:scale-95 transition cursor-pointer"
           >
             <Check className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>Done</span>
@@ -213,7 +217,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
             onClick={() => openCalc('')}
             aria-label="Open calculator"
             title="Calculator"
-            className="h-10 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-[var(--fg-amber)] text-[11px] font-bold flex items-center justify-center gap-1 active:scale-95 transition cursor-pointer"
+            className="h-[42px] rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-[var(--fg-amber)] text-[11px] font-bold flex items-center justify-center gap-1 active:scale-95 transition cursor-pointer"
           >
             <Calculator className="w-3.5 h-3.5" />
             <span>Calc</span>

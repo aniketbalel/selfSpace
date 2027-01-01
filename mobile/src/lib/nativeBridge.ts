@@ -498,3 +498,17 @@ export async function discardNativeSharedFiles(ids: string[]): Promise<void> {
     // ignore
   }
 }
+
+export async function recognizeReceiptText(uri: string): Promise<string> {
+  if (!uri || !NativeMod?.recognizeTextFromImage) return '';
+  try {
+    const task = NativeMod.recognizeTextFromImage(uri);
+    const timeout = new Promise<string>((resolve) => setTimeout(() => resolve(''), 5000));
+    const raw = await Promise.race([task, timeout]);
+    if (!raw || typeof raw !== 'string') return '';
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.text === 'string' ? parsed.text.trim() : '';
+  } catch {
+    return '';
+  }
+}

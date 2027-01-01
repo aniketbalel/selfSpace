@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -9,6 +11,97 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ThemePalette } from '../lib/constants';
+
+interface ThemedBottomSheetProps {
+  visible: boolean;
+  palette: ThemePalette;
+  onClose: () => void;
+  title?: string;
+  subtitle?: string;
+  headerRight?: React.ReactNode;
+  maxHeightClass?: string;
+  children: React.ReactNode;
+}
+
+export function ThemedBottomSheet({
+  visible,
+  palette,
+  onClose,
+  title,
+  subtitle,
+  headerRight,
+  maxHeightClass = 'max-h-[90%]',
+  children,
+}: ThemedBottomSheetProps) {
+  const insets = useSafeAreaInsets();
+  const isLight = palette.mode === 'light';
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        className="flex-1 justify-end"
+      >
+        <Pressable
+          onPress={onClose}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: isLight ? 'rgba(15, 23, 20, 0.38)' : 'rgba(0, 0, 0, 0.62)',
+          }}
+        />
+        <View
+          style={{
+            backgroundColor: palette.bgModal,
+            borderColor: palette.borderSubtle,
+            borderTopWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 14),
+          }}
+          className={`rounded-t-3xl ${maxHeightClass} w-full overflow-hidden`}
+        >
+          <View className="items-center pt-2.5 pb-1.5">
+            <View
+              style={{ backgroundColor: palette.borderSubtle }}
+              className="w-10 h-1 rounded-full opacity-80"
+            />
+          </View>
+          {title || headerRight ? (
+            <View
+              style={{ borderBottomColor: palette.borderSubtle, borderBottomWidth: 1 }}
+              className="flex-row items-center justify-between gap-2 px-4 pb-3 pt-1"
+            >
+              <View className="flex-1 min-w-0">
+                {title ? (
+                  <Text
+                    style={{ color: palette.textPrimary }}
+                    className="text-base font-bold"
+                    numberOfLines={1}
+                  >
+                    {title}
+                  </Text>
+                ) : null}
+                {subtitle ? (
+                  <Text
+                    style={{ color: palette.textMuted }}
+                    className="text-[11px] mt-0.5"
+                    numberOfLines={1}
+                  >
+                    {subtitle}
+                  </Text>
+                ) : null}
+              </View>
+              {headerRight ? <View className="shrink-0">{headerRight}</View> : null}
+            </View>
+          ) : null}
+          {children}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
 
 export interface SheetAction {
   key?: string;
@@ -243,7 +336,7 @@ export function ThemedConfirmModal({
 }: ThemedConfirmModalProps) {
   const isLight = palette.mode === 'light';
   const confirmBg = danger ? (isLight ? '#DC2626' : '#E11D48') : palette.accent;
-  const confirmTextColor = '#FFFFFF';
+  const confirmTextColor = danger ? '#FFFFFF' : palette.accentFg;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>

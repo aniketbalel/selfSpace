@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import {
+  Archive,
   ArrowLeft,
   Bookmark,
   ChevronRight,
@@ -18,6 +19,7 @@ import {
   Image as ImageIcon,
   MoreHorizontal,
   Plus,
+  RotateCcw,
   Trash2,
 } from 'lucide-react-native';
 import type { ThemePalette } from '../lib/constants';
@@ -54,6 +56,11 @@ function formatShortLinkLabel(rawUrl: string, domain: string): string {
   return domain || rawUrl.replace(/^https?:\/\//i, '').slice(0, 44);
 }
 
+function extractNoteWithoutUrl(content: string | undefined, url: string): string {
+  if (!content || !url) return '';
+  return String(content).replace(url, '').replace(/\s{2,}/g, ' ').trim();
+}
+
 interface LinksBoardPanelProps {
   messages: Message[];
   projects: Project[];
@@ -65,9 +72,11 @@ interface LinksBoardPanelProps {
   onUpdateLinkMeta: (messageId: string, meta: LinkMeta) => void;
   onAddFolder: () => void;
   onEditFolder: (folder: Project) => void;
+  onRestoreFolder?: (folder: Project) => void;
   onQuickSave: (folderId: string, text: string) => Promise<void> | void;
   onDeleteMessage: (messageId: string) => Promise<void> | void;
-  onOpenProject: (projectId: string) => void;
+  onOpenProject: (projectId: string, highlightId?: string) => void;
+  onScroll?: (e: any) => void;
 }
 
 export function LinksBoardPanel({
@@ -81,9 +90,11 @@ export function LinksBoardPanel({
   onUpdateLinkMeta,
   onAddFolder,
   onEditFolder,
+  onRestoreFolder,
   onQuickSave,
   onDeleteMessage,
   onOpenProject,
+  onScroll,
 }: LinksBoardPanelProps) {
   // null = Folder overview, '__all__' = All Saved items, <folderId> = inside that folder
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
@@ -92,6 +103,7 @@ export function LinksBoardPanel({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<Message | null>(null);
+  const [showArchivedFolders, setShowArchivedFolders] = useState(false);
   const [cacheWarmTick, setCacheWarmTick] = useState(0);
 
   useEffect(() => {
@@ -109,6 +121,10 @@ export function LinksBoardPanel({
   const folderSet = useMemo(() => new Set(folderProjectIds), [folderProjectIds]);
   const folders = useMemo(
     () => projects.filter((p) => !p.is_archived && folderSet.has(p.id)),
+    [projects, folderSet]
+  );
+  const archivedFolders = useMemo(
+    () => projects.filter((p) => p.is_archived && folderSet.has(p.id)),
     [projects, folderSet]
   );
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -221,6 +237,8 @@ export function LinksBoardPanel({
     return (
       <View style={{ flex: 1, backgroundColor: palette.bgApp }} key={`saves-overview-${cacheWarmTick}`}>
         <ScrollView
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 12,
@@ -313,28 +331,15 @@ export function LinksBoardPanel({
               <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
                 Create your first folder
               </Text>
-              <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1 mb-4">
+              <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1">
                 Organize shopping links, Instagram reels, YouTube videos &amp; ideas you want to check later.
               </Text>
-              <Pressable
-                onPress={onAddFolder}
-                style={{ backgroundColor: isLight ? '#0284C7' : '#38BDF8' }}
-                className="flex-row items-center gap-1.5 px-4 py-2.5 rounded-full"
-              >
-                <FolderPlus size={15} color={isLight ? '#fff' : '#082F49'} />
-                <Text
-                  style={{ color: isLight ? '#fff' : '#082F49' }}
-                  className="text-[13px] font-bold"
-                >
-                  Add Folder
-                </Text>
-              </Pressable>
             </View>
           ) : (
             <View className="gap-3">
               {folders.map((folder) => {
                 const items = folderItemsMap.get(folder.id) || [];
-                const count = items.length || folder.total_tasks || 0;
+                const count = items.length || folder.message_count || folder.total_tasks || 0;
                 const linkCount = items.filter((m) => Boolean(extractFirstUrl(m.content || ''))).length;
                 const noteCount = Math.max(0, items.length - linkCount);
                 const previewItems = items.slice(0, 3);
@@ -390,6 +395,7 @@ export function LinksBoardPanel({
                             onEditFolder(folder);
                           }}
                           hitSlop={10}
+                          accessibilityLabel="Folder options"
                           className="p-1.5"
                         >
                           <MoreHorizontal size={17} color={palette.textMuted} />
@@ -528,6 +534,68 @@ export function LinksBoardPanel({
               })}
             </View>
           )}
+
+          {archivedFolders.length > 0 ? (
+            <View className="gap-2 pt-1">
+              <Pressable
+                onPress={() => setShowArchivedFolders((v) => !v)}
+                style={{
+                  backgroundColor: isLight ? '#E8F0E9' : '#161D19',
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="flex-row items-center justify-between px-3.5 py-2.5 rounded-xl"
+              >
+                <View className="flex-row items-center gap-2">
+                  <Archive size={15} color={palette.textSecondary} />
+                  <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
+                    Archived Folders ({archivedFolders.length})
+                  </Text>
+                </View>
+                <ChevronRight
+                  size={15}
+                  color={palette.textSecondary}
+                  style={{ transform: [{ rotate: showArchivedFolders ? '90deg' : '0deg' }] }}
+                />
+              </Pressable>
+              {showArchivedFolders
+                ? archivedFolders.map((folder) => (
+                    <View
+                      key={folder.id}
+                      style={{
+                        backgroundColor: isLight ? '#FFFFFF' : '#1A211D',
+                        borderColor: palette.borderSubtle,
+                        borderWidth: 1,
+                      }}
+                      className="flex-row items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
+                    >
+                      <View className="flex-row items-center gap-2 flex-1 min-w-0">
+                        <Text className="text-base">{folder.icon || '🔖'}</Text>
+                        <Text
+                          style={{ color: palette.textPrimary }}
+                          className="text-xs font-semibold flex-1"
+                          numberOfLines={1}
+                        >
+                          {folder.name}
+                        </Text>
+                      </View>
+                      {onRestoreFolder ? (
+                        <Pressable
+                          onPress={() => onRestoreFolder(folder)}
+                          style={{ backgroundColor: 'rgba(56,189,248,0.16)' }}
+                          className="flex-row items-center gap-1 px-2.5 py-1 rounded-full"
+                        >
+                          <RotateCcw size={12} color={palette.fgSky} />
+                          <Text style={{ color: palette.fgSky }} className="text-[11px] font-bold">
+                            Restore
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ))
+                : null}
+            </View>
+          ) : null}
         </ScrollView>
       </View>
     );
@@ -573,6 +641,7 @@ export function LinksBoardPanel({
             <Pressable
               onPress={() => onEditFolder(activeFolder)}
               hitSlop={8}
+              accessibilityLabel="Folder options"
               className="p-1.5"
             >
               <MoreHorizontal size={18} color={palette.textSecondary} />
@@ -613,7 +682,7 @@ export function LinksBoardPanel({
                   backgroundColor: isLight ? '#0284C7' : '#38BDF8',
                   opacity: saving || !quickInput.trim() ? 0.72 : 1,
                 }}
-                className="w-7 h-7 rounded-full items-center justify-center"
+                className="w-9 h-9 rounded-full items-center justify-center"
               >
                 {saving ? (
                   <ActivityIndicator size="small" color={isLight ? '#fff' : '#082F49'} />
@@ -667,6 +736,8 @@ export function LinksBoardPanel({
 
       {/* Saved Items Board */}
       <ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 12,
@@ -678,40 +749,31 @@ export function LinksBoardPanel({
           <View className="items-center justify-center py-14 px-8">
             <Text className="text-4xl mb-2">{activeFolder?.icon || '🔖'}</Text>
             <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
-              Nothing saved here yet
+              {activeFolder ? 'Nothing saved here yet' : 'No saved items match this filter'}
             </Text>
             <Text style={{ color: palette.textSecondary }} className="text-xs text-center mt-1">
-              Paste a link above or share from Instagram, YouTube, Amazon, or Chrome directly into Saves.
+              {activeFolder
+                ? 'Paste a link above or share from Instagram, YouTube, Amazon, or Chrome directly into Saves.'
+                : 'Open a folder to save a new link or note, or try switching the filter above.'}
             </Text>
           </View>
         ) : (
           filtered.map((item) => {
             if (item.url) {
+              const noteText = extractNoteWithoutUrl(item.msg.content, item.url);
               return (
-                <View key={item.msg.id} className="relative">
-                  <LinkPreviewCard
-                    url={item.url}
-                    palette={palette}
-                    isLight={isLight}
-                    meta={linkMeta[item.msg.id]}
-                    projectName={activeFolderId === '__all__' ? item.folderName : undefined}
-                    onChangeMeta={(next) => onUpdateLinkMeta(item.msg.id, next)}
-                    onOpenProject={() => onOpenProject(item.msg.project_id)}
-                  />
-                  <Pressable
-                    onPress={() => setConfirmDeleteMsg(item.msg)}
-                    style={{
-                      position: 'absolute',
-                      top: 8,
-                      right: 8,
-                      backgroundColor: 'rgba(0,0,0,0.58)',
-                    }}
-                    className="w-7 h-7 rounded-full items-center justify-center"
-                    accessibilityLabel="Delete saved item"
-                  >
-                    <Trash2 size={13} color="#fff" />
-                  </Pressable>
-                </View>
+                <LinkPreviewCard
+                  key={item.msg.id}
+                  url={item.url}
+                  noteText={noteText}
+                  palette={palette}
+                  isLight={isLight}
+                  meta={linkMeta[item.msg.id]}
+                  projectName={activeFolderId === '__all__' ? item.folderName : undefined}
+                  onChangeMeta={(next) => onUpdateLinkMeta(item.msg.id, next)}
+                  onOpenProject={() => onOpenProject(item.msg.project_id, item.msg.id)}
+                  onDelete={() => setConfirmDeleteMsg(item.msg)}
+                />
               );
             }
 
@@ -748,9 +810,15 @@ export function LinksBoardPanel({
                       </Text>
                     )}
                     {activeFolderId === '__all__' && item.folderName ? (
-                      <Text style={{ color: palette.textMuted }} className="text-[10px] mt-1.5 font-semibold">
-                        {item.folderName}
-                      </Text>
+                      <Pressable
+                        onPress={() => onOpenProject(item.msg.project_id, item.msg.id)}
+                        hitSlop={6}
+                        className="mt-1.5 self-start"
+                      >
+                        <Text style={{ color: palette.fgSky }} className="text-[10px] font-semibold">
+                          {item.folderName} ›
+                        </Text>
+                      </Pressable>
                     ) : null}
                   </View>
                   <Pressable onPress={() => setConfirmDeleteMsg(item.msg)} hitSlop={8} className="p-1">

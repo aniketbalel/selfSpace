@@ -133,12 +133,29 @@ export function ReminderModal({
     onClose();
   }
 
+  function applyTimePreset(hour: number, minute: number, dayOffset = 0) {
+    const base = parsedPreview ? new Date(parsedPreview) : new Date();
+    if (dayOffset !== 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + dayOffset);
+      base.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+    base.setHours(hour, minute, 0, 0);
+    setDateStr(toDateStr(base));
+    setTimeStr(toTimeStr(base));
+    setError('');
+  }
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1 bg-black/60 justify-end"
       >
+        <Pressable
+          onPress={onClose}
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        />
         <View
           style={{
             backgroundColor: palette.bgModal,
@@ -148,7 +165,13 @@ export function ReminderModal({
           }}
           className="rounded-t-3xl max-h-[88%]"
         >
-          <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">
+          <View className="items-center pt-2.5 pb-1">
+            <View style={{ backgroundColor: palette.borderSubtle }} className="w-10 h-1 rounded-full opacity-80" />
+          </View>
+          <View
+            style={{ borderBottomColor: palette.borderSubtle, borderBottomWidth: 1 }}
+            className="flex-row items-center justify-between px-4 pb-3 pt-1"
+          >
             <View className="flex-row items-center gap-2">
               <AlarmClock size={18} color="#f59e0b" />
               <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
@@ -166,15 +189,14 @@ export function ReminderModal({
             </Text>
             <View className="flex-row flex-wrap gap-1.5 mb-4">
               {[
-                { id: '15m', label: '+15m' },
-                { id: '1h', label: '+1h' },
-                { id: '3h', label: '+3h' },
-                { id: 'tonight', label: 'Tonight 8pm' },
-                { id: 'tomorrow_9', label: 'Tomorrow 9am' },
+                { id: '15m', label: 'In 15m' },
+                { id: '1h', label: 'In 1h' },
+                { id: 'today_18', label: 'Today 6 PM', custom: () => applyTimePreset(18, 0, 0) },
+                { id: 'tomorrow_9', label: 'Tomorrow 9 AM' },
               ].map((p) => (
                 <Pressable
                   key={p.id}
-                  onPress={() => applyPreset(p.id)}
+                  onPress={() => (p.custom ? p.custom() : applyPreset(p.id))}
                   style={{ backgroundColor: palette.bgActive }}
                   className="px-3 py-1.5 rounded-lg"
                 >
@@ -257,14 +279,14 @@ export function ReminderModal({
 
             <View className="flex-row gap-1.5 mb-3">
               {[
-                { label: '-15m', delta: -15 },
-                { label: '+15m', delta: 15 },
-                { label: '+30m', delta: 30 },
-                { label: '+1h', delta: 60 },
+                { label: '+1h', onPress: () => nudgeMinutes(60) },
+                { label: '9 AM', onPress: () => applyTimePreset(9, 0) },
+                { label: '6 PM', onPress: () => applyTimePreset(18, 0) },
+                { label: '9 PM', onPress: () => applyTimePreset(21, 0) },
               ].map((n) => (
                 <Pressable
                   key={n.label}
-                  onPress={() => nudgeMinutes(n.delta)}
+                  onPress={n.onPress}
                   style={{ backgroundColor: palette.bgActive }}
                   className="flex-1 py-1.5 rounded-lg items-center"
                 >
@@ -287,7 +309,7 @@ export function ReminderModal({
               </View>
             ) : null}
 
-            {error ? <Text className="text-xs text-rose-400 font-medium mb-3">{error}</Text> : null}
+            {error ? <Text style={{ color: palette.fgRose }} className="text-xs font-medium mb-3">{error}</Text> : null}
 
             <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-2">
               Alert Mode
@@ -295,9 +317,9 @@ export function ReminderModal({
             <View className="flex-row gap-2 mb-5">
               {(
                 [
-                  { id: 'alarm', label: 'Alarm', Icon: AlarmClock },
-                  { id: 'notification', label: 'Notify', Icon: Bell },
                   { id: 'in_app', label: 'In-App', Icon: Smartphone },
+                  { id: 'notification', label: 'Notify', Icon: Bell },
+                  { id: 'alarm', label: 'Alarm', Icon: AlarmClock },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const active = remindType === id;
@@ -339,7 +361,7 @@ export function ReminderModal({
                 style={{ backgroundColor: palette.accent }}
                 className="flex-1 py-3 rounded-xl items-center justify-center"
               >
-                <Text className="text-white text-sm font-bold">Apply Reminder</Text>
+                <Text style={{ color: palette.accentFg }} className="text-sm font-bold">Apply Reminder</Text>
               </Pressable>
             </View>
           </ScrollView>

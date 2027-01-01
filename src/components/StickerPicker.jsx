@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
 import { STATUS_STICKERS, STICKER_QUICK_EMOJIS } from '../lib/constants.js';
 import StatusIcon from './StatusIcon.jsx';
 
@@ -11,6 +11,7 @@ export default function StickerPicker({
   onSelectStatus,
   onToggleReaction,
   onCreateSticker,
+  onDeleteSticker,
   onClose,
 }) {
   const [creating, setCreating] = useState(false);
@@ -131,10 +132,8 @@ export default function StickerPicker({
             {stickers.map((st) => {
               const active = activeReactionIds.includes(st.id);
               return (
-                <button
+                <div
                   key={st.id}
-                  type="button"
-                  onClick={() => onToggleReaction(st.id)}
                   style={
                     active
                       ? {
@@ -143,15 +142,35 @@ export default function StickerPicker({
                         }
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded-full border text-xs font-medium transition ${
                     active
                       ? 'text-[var(--text-primary)] shadow-sm'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <span>{st.emoji}</span>
-                  <span>{st.label}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleReaction(st.id)}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-2 py-1.5 cursor-pointer"
+                  >
+                    <span>{st.emoji}</span>
+                    <span>{st.label}</span>
+                  </button>
+                  {!st.is_builtin && onDeleteSticker && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteSticker(st.id);
+                      }}
+                      title={`Delete ${st.label}`}
+                      aria-label={`Delete ${st.label}`}
+                      className="pr-2 pl-0.5 py-1.5 text-[var(--fg-rose)] hover:opacity-80 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>

@@ -79,7 +79,15 @@ function AppShell() {
             <Stack.Screen name="chat/[id]" />
             <Stack.Screen name="smart/[view]" />
           </Stack>
-          <ReminderBanner onOpenProject={(projectId) => router.push(`/chat/${projectId}` as any)} />
+          <ReminderBanner
+            onOpenProject={(projectId, highlightId) =>
+              router.push(
+                highlightId
+                  ? ({ pathname: '/chat/[id]', params: { id: projectId, highlightId } } as any)
+                  : (`/chat/${projectId}` as any)
+              )
+            }
+          />
           <ShareTargetModal onOpenProject={(projectId) => router.push(`/chat/${projectId}` as any)} />
         </>
       ) : bootReady && !unlocked ? (
@@ -117,7 +125,7 @@ function AppShell() {
         visible={pendingConnectCfg !== null}
         palette={palette}
         title="Connect to Cloud?"
-        message={`Pair TaskChat with this Supabase project?\n\n${pendingConnectCfg?.url || ''}\nBucket: ${pendingConnectCfg?.bucket || ''}`}
+        message={`Pair SelfSpace with this Supabase project?\n\n${pendingConnectCfg?.url || ''}\nBucket: ${pendingConnectCfg?.bucket || ''}`}
         confirmLabel="Connect"
         onCancel={() => setPendingConnectCfg(null)}
         onConfirm={() => {

@@ -4,8 +4,8 @@
   "description": "Your personal space for reminders, saved links & reels, voice notes, and expenses",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b141a",
-  "theme_color": "#0b141a",
+  "background_color": "#0e1511",
+  "theme_color": "#0e1511",
   "icons": [
     {
       "src": "/icon.svg?v=2",

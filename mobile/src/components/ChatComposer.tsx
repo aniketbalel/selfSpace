@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
+  Keyboard,
   Pressable,
   ScrollView,
   Text,
@@ -40,8 +41,10 @@ import {
 } from '../lib/constants';
 import type { ThemePalette } from '../lib/constants';
 import { compressImageUri, type CompressedImageResult } from '../lib/nativeBridge';
+import { formatBytes } from '../lib/helpers';
 import type { CreateMessagePayload, Message, RemindType, TaskStatus } from '../lib/types';
 import { ReminderModal } from './ReminderModal';
+import { StatusIcon } from './StatusIcon';
 
 interface PendingAttachment {
   uri: string;
@@ -51,10 +54,18 @@ interface PendingAttachment {
   isImage: boolean;
 }
 
+const DARK_ACCENTS = new Set(['#ef4444', '#6366f1', '#8b5cf6', '#ec4899', '#e11d48', '#0284c7']);
+function getContrastFg(hex: string) {
+  return DARK_ACCENTS.has(String(hex || '').toLowerCase()) ? '#ffffff' : '#020617';
+}
+
 interface ChatComposerProps {
   palette: ThemePalette;
   isLight: boolean;
   defaultRemindType: RemindType;
+  projectName?: string;
+  isFolder?: boolean;
+  accentColor?: string;
   replyTo?: Message | null;
   onCancelReply?: () => void;
   onSend: (payload: CreateMessagePayload) => Promise<void> | void;
@@ -65,23 +76,41 @@ export function ChatComposer({
   palette,
   isLight,
   defaultRemindType,
+  projectName,
+  isFolder = false,
+  accentColor,
   replyTo,
   onCancelReply,
   onSend,
   onToast,
 }: ChatComposerProps) {
   const insets = useSafeAreaInsets();
+  const btnAccent = accentColor || palette.accent;
+  const btnFg = getContrastFg(btnAccent);
   const [text, setText] = useState('');
-  const [status, setStatus] = useState<TaskStatus>('pending');
+  const [status, setStatus] = useState<TaskStatus>(isFolder ? 'note' : 'pending');
   const [remindAt, setRemindAt] = useState<string | null>(null);
   const [remindType, setRemindType] = useState<RemindType>(defaultRemindType || 'alarm');
   const [remindOpen, setRemindOpen] = useState(false);
   const [customRemindOpen, setCustomRemindOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
+  const [compressing, setCompressing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [isSendingVoice, setIsSendingVoice] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [liveWave, setLiveWave] = useState<number[]>([]);
   const waveRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const recState = useAudioRecorderState(recorder, 200);
@@ -99,6 +128,7 @@ export function ChatComposer({
         : Math.max(18, Math.min(95, 25 + Math.round(Math.random() * 55)));
     waveRef.current.push(amp);
     if (waveRef.current.length > 48) waveRef.current.shift();
+    setLiveWave(waveRef.current.slice(-28));
   }, [isRecording, isPaused, recState.durationMillis, recState.metering]);
 
   async function startRecording() {
@@ -111,6 +141,7 @@ export function ChatComposer({
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       waveRef.current = [];
+      setLiveWave([]);
       recorder.record();
       setIsRecording(true);
       setIsPaused(false);
@@ -144,10 +175,13 @@ export function ChatComposer({
     setIsRecording(false);
     setIsPaused(false);
     waveRef.current = [];
+    setLiveWave([]);
     await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
   }
 
   async function sendRecording() {
+    if (isSendingVoice) return;
+    setIsSendingVoice(true);
     const durationMs = Math.max(300, recState.durationMillis || 0);
     const wave = [...waveRef.current];
     try {
@@ -155,6 +189,7 @@ export function ChatComposer({
       const uri = recorder.uri;
       setIsRecording(false);
       setIsPaused(false);
+      setLiveWave([]);
       await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
       if (!uri) {
         onToast?.('Recording failed — no audio saved');
@@ -192,6 +227,8 @@ export function ChatComposer({
     } catch (err: any) {
       setIsRecording(false);
       onToast?.(String(err?.message || 'Could not send voice note'));
+    } finally {
+      setIsSendingVoice(false);
     }
   }
 
@@ -210,20 +247,25 @@ export function ChatComposer({
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
       if (res.canceled || !res.assets?.length) return;
       const asset = res.assets[0];
-      const compressed: CompressedImageResult = await compressImageUri(
-        asset.uri,
-        asset.fileName || 'photo.jpg',
-        1600,
-        0.78,
-        { width: asset.width, height: asset.height }
-      );
-      setAttachment({
-        uri: compressed.uri,
-        name: compressed.name,
-        mime: compressed.mime,
-        size: compressed.size,
-        isImage: true,
-      });
+      setCompressing(true);
+      try {
+        const compressed: CompressedImageResult = await compressImageUri(
+          asset.uri,
+          asset.fileName || 'photo.jpg',
+          1600,
+          0.78,
+          { width: asset.width, height: asset.height }
+        );
+        setAttachment({
+          uri: compressed.uri,
+          name: compressed.name,
+          mime: compressed.mime,
+          size: compressed.size,
+          isImage: true,
+        });
+      } finally {
+        setCompressing(false);
+      }
     } catch {
       onToast?.('Failed to pick photo');
     }
@@ -288,7 +330,7 @@ export function ChatComposer({
         backgroundColor: palette.bgInput,
         borderTopColor: palette.borderSubtle,
         borderTopWidth: 1,
-        paddingBottom: Math.max(insets.bottom, 6),
+        paddingBottom: keyboardVisible ? 4 : Math.max(insets.bottom, 6),
       }}
     >
       {/* Reply Preview */}
@@ -312,8 +354,17 @@ export function ChatComposer({
         </View>
       ) : null}
 
-      {/* Attachment Preview */}
-      {attachment ? (
+      {/* Attachment Preview / Compressing state */}
+      {compressing ? (
+        <View
+          style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
+          className="flex-row items-center gap-2.5 mx-2 mt-2 px-3 py-2.5 rounded-xl"
+        >
+          <Text style={{ color: palette.fgEmerald }} className="text-xs font-semibold">
+            Compressing photo for fast sync…
+          </Text>
+        </View>
+      ) : attachment ? (
         <View
           style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
           className="flex-row items-center gap-2.5 mx-2 mt-2 p-2 rounded-xl"
@@ -325,12 +376,13 @@ export function ChatComposer({
               <Paperclip size={18} color={palette.accent} />
             </View>
           )}
-          <View className="flex-1">
+          <View className="flex-1 min-w-0">
             <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold" numberOfLines={1}>
               {attachment.name}
             </Text>
-            <Text style={{ color: palette.textMuted }} className="text-[10px]">
-              {attachment.isImage ? 'Compressed photo ready' : 'File ready to attach'}
+            <Text style={{ color: palette.textMuted, fontVariant: ['tabular-nums'] }} className="text-[10px]">
+              {attachment.isImage ? 'Compressed photo' : 'File attached'}
+              {attachment.size > 0 ? ` · ${formatBytes(attachment.size)}` : ''}
             </Text>
           </View>
           <Pressable onPress={() => setAttachment(null)} hitSlop={8}>
@@ -393,15 +445,18 @@ export function ChatComposer({
           </View>
           <View className="flex-row flex-wrap gap-1.5 mb-2">
             {[
-              { id: '15m', label: '+15m' },
-              { id: '1h', label: '+1h' },
-              { id: '3h', label: '+3h' },
+              { id: '15m', label: 'In 15m' },
+              { id: '1h', label: 'In 1h' },
+              { id: '3h', label: 'In 3h' },
               { id: 'tonight', label: 'Tonight 8pm' },
               { id: 'tomorrow_9', label: 'Tomorrow 9am' },
             ].map((p) => (
               <Pressable
                 key={p.id}
-                onPress={() => setRemindAt(reminderPresetIso(p.id))}
+                onPress={() => {
+                  setRemindAt(reminderPresetIso(p.id));
+                  setRemindOpen(false);
+                }}
                 style={{ backgroundColor: palette.bgActive }}
                 className="px-2.5 py-1.5 rounded-lg"
               >
@@ -430,9 +485,9 @@ export function ChatComposer({
           <View className="flex-row gap-1.5">
             {(
               [
-                { id: 'alarm', label: 'Alarm', Icon: AlarmClock },
-                { id: 'notification', label: 'Notify', Icon: Bell },
                 { id: 'in_app', label: 'In-App', Icon: Smartphone },
+                { id: 'notification', label: 'Notify', Icon: Bell },
+                { id: 'alarm', label: 'Alarm', Icon: AlarmClock },
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = remindType === id;
@@ -481,45 +536,51 @@ export function ChatComposer({
           </Text>
         </Pressable>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
-          <View className="flex-row gap-1.5">
-            {STATUS_STICKERS.filter((s) => ['pending', 'working', 'due', 'note'].includes(s.id)).map(
-              (st) => {
-                const active = status === st.id;
-                return (
-                  <Pressable
-                    key={st.id}
-                    onPress={() => setStatus(st.id)}
-                    style={{
-                      backgroundColor: active
-                        ? isLight
-                          ? st.lightBg
-                          : st.darkBg
-                        : palette.bgActive,
-                      borderColor: active ? st.dotColor : 'transparent',
-                      borderWidth: 1,
-                    }}
-                    className="flex-row items-center gap-1 px-2.5 py-1 rounded-full"
-                  >
-                    <Text className="text-[11px]">{st.emoji}</Text>
-                    <Text
+        {!isFolder ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
+            <View className="flex-row gap-1.5">
+              {STATUS_STICKERS.filter((s) => ['pending', 'working', 'due', 'note'].includes(s.id)).map(
+                (st) => {
+                  const active = status === st.id;
+                  return (
+                    <Pressable
+                      key={st.id}
+                      onPress={() => setStatus(st.id)}
                       style={{
-                        color: active
+                        backgroundColor: active
                           ? isLight
-                            ? st.lightText
-                            : st.darkText
-                          : palette.textSecondary,
+                            ? st.lightBg
+                            : st.darkBg
+                          : palette.bgActive,
+                        borderColor: active ? st.dotColor : 'transparent',
+                        borderWidth: 1,
                       }}
-                      className="text-[11px] font-semibold"
+                      className="flex-row items-center gap-1 px-2.5 py-1 rounded-full"
                     >
-                      {st.shortLabel}
-                    </Text>
-                  </Pressable>
-                );
-              }
-            )}
-          </View>
-        </ScrollView>
+                      <StatusIcon
+                        status={st.id}
+                        size={11}
+                        color={active ? (isLight ? st.lightText : st.darkText) : palette.textSecondary}
+                      />
+                      <Text
+                        style={{
+                          color: active
+                            ? isLight
+                              ? st.lightText
+                              : st.darkText
+                            : palette.textSecondary,
+                        }}
+                        className="text-[11px] font-semibold"
+                      >
+                        {st.shortLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                }
+              )}
+            </View>
+          </ScrollView>
+        ) : null}
       </View>
 
       {/* Main input / voice recording bar */}
@@ -533,37 +594,50 @@ export function ChatComposer({
           </Pressable>
           <View
             style={{ backgroundColor: palette.bgInputField }}
-            className="flex-1 flex-row items-center justify-between px-3 py-2.5 rounded-full"
+            className="flex-1 flex-row items-center gap-2 px-3 py-2 rounded-full"
           >
-            <View className="flex-row items-center gap-2">
-              <View
-                className={`w-2.5 h-2.5 rounded-full ${isPaused ? 'bg-amber-400' : 'bg-rose-500'}`}
-              />
-              <Text style={{ color: palette.textPrimary }} className="text-sm font-bold">
-                {formatDurationMs(recState.durationMillis || 0)}
-              </Text>
-            </View>
-            <Text style={{ color: palette.textSecondary }} className="text-xs">
-              {isPaused ? 'Paused' : 'Recording…'}
+            <View
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${isPaused ? 'bg-amber-400' : 'bg-rose-500'}`}
+            />
+            <Text
+              style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }}
+              className="text-xs font-bold shrink-0"
+            >
+              {formatDurationMs(recState.durationMillis || 0)}
             </Text>
+            <View className="flex-1 flex-row items-center justify-end gap-[2px] h-5 overflow-hidden">
+              {(liveWave.length > 0 ? liveWave : Array(12).fill(22)).slice(-28).map((amp, i) => (
+                <View
+                  key={i}
+                  style={{
+                    width: 2.5,
+                    height: Math.max(3, Math.round((amp / 100) * 18)),
+                    borderRadius: 2,
+                    backgroundColor: isPaused ? '#f59e0b' : '#fb7185',
+                  }}
+                />
+              ))}
+            </View>
           </View>
           <Pressable
             onPress={togglePauseRecording}
-            style={{ backgroundColor: palette.bgActive }}
+            disabled={isSendingVoice}
+            style={{ backgroundColor: palette.bgActive, opacity: isSendingVoice ? 0.5 : 1 }}
             className="w-10 h-10 rounded-full items-center justify-center"
           >
             {isPaused ? (
-              <Play size={16} color={palette.accent} fill={palette.accent} />
+              <Play size={16} color={btnAccent} fill={btnAccent} />
             ) : (
               <Pause size={16} color={palette.fgAmber} />
             )}
           </Pressable>
           <Pressable
             onPress={sendRecording}
-            style={{ backgroundColor: palette.accent }}
+            disabled={isSendingVoice}
+            style={{ backgroundColor: btnAccent, opacity: isSendingVoice ? 0.6 : 1 }}
             className="w-11 h-11 rounded-full items-center justify-center"
           >
-            <Send size={18} color="#fff" />
+            <Send size={18} color={btnFg} />
           </Pressable>
         </View>
       ) : (
@@ -579,7 +653,13 @@ export function ChatComposer({
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder="Write a task… (Enter for new line)"
+            placeholder={
+              isFolder
+                ? `Save a link, reel, or note to ${projectName || 'folder'}…`
+                : projectName
+                  ? `Add a task to ${projectName}…`
+                  : 'Write a task… (Enter for new line)'
+            }
             placeholderTextColor={palette.textMuted}
             multiline
             maxLength={5000}
@@ -598,18 +678,18 @@ export function ChatComposer({
           {hasSendable ? (
             <Pressable
               onPress={handleSend}
-              style={{ backgroundColor: palette.accent }}
+              style={{ backgroundColor: btnAccent }}
               className="w-11 h-11 rounded-full items-center justify-center"
             >
-              <Send size={18} color="#fff" />
+              <Send size={18} color={btnFg} />
             </Pressable>
           ) : (
             <Pressable
               onPress={startRecording}
-              style={{ backgroundColor: palette.accent }}
+              style={{ backgroundColor: btnAccent }}
               className="w-11 h-11 rounded-full items-center justify-center"
             >
-              <Mic size={20} color="#fff" />
+              <Mic size={20} color={btnFg} />
             </Pressable>
           )}
         </View>

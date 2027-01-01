@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import ChatPane from './components/ChatPane.jsx';
 import LaunchSplash from './components/LaunchSplash.jsx';
 import LoginLockScreen from './components/LoginLockScreen.jsx';
+import { ThemedConfirmModal } from './components/MobileSheet.jsx';
 import {
   CategoryModal,
   GlobalSearchModal,
@@ -73,6 +74,11 @@ import {
   drainPendingNativeShare,
   subscribeNativeShare,
 } from './lib/shareTarget.js';
+import {
+  normalizeDefaultHubTab,
+  normalizeHubTabOrder,
+  resolveStartupHubTab,
+} from './lib/superFeatures.js';
 
 const CloudSyncModal = lazy(() => import('./components/CloudSyncModal.jsx'));
 const ShareTargetModal = lazy(() => import('./components/ShareTargetModal.jsx'));
@@ -167,6 +173,11 @@ export default function App() {
   const [stickers, setStickers] = useState([]);
   const [allMessagesForMeta, setAllMessagesForMeta] = useState([]);
   const [activeView, setActiveView] = useState({ kind: 'project', projectId: null });
+  const [hubMode, setHubMode] = useState(() =>
+    resolveStartupHubTab(wallpaperPrefs.hubTabOrder, wallpaperPrefs.defaultHubTab)
+  );
+  const userSwitchedHubRef = useRef(false);
+  const initialStartupAppliedRef = useRef(false);
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const [messages, setMessages] = useState([]);
@@ -228,7 +239,19 @@ export default function App() {
     project: null,
     defaultCategoryId: null,
     defaultIsFolder: false,
+    lockThreadType: false,
   });
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const requestConfirm = useCallback(
+    (opts) =>
+      new Promise((resolve) => {
+        setConfirmDialog({
+          ...opts,
+          resolve,
+        });
+      }),
+    []
+  );
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showStorageModal, setShowStorageModal] = useState(false);
@@ -653,6 +676,12 @@ export default function App() {
     setWallpaperPrefs(norm);
     saveCachedWallpaperPrefs(norm);
     setPrefsPendingSync(false);
+    if (!initialStartupAppliedRef.current) {
+      initialStartupAppliedRef.current = true;
+      if (!userSwitchedHubRef.current) {
+        setHubMode(resolveStartupHubTab(norm.hubTabOrder, norm.defaultHubTab));
+      }
+    }
     if (norm.theme === 'dark' || norm.theme === 'light') {
       setTheme(norm.theme);
     }
@@ -799,11 +828,40 @@ export default function App() {
     [handleSaveWallpaperPrefs]
   );
 
+  const handleSaveMoneyTags = useCallback(
+    (nextTags) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        moneyTags: nextTags,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
   const handleSaveDefaultCurrency = useCallback(
     (nextCur) => {
       handleSaveWallpaperPrefs({
         ...wallpaperPrefsRef.current,
         defaultCurrency: nextCur,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
+  const handleChangeHubMode = useCallback((nextMode) => {
+    userSwitchedHubRef.current = true;
+    setHubMode(nextMode);
+  }, []);
+
+  const handleSaveHubNavPrefs = useCallback(
+    (patch) => {
+      const cur = wallpaperPrefsRef.current || DEFAULT_WALLPAPER_PREFS;
+      handleSaveWallpaperPrefs({
+        ...cur,
+        ...(patch?.hubTabOrder ? { hubTabOrder: normalizeHubTabOrder(patch.hubTabOrder) } : {}),
+        ...(patch?.defaultHubTab ? { defaultHubTab: normalizeDefaultHubTab(patch.defaultHubTab) } : {}),
         updatedAt: new Date().toISOString(),
       }).catch(() => {});
     },
@@ -1245,7 +1303,7 @@ export default function App() {
           if (rType === 'alarm') chimeIsAlarm = true;
           if (!isNativeApp() && rType !== 'in_app') {
             sendBrowserNotification(
-              `TaskChat ${rType === 'alarm' ? 'Alarm' : 'Reminder'}${item.project_name ? ` — ${item.project_name}` : ''}`,
+              `SelfSpace ${rType === 'alarm' ? 'Alarm' : 'Reminder'}${item.project_name ? ` — ${item.project_name}` : ''}`,
               item.content || (item.type === 'voice' ? 'Voice task due now' : 'Scheduled task')
             );
           }
@@ -1382,6 +1440,8 @@ export default function App() {
       return [];
     });
     setActiveView({ kind: 'project', projectId });
+    userSwitchedHubRef.current = true;
+    setHubMode('chats');
     setFilter('all');
     setSearchQuery('');
     setHighlightMessageId(targetMessageId);
@@ -1399,6 +1459,8 @@ export default function App() {
       return [];
     });
     setActiveView({ kind: 'smart', view });
+    userSwitchedHubRef.current = true;
+    setHubMode('chats');
     setHighlightMessageId(null);
     setMobileShowChat(true);
   };
@@ -1434,8 +1496,16 @@ export default function App() {
     await refreshSidebar();
   };
 
-  const handleDeleteCategory = async (cat) => {
-    if (!window.confirm(`Delete category "${cat.name}"? Projects inside will move to General.`)) return;
+  const handleDeleteCategory = async (cat, opts = {}) => {
+    if (!opts?.skipConfirm) {
+      const ok = await requestConfirm({
+        title: 'Delete category?',
+        message: `Delete category "${cat.name}"? Projects inside will move to General.`,
+        confirmLabel: 'Delete',
+        danger: true,
+      });
+      if (!ok) return false;
+    }
     lastLocalWriteTsRef.current = Date.now();
     await manager.getStore().deleteCategory(cat.id);
     const currentHidden = Array.isArray(wallpaperPrefsRef.current?.hiddenCategoryIds)
@@ -1449,6 +1519,7 @@ export default function App() {
       }).catch(() => {});
     }
     await refreshSidebar();
+    return true;
   };
 
   const handleSaveProject = async (payload) => {
@@ -1498,8 +1569,17 @@ export default function App() {
     await refreshSidebar();
   };
 
-  const handleDeleteProject = async (project) => {
-    if (!window.confirm(`Delete "${project.name}" and all its tasks & voice notes?`)) return false;
+  const handleDeleteProject = async (project, opts = {}) => {
+    if (!opts?.skipConfirm) {
+      const isFld = (wallpaperPrefsRef.current?.folderProjectIds || []).includes(project.id);
+      const ok = await requestConfirm({
+        title: isFld ? 'Delete folder?' : 'Delete project?',
+        message: `Permanently delete "${project.name}" and all its items?`,
+        confirmLabel: 'Delete',
+        danger: true,
+      });
+      if (!ok) return false;
+    }
     lastLocalWriteTsRef.current = Date.now();
     if (activeView.kind === 'project' && activeView.projectId === project.id) {
       const remaining = projects.filter((p) => p.id !== project.id);
@@ -1532,12 +1612,20 @@ export default function App() {
     return true;
   };
 
-  const handleClearProjectChat = async (project, { onlyDone = false } = {}) => {
+  const handleClearProjectChat = async (project, { onlyDone = false, skipConfirm = false } = {}) => {
     if (!project) return false;
-    const promptMsg = onlyDone
-      ? `Clear all completed (Done) tasks & their media in "${project.name}"?`
-      : `Clear ALL messages, voice notes, and attachments in "${project.name}"?\n\nThe project itself will remain, but its chat history will be permanently deleted.`;
-    if (!window.confirm(promptMsg)) return false;
+    if (!skipConfirm) {
+      const isFld = (wallpaperPrefsRef.current?.folderProjectIds || []).includes(project.id);
+      const ok = await requestConfirm({
+        title: onlyDone ? 'Clear done tasks?' : isFld ? 'Clear folder?' : 'Clear chat?',
+        message: onlyDone
+          ? `Clear all completed (Done) tasks & their media in "${project.name}"?`
+          : `Clear ALL items, voice notes, and attachments in "${project.name}"? The ${isFld ? 'folder' : 'project'} itself will remain.`,
+        confirmLabel: 'Clear',
+        danger: true,
+      });
+      if (!ok) return false;
+    }
 
     lastLocalWriteTsRef.current = Date.now();
     const store = manager.getStore();
@@ -1571,7 +1659,7 @@ export default function App() {
     const store = manager.getStore();
     const list = await store.getProjectMessages(project.id);
     const lines = [
-      `TaskChat Export — ${project.name}`,
+      `SelfSpace Export — ${project.name}`,
       `Exported: ${new Date().toLocaleString()}`,
       `Total items: ${list.length}`,
       '----------------------------------------',
@@ -1606,7 +1694,7 @@ export default function App() {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'project';
     a.href = url;
-    a.download = `taskchat-${slug}-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `selfspace-${slug}-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -2266,6 +2354,7 @@ export default function App() {
           isCloudConnected={isCloudConnected}
           suppressAutoFocus={splashVisible}
           onUnlock={handleUnlock}
+          onDisconnectCloud={handleDisconnectCloud}
         />
         {splashVisible && <LaunchSplash exiting={splashExiting} stillLoading={false} />}
       </>
@@ -2284,8 +2373,17 @@ export default function App() {
       />
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div className={`${mobileShowChat ? 'hidden md:flex' : 'flex'} w-full md:w-auto h-full`}>
+        <div
+          className={`${mobileShowChat && hubMode === 'chats' ? 'hidden md:flex' : 'flex'} ${
+            hubMode === 'chats' ? 'w-full md:w-auto' : 'w-full'
+          } h-full`}
+        >
           <Sidebar
+            hubMode={hubMode}
+            onChangeHubMode={handleChangeHubMode}
+            hubTabOrder={wallpaperPrefs.hubTabOrder}
+            defaultHubTab={wallpaperPrefs.defaultHubTab}
+            onSaveHubNavPrefs={handleSaveHubNavPrefs}
             isCloudConnected={isCloudConnected}
             hasPassword={Boolean(authRecord?.password_hash)}
             categories={categories}
@@ -2300,6 +2398,7 @@ export default function App() {
             moneyAccountGroups={wallpaperPrefs.moneyAccountGroups || []}
             customMoneyCategories={wallpaperPrefs.customMoneyCategories || []}
             moneySubcategories={wallpaperPrefs.moneySubcategories || {}}
+            moneyTags={wallpaperPrefs.moneyTags || []}
             defaultCurrency={wallpaperPrefs.defaultCurrency || '₹'}
             onUpdateLinkMeta={handleUpdateLinkMeta}
             onSaveExpenses={handleSaveExpenses}
@@ -2307,6 +2406,7 @@ export default function App() {
             onSaveMoneyAccountGroups={handleSaveMoneyAccountGroups}
             onSaveCustomMoneyCategories={handleSaveCustomMoneyCategories}
             onSaveMoneySubcategories={handleSaveMoneySubcategories}
+            onSaveMoneyTags={handleSaveMoneyTags}
             onSaveDefaultCurrency={handleSaveDefaultCurrency}
             onQuickSaveToFolder={async (folderId, text) => {
               const saved = await manager.getStore().createMessage(folderId, {
@@ -2336,7 +2436,7 @@ export default function App() {
             }}
             onDeleteSavedMessage={async (msg) => {
               if (!msg?.id) return;
-              await handleDeleteMessage(msg);
+              await handleDeleteMessage(msg.id);
             }}
             archivedProjects={archivedProjects}
             activeView={activeView}
@@ -2352,10 +2452,17 @@ export default function App() {
                 project: null,
                 defaultCategoryId: catId || null,
                 defaultIsFolder: Boolean(opts?.isFolder),
+                lockThreadType: Boolean(opts?.lockThreadType),
               })
             }
             onEditProject={(p) =>
-              setProjectModal({ open: true, project: p, defaultCategoryId: p.category_id || null })
+              setProjectModal({
+                open: true,
+                project: p,
+                defaultCategoryId: p.category_id || null,
+                defaultIsFolder: (wallpaperPrefs.folderProjectIds || []).includes(p.id),
+                lockThreadType: false,
+              })
             }
             onUpdateProject={handleUpdateProject}
             onClearProjectChat={handleClearProjectChat}
@@ -2369,7 +2476,11 @@ export default function App() {
 
         <main
           className={`${
-            mobileShowChat ? 'flex' : 'hidden md:flex'
+            hubMode !== 'chats'
+              ? 'hidden'
+              : mobileShowChat
+                ? 'flex'
+                : 'hidden md:flex'
           } flex-1 min-w-0 h-full flex-col`}
         >
           {activeView.kind === 'smart' ? (
@@ -2386,6 +2497,7 @@ export default function App() {
               onUpdateMessage={handleUpdateMessage}
               onToggleReaction={handleToggleReaction}
               onCreateSticker={handleCreateSticker}
+              onDeleteSticker={handleDeleteSticker}
               onMoveMessage={handleMoveMessage}
               onDeleteMessage={handleDeleteMessage}
               onRetrySend={handleRetrySend}
@@ -2393,6 +2505,9 @@ export default function App() {
           ) : (
             <ChatPane
               project={currentProject}
+              isFolder={Boolean(
+                currentProject && (wallpaperPrefs.folderProjectIds || []).includes(currentProject.id)
+              )}
               projects={activeProjects}
               categories={categories}
               messages={messages}
@@ -2423,6 +2538,7 @@ export default function App() {
               onUpdateMessage={handleUpdateMessage}
               onToggleReaction={handleToggleReaction}
               onCreateSticker={handleCreateSticker}
+              onDeleteSticker={handleDeleteSticker}
               onMoveMessage={handleMoveMessage}
               onDeleteMessage={handleDeleteMessage}
               onRetrySend={handleRetrySend}
@@ -2440,6 +2556,7 @@ export default function App() {
               : true
           }
           onSave={handleSaveCategory}
+          onDelete={(cat) => handleDeleteCategory(cat, { skipConfirm: true })}
           onClose={() => setCategoryModal({ open: false, category: null })}
         />
       )}
@@ -2448,7 +2565,9 @@ export default function App() {
         <ProjectModal
           project={projectModal.project}
           categories={categories}
+          hiddenCategoryIds={wallpaperPrefs.hiddenCategoryIds || []}
           defaultCategoryId={projectModal.defaultCategoryId}
+          lockThreadType={Boolean(projectModal.lockThreadType)}
           showInAll={
             projectModal.project
               ? !(wallpaperPrefs.hiddenProjectIds || []).includes(projectModal.project.id)
@@ -2472,6 +2591,7 @@ export default function App() {
               project: null,
               defaultCategoryId: null,
               defaultIsFolder: false,
+              lockThreadType: false,
             })
           }
         />
@@ -2494,6 +2614,9 @@ export default function App() {
             cloudConfig={cloudConfig}
             onConnect={handleConnectCloud}
             onDisconnect={handleDisconnectCloud}
+            onSyncNow={async () => {
+              await Promise.all([loadWorkspace(), loadAppPrefsFromStore()]);
+            }}
             onDismissPrompt={markCloudPromptHandled}
             onClose={() => setCloudModal({ open: false, promptMode: 'setup' })}
           />
@@ -2505,6 +2628,11 @@ export default function App() {
           isCloudConnected={isCloudConnected}
           authRecord={authRecord}
           theme={theme}
+          hubTabOrder={wallpaperPrefs.hubTabOrder}
+          defaultHubTab={wallpaperPrefs.defaultHubTab}
+          onSaveHubNavPrefs={handleSaveHubNavPrefs}
+          defaultCurrency={wallpaperPrefs.defaultCurrency || '₹'}
+          onSaveDefaultCurrency={handleSaveDefaultCurrency}
           dictationLangId={dictationLangId}
           onChangeDictationLang={setDictationLangId}
           onToggleTheme={handleToggleTheme}
@@ -2556,6 +2684,15 @@ export default function App() {
             categories={categories}
             folderProjectIds={wallpaperPrefs.folderProjectIds || []}
             defaultProjectId={activeView.kind === 'project' ? activeView.projectId : null}
+            expenses={wallpaperPrefs.expenses || []}
+            moneyAccounts={wallpaperPrefs.moneyAccounts || []}
+            customMoneyCategories={wallpaperPrefs.customMoneyCategories || []}
+            moneySubcategories={wallpaperPrefs.moneySubcategories || {}}
+            moneyTags={wallpaperPrefs.moneyTags || []}
+            defaultCurrency={wallpaperPrefs.defaultCurrency || '₹'}
+            onSaveExpenses={handleSaveExpenses}
+            onSaveCustomMoneyCategories={handleSaveCustomMoneyCategories}
+            onSaveMoneyTags={handleSaveMoneyTags}
             onSaveToProject={handleSaveSharedToProject}
             onCreateFolder={async (folderName) => {
               const created = await manager.getStore().createProject({
@@ -2578,6 +2715,23 @@ export default function App() {
           />
         </Suspense>
       )}
+      <ThemedConfirmModal
+        open={Boolean(confirmDialog)}
+        title={confirmDialog?.title || ''}
+        message={confirmDialog?.message || ''}
+        confirmLabel={confirmDialog?.confirmLabel || 'Confirm'}
+        danger={Boolean(confirmDialog?.danger)}
+        onCancel={() => {
+          const resolve = confirmDialog?.resolve;
+          setConfirmDialog(null);
+          resolve?.(false);
+        }}
+        onConfirm={() => {
+          const resolve = confirmDialog?.resolve;
+          setConfirmDialog(null);
+          resolve?.(true);
+        }}
+      />
     </div>
   );
 }

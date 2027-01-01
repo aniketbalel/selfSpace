@@ -8,7 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ExternalLink, Play, ShoppingBag, Tag } from 'lucide-react-native';
+import { ExternalLink, Play, ShoppingBag, Tag, Trash2 } from 'lucide-react-native';
 import type { ThemePalette } from '../lib/constants';
 import {
   BOOKMARK_TAGS,
@@ -22,6 +22,7 @@ import {
 
 interface LinkPreviewCardProps {
   url: string;
+  noteText?: string;
   palette: ThemePalette;
   isLight: boolean;
   meta?: LinkMeta;
@@ -29,10 +30,12 @@ interface LinkPreviewCardProps {
   compact?: boolean;
   onChangeMeta?: (next: LinkMeta) => void;
   onOpenProject?: () => void;
+  onDelete?: () => void;
 }
 
 export function LinkPreviewCard({
   url,
+  noteText,
   palette,
   isLight,
   meta,
@@ -40,6 +43,7 @@ export function LinkPreviewCard({
   compact = false,
   onChangeMeta,
   onOpenProject,
+  onDelete,
 }: LinkPreviewCardProps) {
   const initial = classifyUrl(url);
   const [preview, setPreview] = useState<LinkPreview>({
@@ -154,10 +158,10 @@ export function LinkPreviewCard({
             }}
             className="flex-row items-center justify-between px-3 py-2.5"
           >
-            <View className="flex-row items-center gap-2">
+            <View className="flex-row items-center gap-2 flex-1 min-w-0">
               <View
                 style={{ backgroundColor: preview.badgeColor }}
-                className="w-7 h-7 rounded-lg items-center justify-center"
+                className="w-7 h-7 rounded-lg items-center justify-center shrink-0"
               >
                 {isShopping ? (
                   <ShoppingBag size={14} color="#fff" />
@@ -167,8 +171,8 @@ export function LinkPreviewCard({
                   <ExternalLink size={13} color="#fff" />
                 )}
               </View>
-              <View>
-                <Text style={{ color: palette.textPrimary }} className="text-[12px] font-bold">
+              <View className="flex-1 min-w-0">
+                <Text style={{ color: palette.textPrimary }} className="text-[12px] font-bold" numberOfLines={1}>
                   {preview.label}
                 </Text>
                 <Text style={{ color: palette.textMuted }} className="text-[10px]" numberOfLines={1}>
@@ -200,8 +204,16 @@ export function LinkPreviewCard({
         </View>
       </Pressable>
 
-      {/* Compact Meta Strip: Tag + Price + Optional Project Jump */}
-      {onChangeMeta || projectName ? (
+      {noteText ? (
+        <View className="px-3 pb-2">
+          <Text style={{ color: palette.textPrimary }} className="text-[12px] leading-4">
+            {noteText}
+          </Text>
+        </View>
+      ) : null}
+
+      {/* Compact Meta Strip: Tag + Price + Optional Project Jump + Delete */}
+      {onChangeMeta || projectName || onDelete ? (
         <View
           style={{ borderTopColor: palette.borderSubtle, borderTopWidth: 1 }}
           className="px-2.5 py-2 gap-1.5"
@@ -211,12 +223,13 @@ export function LinkPreviewCard({
               {onChangeMeta ? (
                 <Pressable
                   onPress={() => setTagMenuOpen((v) => !v)}
+                  hitSlop={6}
                   style={{
                     backgroundColor: activeTag ? activeTag.bg : palette.bgHover,
                     borderColor: activeTag ? activeTag.color : palette.borderSubtle,
                     borderWidth: 1,
                   }}
-                  className="flex-row items-center gap-1 px-2 py-0.5 rounded-full"
+                  className="flex-row items-center gap-1 px-2.5 py-1 rounded-full"
                 >
                   <Tag size={10} color={activeTag ? activeTag.color : palette.textMuted} />
                   <Text
@@ -249,6 +262,7 @@ export function LinkPreviewCard({
               ) : onChangeMeta ? (
                 <Pressable
                   onPress={() => setEditingPrice(true)}
+                  hitSlop={6}
                   style={{
                     backgroundColor: meta?.price
                       ? isLight
@@ -258,7 +272,7 @@ export function LinkPreviewCard({
                     borderColor: meta?.price ? palette.fgEmerald : palette.borderSubtle,
                     borderWidth: 1,
                   }}
-                  className="px-2 py-0.5 rounded-full"
+                  className="px-2.5 py-1 rounded-full"
                 >
                   <Text
                     style={{ color: meta?.price ? palette.fgEmerald : palette.textMuted }}
@@ -274,17 +288,29 @@ export function LinkPreviewCard({
               ) : null}
             </View>
 
-            {projectName ? (
-              <Pressable onPress={onOpenProject}>
-                <Text
-                  style={{ color: palette.textMuted }}
-                  className="text-[10px] font-semibold"
-                  numberOfLines={1}
+            <View className="flex-row items-center gap-1.5 shrink-0">
+              {projectName ? (
+                <Pressable onPress={onOpenProject} hitSlop={6} className="px-1.5 py-1 rounded-full">
+                  <Text
+                    style={{ color: palette.textMuted }}
+                    className="text-[10px] font-semibold"
+                    numberOfLines={1}
+                  >
+                    {projectName} ›
+                  </Text>
+                </Pressable>
+              ) : null}
+              {onDelete ? (
+                <Pressable
+                  onPress={onDelete}
+                  hitSlop={8}
+                  accessibilityLabel="Remove saved item"
+                  className="p-1 rounded-full"
                 >
-                  {projectName} ›
-                </Text>
-              </Pressable>
-            ) : null}
+                  <Trash2 size={14} color={palette.textMuted} />
+                </Pressable>
+              ) : null}
+            </View>
           </View>
 
           {tagMenuOpen && onChangeMeta ? (

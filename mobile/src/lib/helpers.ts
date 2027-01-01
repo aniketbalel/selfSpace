@@ -88,6 +88,7 @@ export function computeProjectStats(
         is_pinned: Boolean(p.is_pinned),
         is_archived: Boolean(p.is_archived),
         total_tasks: totalTasks,
+        message_count: list.length,
         done_count: doneCount,
         pending_count: pendingCount,
         due_count: dueCount,

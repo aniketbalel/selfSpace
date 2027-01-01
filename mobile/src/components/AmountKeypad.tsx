@@ -86,7 +86,9 @@ export function AmountKeypad({
   }
 
   function commitCalcAndDone() {
-    if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
+    if (expr.trim() === '') {
+      onChange('');
+    } else if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
       const clean = Math.abs(liveCalcResult);
       onChange(clean === 0 ? '' : String(Math.round(clean * 100) / 100));
     }
@@ -121,7 +123,11 @@ export function AmountKeypad({
           }}
           className="rounded-xl px-3 py-2 items-end"
         >
-          <Text style={{ color: palette.textMuted }} className="text-[11px]" numberOfLines={1}>
+          <Text
+            style={{ color: palette.textMuted, fontFamily: 'monospace' }}
+            className="text-[11px]"
+            numberOfLines={1}
+          >
             {expr || '0'}
           </Text>
           <Text
@@ -145,7 +151,7 @@ export function AmountKeypad({
                     onPress={() => handleCalcKey(key)}
                     style={({ pressed }) => ({
                       flex: 1,
-                      height: 40,
+                      height: 42,
                       borderRadius: 12,
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -189,7 +195,9 @@ export function AmountKeypad({
         <View className="flex-row gap-1.5 pt-0.5">
           <Pressable
             onPress={() => {
-              if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
+              if (expr.trim() === '') {
+                onChange('');
+              } else if (liveCalcResult !== null && Number.isFinite(liveCalcResult)) {
                 const clean = Math.abs(liveCalcResult);
                 onChange(clean === 0 ? '' : String(Math.round(clean * 100) / 100));
               }

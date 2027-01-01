@@ -9,18 +9,20 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, X } from 'lucide-react-native';
 import { useTaskChat } from '../context/TaskChatContext';
-import { STATUS_MAP, formatTime } from '../lib/constants';
+import { STATUS_MAP, formatDurationMs, formatTime } from '../lib/constants';
 import { computeSmartViewMessages } from '../lib/helpers';
 
 interface GlobalSearchModalProps {
   visible: boolean;
   onClose: () => void;
-  onOpenProject: (projectId: string) => void;
+  onOpenProject: (projectId: string, highlightId?: string) => void;
 }
 
 export function GlobalSearchModal({ visible, onClose, onOpenProject }: GlobalSearchModalProps) {
+  const insets = useSafeAreaInsets();
   const { palette, isLight, projects, allMessages } = useTaskChat();
   const [query, setQuery] = useState('');
 
@@ -50,7 +52,7 @@ export function GlobalSearchModal({ visible, onClose, onOpenProject }: GlobalSea
             backgroundColor: palette.bgHeader,
             borderBottomColor: palette.borderSubtle,
             borderBottomWidth: 1,
-            paddingTop: Platform.OS === 'ios' ? 52 : 18,
+            paddingTop: Math.max(insets.top, 12) + 6,
           }}
           className="px-3 pb-3 flex-row items-center gap-2"
         >
@@ -136,7 +138,7 @@ export function GlobalSearchModal({ visible, onClose, onOpenProject }: GlobalSea
                       key={m.id}
                       onPress={() => {
                         onClose();
-                        onOpenProject(m.project_id);
+                        onOpenProject(m.project_id, m.id);
                       }}
                       style={{
                         backgroundColor: palette.bgSidebar,
@@ -154,7 +156,9 @@ export function GlobalSearchModal({ visible, onClose, onOpenProject }: GlobalSea
                         </Text>
                       </View>
                       <Text style={{ color: palette.textPrimary }} className="text-sm" numberOfLines={2}>
-                        {m.content || (m.type === 'voice' ? '🎤 Voice note' : m.attachment_name || 'Attachment')}
+                        {m.type === 'voice'
+                          ? `🎤 Voice (${formatDurationMs(m.duration_ms)})${m.content ? ` — ${m.content}` : ''}`
+                          : m.content || m.attachment_name || 'Attachment'}
                       </Text>
                       <Text
                         style={{ color: isLight ? st.lightText : st.darkText }}

@@ -3,10 +3,13 @@ import { isValidSupabaseUrl } from './helpers';
 import {
   normalizeAccountGroups,
   normalizeCustomMoneyCategories,
+  normalizeDefaultHubTab,
   normalizeExpenses,
+  normalizeHubTabOrder,
   normalizeLinkMetaMap,
   normalizeMoneyAccounts,
   normalizeMoneySubcategories,
+  normalizeMoneyTags,
 } from './superFeatures';
 import type { WallpaperPrefs } from './types';
 
@@ -23,7 +26,7 @@ export interface WallpaperPreset {
 }
 
 export const WALLPAPER_PRESETS: WallpaperPreset[] = [
-  { id: 'default', name: 'Default', mode: 'auto', darkBg: '#0b141a', lightBg: '#efeae2', showDoodle: true },
+  { id: 'default', name: 'Default', mode: 'auto', darkBg: '#0e1511', lightBg: '#eef6ee', showDoodle: true },
   { id: 'whatsapp-doodle', name: 'Doodle', mode: 'auto', darkBg: '#0e1d1c', lightBg: '#efeae2', showDoodle: true },
   { id: 'deep-forest', name: 'Deep Forest', mode: 'dark', darkBg: '#063329', lightBg: '#063329', showDoodle: true },
   { id: 'ocean-dusk', name: 'Ocean Dusk', mode: 'dark', darkBg: '#132a42', lightBg: '#132a42', showDoodle: true },
@@ -50,7 +53,10 @@ export const DEFAULT_WALLPAPER_PREFS: WallpaperPrefs = {
   moneyAccountGroups: [],
   customMoneyCategories: [],
   moneySubcategories: {},
+  moneyTags: [],
   defaultCurrency: '₹',
+  hubTabOrder: ['chats', 'saves', 'spend'],
+  defaultHubTab: 'auto',
   updatedAt: '',
 };
 
@@ -124,7 +130,10 @@ export function normalizeWallpaperPrefs(raw: unknown): WallpaperPrefs {
     moneyAccountGroups: normalizeAccountGroups(src.moneyAccountGroups),
     customMoneyCategories: normalizeCustomMoneyCategories(src.customMoneyCategories),
     moneySubcategories: normalizeMoneySubcategories(src.moneySubcategories),
+    moneyTags: normalizeMoneyTags(src.moneyTags),
     defaultCurrency: src.defaultCurrency === '$' || src.defaultCurrency === '€' ? src.defaultCurrency : '₹',
+    hubTabOrder: normalizeHubTabOrder(src.hubTabOrder),
+    defaultHubTab: normalizeDefaultHubTab(src.defaultHubTab),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -146,7 +155,10 @@ export function serializeAppPrefsRow(prefs: Partial<WallpaperPrefs>) {
     moneyAccountGroups: norm.moneyAccountGroups || [],
     customMoneyCategories: norm.customMoneyCategories || [],
     moneySubcategories: norm.moneySubcategories || {},
+    moneyTags: norm.moneyTags || [],
     defaultCurrency: norm.defaultCurrency || '₹',
+    hubTabOrder: norm.hubTabOrder,
+    defaultHubTab: norm.defaultHubTab,
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -202,7 +214,10 @@ export async function saveCachedWallpaperPrefs(prefs: Partial<WallpaperPrefs>): 
         moneyAccountGroups: norm.moneyAccountGroups || [],
         customMoneyCategories: norm.customMoneyCategories || [],
         moneySubcategories: norm.moneySubcategories || {},
+        moneyTags: norm.moneyTags || [],
         defaultCurrency: norm.defaultCurrency || '₹',
+        hubTabOrder: norm.hubTabOrder,
+        defaultHubTab: norm.defaultHubTab,
         updatedAt: norm.updatedAt,
       })
     );

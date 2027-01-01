@@ -30,7 +30,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
           } font-extrabold text-[var(--text-primary)] leading-snug tracking-tight`}
         >
           Manage every project at{' '}
-          <span className="text-emerald-400">WhatsApp speed</span> — without the chaos.
+          <span className="text-[var(--fg-emerald)]">WhatsApp speed</span> — without the chaos.
         </h2>
 
         <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed">
@@ -44,7 +44,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
       {/* Key Customer Benefits */}
       <div className={`grid grid-cols-1 ${isCompact ? 'sm:grid-cols-3 gap-2' : 'gap-2.5'}`}>
         <div className="flex items-start gap-2.5 p-2.5 rounded-2xl bg-[var(--bg-hover)]/55 border border-[var(--border-subtle)]">
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-[var(--fg-emerald)] flex items-center justify-center shrink-0">
             <Mic className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -58,7 +58,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
         </div>
 
         <div className="flex items-start gap-2.5 p-2.5 rounded-2xl bg-[var(--bg-hover)]/55 border border-[var(--border-subtle)]">
-          <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-[var(--fg-sky)] flex items-center justify-center shrink-0">
             <FolderKanban className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -72,7 +72,7 @@ export default function WhatIsTaskChat({ variant = 'hero' }) {
         </div>
 
         <div className="flex items-start gap-2.5 p-2.5 rounded-2xl bg-[var(--bg-hover)]/55 border border-[var(--border-subtle)]">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-[var(--fg-amber)] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-4 h-4" />
           </div>
           <div className="min-w-0">

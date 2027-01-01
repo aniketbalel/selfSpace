@@ -56,6 +56,12 @@ import type {
   WallpaperPrefs,
 } from '../lib/types';
 import {
+  normalizeDefaultHubTab,
+  normalizeHubTabOrder,
+  type HubTabId,
+  type StartupHubTabPref,
+} from '../lib/superFeatures';
+import {
   DEFAULT_WALLPAPER_PREFS,
   isPrefsPendingSync,
   loadCachedWallpaperPrefs,
@@ -91,7 +97,10 @@ export interface TaskChatContextValue {
   moneyAccountGroups: NonNullable<WallpaperPrefs['moneyAccountGroups']>;
   customMoneyCategories: NonNullable<WallpaperPrefs['customMoneyCategories']>;
   moneySubcategories: NonNullable<WallpaperPrefs['moneySubcategories']>;
+  moneyTags: NonNullable<WallpaperPrefs['moneyTags']>;
   defaultCurrency: '₹' | '$' | '€';
+  hubTabOrder: HubTabId[];
+  defaultHubTab: StartupHubTabPref;
   categories: Category[];
   projects: Project[];
   stickers: Sticker[];
@@ -143,7 +152,12 @@ export interface TaskChatContextValue {
   saveMoneyAccountGroups: (next: NonNullable<WallpaperPrefs['moneyAccountGroups']>) => Promise<void>;
   saveCustomMoneyCategories: (next: NonNullable<WallpaperPrefs['customMoneyCategories']>) => Promise<void>;
   saveMoneySubcategories: (next: NonNullable<WallpaperPrefs['moneySubcategories']>) => Promise<void>;
+  saveMoneyTags: (next: NonNullable<WallpaperPrefs['moneyTags']>) => Promise<void>;
   saveDefaultCurrency: (next: '₹' | '$' | '€') => Promise<void>;
+  saveHubNavPrefs: (patch: {
+    hubTabOrder?: HubTabId[];
+    defaultHubTab?: StartupHubTabPref;
+  }) => Promise<void>;
   createCategory: (payload: {
     name: string;
     icon?: string;
@@ -313,8 +327,17 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     () => prefs.moneySubcategories || {},
     [prefs.moneySubcategories]
   );
+  const moneyTags = useMemo(
+    () => (Array.isArray(prefs.moneyTags) ? prefs.moneyTags : []),
+    [prefs.moneyTags]
+  );
   const defaultCurrency: '₹' | '$' | '€' =
     prefs.defaultCurrency === '$' || prefs.defaultCurrency === '€' ? prefs.defaultCurrency : '₹';
+  const hubTabOrder = useMemo(
+    () => normalizeHubTabOrder(prefs.hubTabOrder),
+    [prefs.hubTabOrder]
+  );
+  const defaultHubTab: StartupHubTabPref = normalizeDefaultHubTab(prefs.defaultHubTab);
 
   const toast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -951,7 +974,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       const enrolled = await LocalAuthentication.isEnrolledAsync();
       if (!hasHardware || !enrolled) return false;
       const res = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Unlock TaskChat',
+        promptMessage: 'Unlock SelfSpace',
         cancelLabel: 'Use password',
         disableDeviceFallback: false,
       });
@@ -1224,9 +1247,28 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     [saveWallpaperPrefs]
   );
 
+  const saveMoneyTags = useCallback(
+    async (next: NonNullable<WallpaperPrefs['moneyTags']>) => {
+      await saveWallpaperPrefs({ moneyTags: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
   const saveDefaultCurrency = useCallback(
     async (next: '₹' | '$' | '€') => {
       await saveWallpaperPrefs({ defaultCurrency: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
+  const saveHubNavPrefs = useCallback(
+    async (patch: { hubTabOrder?: HubTabId[]; defaultHubTab?: StartupHubTabPref }) => {
+      await saveWallpaperPrefs({
+        ...(patch.hubTabOrder ? { hubTabOrder: normalizeHubTabOrder(patch.hubTabOrder) } : {}),
+        ...(patch.defaultHubTab
+          ? { defaultHubTab: normalizeDefaultHubTab(patch.defaultHubTab) }
+          : {}),
+      });
     },
     [saveWallpaperPrefs]
   );
@@ -1726,7 +1768,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       moneyAccountGroups,
       customMoneyCategories,
       moneySubcategories,
+      moneyTags,
       defaultCurrency,
+      hubTabOrder,
+      defaultHubTab,
       categories,
       projects,
       stickers,
@@ -1763,7 +1808,9 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       saveMoneyAccountGroups,
       saveCustomMoneyCategories,
       saveMoneySubcategories,
+      saveMoneyTags,
       saveDefaultCurrency,
+      saveHubNavPrefs,
       createCategory,
       updateCategory,
       deleteCategory,
@@ -1829,7 +1876,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       moneyAccountGroups,
       customMoneyCategories,
       moneySubcategories,
+      moneyTags,
       defaultCurrency,
+      hubTabOrder,
+      defaultHubTab,
       categories,
       projects,
       stickers,
@@ -1863,7 +1913,9 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       saveMoneyAccountGroups,
       saveCustomMoneyCategories,
       saveMoneySubcategories,
+      saveMoneyTags,
       saveDefaultCurrency,
+      saveHubNavPrefs,
       createCategory,
       updateCategory,
       deleteCategory,

@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0b141a"
+      "backgroundColor": "#0e1511"
     },
     "android": {
       "package": "com.taskchat.app",

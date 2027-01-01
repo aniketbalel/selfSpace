@@ -2,10 +2,13 @@ import { isValidSupabaseUrl } from './helpers.js';
 import {
   normalizeAccountGroups,
   normalizeCustomMoneyCategories,
+  normalizeDefaultHubTab,
   normalizeExpenses,
+  normalizeHubTabOrder,
   normalizeLinkMetaMap,
   normalizeMoneyAccounts,
   normalizeMoneySubcategories,
+  normalizeMoneyTags,
 } from './superFeatures.js';
 
 export const APP_PREFS_ID = 'wallpaper_prefs';
@@ -174,7 +177,10 @@ export const DEFAULT_WALLPAPER_PREFS = {
   moneyAccountGroups: [],
   customMoneyCategories: [],
   moneySubcategories: {},
+  moneyTags: [],
   defaultCurrency: '₹',
+  hubTabOrder: ['chats', 'saves', 'spend'],
+  defaultHubTab: 'auto',
   updatedAt: '',
 };
 
@@ -228,7 +234,10 @@ export function normalizeWallpaperPrefs(raw) {
     moneyAccountGroups: normalizeAccountGroups(src.moneyAccountGroups),
     customMoneyCategories: normalizeCustomMoneyCategories(src.customMoneyCategories),
     moneySubcategories: normalizeMoneySubcategories(src.moneySubcategories),
+    moneyTags: normalizeMoneyTags(src.moneyTags),
     defaultCurrency: src.defaultCurrency === '$' || src.defaultCurrency === '€' ? src.defaultCurrency : '₹',
+    hubTabOrder: normalizeHubTabOrder(src.hubTabOrder),
+    defaultHubTab: normalizeDefaultHubTab(src.defaultHubTab),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
 }
@@ -251,7 +260,10 @@ export function serializeAppPrefsRow(prefs) {
     moneyAccountGroups: norm.moneyAccountGroups || [],
     customMoneyCategories: norm.customMoneyCategories || [],
     moneySubcategories: norm.moneySubcategories || {},
+    moneyTags: norm.moneyTags || [],
     defaultCurrency: norm.defaultCurrency || '₹',
+    hubTabOrder: norm.hubTabOrder,
+    defaultHubTab: norm.defaultHubTab,
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
   return {
@@ -352,7 +364,10 @@ export function saveCachedWallpaperPrefs(prefs) {
         moneyAccountGroups: norm.moneyAccountGroups || [],
         customMoneyCategories: norm.customMoneyCategories || [],
         moneySubcategories: norm.moneySubcategories || {},
+        moneyTags: norm.moneyTags || [],
         defaultCurrency: norm.defaultCurrency || '₹',
+        hubTabOrder: norm.hubTabOrder,
+        defaultHubTab: norm.defaultHubTab,
         updatedAt: norm.updatedAt,
       })
     );

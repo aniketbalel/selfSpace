@@ -22,6 +22,7 @@ import { formatDateDivider, getDateKey } from '../lib/constants.js';
 import ChatComposer from './ChatComposer.jsx';
 import ChatWallpaperLayer from './ChatWallpaperLayer.jsx';
 import MessageCard from './MessageCard.jsx';
+import { MobileActionSheet, ThemedConfirmModal } from './MobileSheet.jsx';
 import StatusIcon from './StatusIcon.jsx';
 
 const FILTER_CHIPS = [
@@ -35,8 +36,14 @@ const FILTER_CHIPS = [
   { id: 'pinned', label: 'Pinned' },
 ];
 
+const DARK_ACCENTS = new Set(['#ef4444', '#6366f1', '#8b5cf6', '#ec4899', '#e11d48', '#0284c7']);
+function getContrastFg(hex) {
+  return DARK_ACCENTS.has(String(hex || '').toLowerCase()) ? '#ffffff' : '#020617';
+}
+
 export default function ChatPane({
   project,
+  isFolder: isFolderProp,
   projects = [],
   categories = [],
   messages = [],
@@ -65,6 +72,7 @@ export default function ChatPane({
   onUpdateMessage,
   onToggleReaction,
   onCreateSticker,
+  onDeleteSticker,
   onMoveMessage,
   onDeleteMessage,
   onRetrySend,
@@ -76,6 +84,8 @@ export default function ChatPane({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
 
   const listEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
@@ -203,7 +213,7 @@ export default function ChatPane({
         <div className="max-w-sm space-y-2">
           <img
             src="/icon.svg?v=2"
-            alt="TaskChat"
+            alt="SelfSpace"
             className="w-14 h-14 rounded-2xl shadow-md mx-auto"
           />
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">
@@ -217,8 +227,20 @@ export default function ChatPane({
     );
   }
 
-  const isFolder = Boolean(project && Array.isArray(wallpaperPrefs?.folderProjectIds) && wallpaperPrefs.folderProjectIds.includes(project.id));
+  const isFolder =
+    isFolderProp !== undefined
+      ? Boolean(isFolderProp)
+      : Boolean(
+          project &&
+            Array.isArray(wallpaperPrefs?.folderProjectIds) &&
+            wallpaperPrefs.folderProjectIds.includes(project.id)
+        );
   const accentColor = project?.color || (isFolder ? '#0ea5e9' : '#10b981');
+  const activeChipFg = getContrastFg(accentColor);
+  const savedCount = project ? (project.message_count ?? project.total_tasks ?? 0) : 0;
+  const visibleFilterChips = isFolder
+    ? FILTER_CHIPS.filter((c) => c.id === 'all' || c.id === 'voice' || c.id === 'pinned')
+    : FILTER_CHIPS;
 
   return (
     <section className="flex-1 h-full flex flex-col min-w-0 relative bg-[var(--bg-chat)]">
@@ -272,7 +294,7 @@ export default function ChatPane({
                 )}
                 {isFolder ? (
                   <span className="shrink-0 px-2 py-0.5 rounded-md bg-sky-500/15 text-[var(--fg-sky)] text-[11px] font-semibold tabular-nums">
-                    {project.total_tasks || 0} Saved
+                    {savedCount} Saved
                   </span>
                 ) : (
                   project.total_tasks > 0 && (
@@ -288,7 +310,7 @@ export default function ChatPane({
               <p className="text-xs text-[var(--text-secondary)] truncate">
                 {project.description ||
                   (isFolder
-                    ? `${project.total_tasks || 0} saved links, reels & notes · Tap for info`
+                    ? `${savedCount} saved links, reels & notes · Tap for info`
                     : `${project.pending_count || 0} active tasks · ${project.voice_count || 0} voice notes · Tap for info`)}
               </p>
             </div>
@@ -313,10 +335,19 @@ export default function ChatPane({
           <div ref={headerMenuRef} className="relative">
             <button
               type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              title={isFolder ? 'Folder options' : 'Project options'}
+              aria-label="Project options"
+              className="md:hidden p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] transition cursor-pointer"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setHeaderMenuOpen((v) => !v)}
               title="Project options (Info, Select, Export, Clear Chat, Delete)"
               aria-label="Project options"
-              className={`p-2 rounded-lg transition cursor-pointer ${
+              className={`hidden md:flex p-2 rounded-lg transition cursor-pointer ${
                 headerMenuOpen
                   ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
@@ -336,7 +367,7 @@ export default function ChatPane({
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer text-left"
                 >
                   <Edit2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Project Info &amp; Edit</span>
+                  <span>{isFolder ? 'Folder Info & Edit' : 'Project Info & Edit'}</span>
                 </button>
                 <button
                   type="button"
@@ -359,7 +390,7 @@ export default function ChatPane({
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer text-left"
                 >
                   <CheckSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>{selectMode ? 'Exit Select Mode' : 'Select Messages'}</span>
+                  <span>{selectMode ? 'Exit Select Mode' : isFolder ? 'Select Items' : 'Select Messages'}</span>
                 </button>
                 <button
                   type="button"
@@ -372,27 +403,29 @@ export default function ChatPane({
                   <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                   <span>Export Chat (.txt)</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    onClearProjectChat?.(project, { onlyDone: true });
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-amber-300 hover:bg-amber-500/10 cursor-pointer text-left"
-                >
-                  <Eraser className="w-3.5 h-3.5 shrink-0" />
-                  <span>Clear Done Tasks</span>
-                </button>
+                {!isFolder && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onClearProjectChat?.(project, { onlyDone: true });
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--fg-amber)] hover:bg-amber-500/10 cursor-pointer text-left"
+                  >
+                    <Eraser className="w-3.5 h-3.5 shrink-0" />
+                    <span>Clear Done Tasks</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setHeaderMenuOpen(false);
                     onClearProjectChat?.(project, { onlyDone: false });
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-amber-300 hover:bg-amber-500/15 cursor-pointer text-left"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--fg-amber)] hover:bg-amber-500/15 cursor-pointer text-left"
                 >
                   <Eraser className="w-3.5 h-3.5 shrink-0" />
-                  <span>Clear Chat</span>
+                  <span>{isFolder ? 'Clear Folder' : 'Clear Chat'}</span>
                 </button>
                 <div className="my-1 border-t border-[var(--border-subtle)]" />
                 <button
@@ -401,10 +434,10 @@ export default function ChatPane({
                     setHeaderMenuOpen(false);
                     onDeleteProject?.(project);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-rose-300 hover:bg-rose-500/15 cursor-pointer text-left"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[var(--fg-rose)] hover:bg-rose-500/15 cursor-pointer text-left"
                 >
                   <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Delete Project</span>
+                  <span>{isFolder ? 'Delete Folder' : 'Delete Project'}</span>
                 </button>
               </div>
             )}
@@ -416,13 +449,13 @@ export default function ChatPane({
       {selectMode && (
         <div className="px-3 sm:px-4 py-2 bg-emerald-500/15 border-b border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-emerald-200 tabular-nums">
+            <span className="font-semibold text-[var(--fg-emerald)] tabular-nums">
               {selectedIds.size} selected
             </span>
             <button
               type="button"
               onClick={toggleSelectAllMessages}
-              className="px-2 py-1 rounded-lg bg-black/20 hover:bg-black/30 text-[var(--text-primary)] cursor-pointer"
+              className="px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer"
             >
               {messages.length > 0 && messages.every((m) => selectedIds.has(m.id))
                 ? 'Unselect All'
@@ -431,31 +464,25 @@ export default function ChatPane({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {!isFolder && (
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={async () => {
+                  await onBulkMarkDone?.(Array.from(selectedIds));
+                  setSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" /> Mark Done
+              </button>
+            )}
             <button
               type="button"
               disabled={selectedIds.size === 0}
-              onClick={async () => {
-                await onBulkMarkDone?.(Array.from(selectedIds));
-                setSelectMode(false);
-                setSelectedIds(new Set());
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold disabled:opacity-40 cursor-pointer"
-            >
-              <Check className="w-3.5 h-3.5" /> Mark Done
-            </button>
-            <button
-              type="button"
-              disabled={selectedIds.size === 0}
-              onClick={async () => {
-                const ids = Array.from(selectedIds);
-                if (!window.confirm(`Delete ${ids.length} selected ${ids.length === 1 ? 'message' : 'messages'}?`)) {
-                  return;
-                }
-                await onBulkDeleteMessages?.(ids);
-                setSelectMode(false);
-                setSelectedIds(new Set());
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-semibold disabled:opacity-40 cursor-pointer"
+              onClick={() => setConfirmBulkDeleteOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[var(--fg-rose)] font-semibold disabled:opacity-40 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
@@ -499,7 +526,7 @@ export default function ChatPane({
         )}
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {FILTER_CHIPS.map((chip) => {
+          {visibleFilterChips.map((chip) => {
             const active = filter === chip.id;
             return (
               <button
@@ -508,12 +535,12 @@ export default function ChatPane({
                 onClick={() => onChangeFilter(chip.id)}
                 style={
                   active
-                    ? { backgroundColor: accentColor, borderColor: accentColor }
+                    ? { backgroundColor: accentColor, borderColor: accentColor, color: activeChipFg }
                     : undefined
                 }
                 className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer ${
                   active
-                    ? 'text-slate-950 font-semibold'
+                    ? 'font-semibold'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -598,11 +625,17 @@ export default function ChatPane({
             )}
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
               {filter !== 'all' || searchQuery
-                ? 'No matching tasks for this filter'
-                : `Start adding tasks to ${project.name}`}
+                ? isFolder
+                  ? 'No matching items for this filter'
+                  : 'No matching tasks for this filter'
+                : isFolder
+                  ? `Start saving items to ${project.name}`
+                  : `Start adding tasks to ${project.name}`}
             </h3>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Type a task, tap the Mic button to drop a voice note, or schedule a reminder. React with stickers beside any card.
+              {isFolder
+                ? 'Paste reels, shopping links, articles, photos, or notes below to save them for later.'
+                : 'Type a task, tap the Mic button to drop a voice note, or schedule a reminder. React with stickers beside any card.'}
             </p>
           </div>
         ) : (
@@ -638,6 +671,7 @@ export default function ChatPane({
                   <div className={selectMode ? 'flex-1 min-w-0' : ''}>
                     <MessageCard
                       message={msg}
+                      isFolder={isFolder}
                       projects={projects}
                       stickers={stickers}
                       theme={theme}
@@ -648,6 +682,7 @@ export default function ChatPane({
                       onUpdate={onUpdateMessage}
                       onToggleReaction={onToggleReaction}
                       onCreateSticker={onCreateSticker}
+                      onDeleteSticker={onDeleteSticker}
                       onMove={onMoveMessage}
                       onDelete={onDeleteMessage}
                       onRetrySend={onRetrySend}
@@ -681,6 +716,7 @@ export default function ChatPane({
       <ChatComposer
         key={project.id}
         projectName={project.name}
+        isFolder={isFolder}
         accentColor={accentColor}
         replyTo={replyTo}
         dictationLangId={dictationLangId}
@@ -688,6 +724,82 @@ export default function ChatPane({
         onOpenSettings={onOpenSettings}
         onClearReply={() => setReplyTo(null)}
         onSendMessage={onSendMessage}
+      />
+
+      <MobileActionSheet
+        open={mobileMenuOpen}
+        title={project?.name || (isFolder ? 'Folder Options' : 'Project Options')}
+        subtitle={
+          project
+            ? isFolder
+              ? `Saved Folder · ${savedCount} saved`
+              : `${project.pending_count || 0} pending · ${project.done_count || 0} done`
+            : undefined
+        }
+        onClose={() => setMobileMenuOpen(false)}
+        actions={[
+          {
+            label: isFolder ? 'Folder Info & Edit' : 'Project Info & Edit',
+            subtitle: 'Rename, change type, category or visibility',
+            icon: Edit2,
+            onPress: () => onEditProject(project),
+          },
+          {
+            label: 'Wallpaper & Theme',
+            icon: ImageIcon,
+            onPress: () => onOpenWallpaper?.(),
+          },
+          {
+            label: selectMode ? 'Exit Select Mode' : isFolder ? 'Select Items' : 'Select Tasks',
+            icon: CheckSquare,
+            onPress: () => {
+              setSelectMode((v) => !v);
+              setSelectedIds(new Set());
+            },
+          },
+          {
+            label: 'Export Chat (.txt)',
+            icon: Download,
+            onPress: () => onExportProjectChat?.(project),
+          },
+          ...(!isFolder
+            ? [
+                {
+                  label: 'Clear Done Tasks',
+                  icon: Check,
+                  onPress: () => onClearProjectChat?.(project, { onlyDone: true }),
+                },
+              ]
+            : []),
+          {
+            label: isFolder ? 'Clear Folder' : 'Clear Chat',
+            icon: Eraser,
+            danger: true,
+            onPress: () => onClearProjectChat?.(project, { onlyDone: false }),
+          },
+          {
+            label: isFolder ? 'Delete Folder' : 'Delete Project',
+            icon: Trash2,
+            danger: true,
+            onPress: () => onDeleteProject?.(project),
+          },
+        ]}
+      />
+
+      <ThemedConfirmModal
+        open={confirmBulkDeleteOpen}
+        title="Delete selected?"
+        message={`Permanently delete ${selectedIds.size} selected ${selectedIds.size === 1 ? 'item' : 'items'}?`}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmBulkDeleteOpen(false)}
+        onConfirm={async () => {
+          const ids = Array.from(selectedIds);
+          setConfirmBulkDeleteOpen(false);
+          await onBulkDeleteMessages?.(ids);
+          setSelectMode(false);
+          setSelectedIds(new Set());
+        }}
       />
     </section>
   );

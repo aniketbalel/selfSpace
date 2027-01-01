@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
+  Linking,
   Pressable,
   ScrollView,
   Switch,
@@ -12,14 +10,25 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
-import { Cloud, Copy, QrCode, RefreshCw, Unlink, X } from 'lucide-react-native';
+import {
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  QrCode,
+  RefreshCw,
+  Unlink,
+  X,
+} from 'lucide-react-native';
 import { useTaskChat } from '../context/TaskChatContext';
 import { decodeConnectHash, encodeConnectHash } from '../lib/helpers';
 import { PERSONAL_SUPABASE_SQL } from '../lib/supabaseSchema';
-import { ThemedConfirmModal } from './ThemedSheet';
+import { ThemedBottomSheet, ThemedConfirmModal } from './ThemedSheet';
 
 interface CloudSyncModalProps {
   visible: boolean;
@@ -42,7 +51,6 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
     toast,
   } = useTaskChat();
 
-  const insets = useSafeAreaInsets();
   const [url, setUrl] = useState(cloudConfig?.url || '');
   const [anonKey, setAnonKey] = useState(cloudConfig?.anonKey || '');
   const [bucket, setBucket] = useState(cloudConfig?.bucket || 'taskchat-media');
@@ -50,6 +58,9 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [sqlPreviewOpen, setSqlPreviewOpen] = useState(false);
   const [camPerm, requestCamPerm] = useCameraPermissions();
 
   useEffect(() => {
@@ -125,31 +136,19 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
   const pairPayload = cloudConfig ? `taskchat://pair${encodeConnectHash(cloudConfig)}` : '';
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior="padding"
-        className="flex-1 bg-black/65 justify-end"
+    <>
+      <ThemedBottomSheet
+        visible={visible}
+        palette={palette}
+        onClose={onClose}
+        title="Supabase Cloud Sync"
+        maxHeightClass="max-h-[92%]"
+        headerRight={
+          <Pressable onPress={onClose} hitSlop={8}>
+            <X size={20} color={palette.textSecondary} />
+          </Pressable>
+        }
       >
-        <View
-          style={{
-            backgroundColor: palette.bgModal,
-            borderColor: palette.borderSubtle,
-            borderTopWidth: 1,
-            paddingBottom: Math.max(insets.bottom, 16),
-          }}
-          className="rounded-t-3xl max-h-[92%]"
-        >
-          <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-slate-500/20">
-            <View className="flex-row items-center gap-2">
-              <Cloud size={18} color={palette.accent} />
-              <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
-                Supabase Cloud Sync
-              </Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <X size={20} color={palette.textSecondary} />
-            </Pressable>
-          </View>
 
           {scanning ? (
             <View className="p-4 items-center">
@@ -161,7 +160,7 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
                 />
               </View>
               <Text style={{ color: palette.textSecondary }} className="text-xs mb-3 text-center">
-                Scan the Cloud Sync QR code from TaskChat Web or another phone
+                Scan the Cloud Sync QR code from SelfSpace Web or another phone
               </Text>
               <Pressable
                 onPress={() => setScanning(false)}
@@ -235,7 +234,7 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
                     <View className="items-center mt-4 p-4 rounded-xl bg-white">
                       <QRCode value={pairPayload} size={170} />
                       <Text className="text-slate-700 text-[11px] font-semibold mt-2 text-center">
-                        Scan in TaskChat Mobile to pair instantly
+                        Scan in SelfSpace Mobile to pair instantly
                       </Text>
                       <Pressable
                         onPress={copyPairingCode}
@@ -293,21 +292,102 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
               <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold mb-1">
                 Supabase Anon Public Key
               </Text>
-              <TextInput
-                value={anonKey}
-                onChangeText={setAnonKey}
-                placeholder="eyJhbGciOi..."
-                placeholderTextColor={palette.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
+              <View
                 style={{
                   backgroundColor: palette.bgInputField,
-                  color: palette.textPrimary,
                   borderColor: palette.borderSubtle,
                   borderWidth: 1,
                 }}
-                className="rounded-xl px-3 py-2.5 text-sm mb-3"
-              />
+                className="flex-row items-center rounded-xl px-3 mb-3"
+              >
+                <TextInput
+                  value={anonKey}
+                  onChangeText={setAnonKey}
+                  placeholder="eyJhbGciOi..."
+                  placeholderTextColor={palette.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry={!showKey}
+                  style={{ color: palette.textPrimary, flex: 1, paddingVertical: 10, fontSize: 14 }}
+                />
+                <Pressable onPress={() => setShowKey((v) => !v)} hitSlop={8} className="p-1">
+                  {showKey ? (
+                    <EyeOff size={17} color={palette.textSecondary} />
+                  ) : (
+                    <Eye size={17} color={palette.textSecondary} />
+                  )}
+                </Pressable>
+              </View>
+
+              {/* Collapsible 3-step Setup Guide + SQL Preview + Dashboard Links */}
+              <View
+                style={{
+                  backgroundColor: palette.bgHeader,
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="rounded-xl p-3 mb-3 gap-2"
+              >
+                <Pressable
+                  onPress={() => setGuideOpen((v) => !v)}
+                  className="flex-row items-center justify-between"
+                >
+                  <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
+                    3-Step Supabase Setup Guide
+                  </Text>
+                  {guideOpen ? (
+                    <ChevronUp size={16} color={palette.textSecondary} />
+                  ) : (
+                    <ChevronDown size={16} color={palette.textSecondary} />
+                  )}
+                </Pressable>
+                {guideOpen ? (
+                  <View className="gap-2 pt-1">
+                    <Text style={{ color: palette.textSecondary }} className="text-[11px] leading-4">
+                      1. Create a free Supabase project in the Dashboard.{'\n'}
+                      2. Run the Setup SQL below in SQL Editor to create tables &amp; the storage bucket.{'\n'}
+                      3. Paste Project URL &amp; Anon Public Key above and tap Connect.
+                    </Text>
+                    <View className="flex-row gap-2">
+                      <Pressable
+                        onPress={() => Linking.openURL('https://supabase.com/dashboard/projects').catch(() => {})}
+                        style={{ backgroundColor: palette.bgActive }}
+                        className="flex-1 flex-row items-center justify-center gap-1 py-2 rounded-lg"
+                      >
+                        <ExternalLink size={12} color={palette.fgSky} />
+                        <Text style={{ color: palette.fgSky }} className="text-[11px] font-bold">
+                          Dashboard
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setSqlPreviewOpen((v) => !v)}
+                        style={{ backgroundColor: palette.bgActive }}
+                        className="flex-1 flex-row items-center justify-center gap-1 py-2 rounded-lg"
+                      >
+                        <Text style={{ color: palette.textPrimary }} className="text-[11px] font-bold">
+                          {sqlPreviewOpen ? 'Hide SQL' : 'Preview SQL'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {sqlPreviewOpen ? (
+                      <ScrollView
+                        style={{
+                          maxHeight: 140,
+                          backgroundColor: palette.bgInputField,
+                          borderColor: palette.borderSubtle,
+                          borderWidth: 1,
+                        }}
+                        className="rounded-lg p-2"
+                        nestedScrollEnabled
+                      >
+                        <Text style={{ color: palette.textSecondary, fontFamily: 'monospace' }} className="text-[10px]">
+                          {PERSONAL_SUPABASE_SQL}
+                        </Text>
+                      </ScrollView>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
 
               <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold mb-1">
                 Storage Bucket
@@ -360,8 +440,7 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
               </Pressable>
             </ScrollView>
           )}
-        </View>
-      </KeyboardAvoidingView>
+      </ThemedBottomSheet>
       <ThemedConfirmModal
         visible={confirmDisconnect}
         palette={palette}
@@ -376,6 +455,6 @@ export function CloudSyncModal({ visible, onClose }: CloudSyncModalProps) {
           onClose();
         }}
       />
-    </Modal>
+    </>
   );
 }

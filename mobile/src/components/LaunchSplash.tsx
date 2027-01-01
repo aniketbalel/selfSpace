@@ -140,7 +140,7 @@ export function LaunchSplash({ ready, onFinish }: LaunchSplashProps) {
       </View>
 
       <Animated.View style={[styles.textWrap, textStyle]}>
-        <Text className="text-[26px] font-bold tracking-tight text-white">
+        <Text className="text-[26px] font-bold tracking-tight" style={{ color: '#dde4dd' }}>
           Self<Text style={{ color: '#34d399' }}>Space</Text>
         </Text>
         <View className="flex-row items-center gap-3 mt-2">
@@ -171,7 +171,7 @@ export function LaunchSplash({ ready, onFinish }: LaunchSplashProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#0b141a',
+    backgroundColor: '#0e1511',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 100,
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   badge: {
     width: 96,
     height: 96,
-    borderRadius: 24,
+    borderRadius: 28,
     overflow: 'hidden',
     shadowColor: '#059669',
     shadowOffset: { width: 0, height: 10 },
@@ -192,8 +192,8 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: 28,
-    borderWidth: 2,
-    borderColor: '#10b981',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.5)',
   },
   textWrap: {
     marginTop: 22,

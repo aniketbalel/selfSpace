@@ -80,8 +80,14 @@ function computeSarvamWave(level, tick, count = SARVAM_BAR_COUNT) {
   return out;
 }
 
+const DARK_ACCENTS = new Set(['#ef4444', '#6366f1', '#8b5cf6', '#ec4899', '#e11d48', '#0284c7']);
+function getContrastFg(hex) {
+  return DARK_ACCENTS.has(String(hex || '').toLowerCase()) ? '#ffffff' : '#020617';
+}
+
 export default function ChatComposer({
   projectName,
+  isFolder = false,
   accentColor = '#10b981',
   replyTo,
   dictationLangId = 'en-IN',
@@ -91,7 +97,8 @@ export default function ChatComposer({
   onSendMessage,
 }) {
   const [text, setText] = useState('');
-  const [initialStatus, setInitialStatus] = useState('pending');
+  const [initialStatus, setInitialStatus] = useState(isFolder ? 'note' : 'pending');
+  const btnIconFg = getContrastFg(accentColor);
   const [remindAt, setRemindAt] = useState(null);
   const [remindType, setRemindType] = useState(getDefaultRemindType);
   const [showRemindPopover, setShowRemindPopover] = useState(false);
@@ -1109,32 +1116,34 @@ export default function ChatComposer({
           </button>
         </div>
 
-        <div className="order-2 sm:order-1 flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          <span className="text-[var(--text-muted)] shrink-0">Tag:</span>
-          {STATUS_STICKERS.filter((s) => ['pending', 'due', 'working', 'note'].includes(s.id)).map(
-            (s) => {
-              const selected = initialStatus === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setInitialStatus(s.id)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition cursor-pointer ${
-                    selected
-                      ? 'bg-[var(--bg-active)] border-[var(--text-muted)] text-[var(--text-primary)] font-medium shadow-xs'
-                      : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  <StatusIcon
-                    status={s.id}
-                    className="w-3 h-3 shrink-0"
-                  />
-                  <span>{s.label}</span>
-                </button>
-              );
-            }
-          )}
-        </div>
+        {!isFolder && (
+          <div className="order-2 sm:order-1 flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <span className="text-[var(--text-muted)] shrink-0">Tag:</span>
+            {STATUS_STICKERS.filter((s) => ['pending', 'due', 'working', 'note'].includes(s.id)).map(
+              (s) => {
+                const selected = initialStatus === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setInitialStatus(s.id)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition cursor-pointer ${
+                      selected
+                        ? 'bg-[var(--bg-active)] border-[var(--text-muted)] text-[var(--text-primary)] font-medium shadow-xs'
+                        : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <StatusIcon
+                      status={s.id}
+                      className="w-3 h-3 shrink-0"
+                    />
+                    <span>{s.label}</span>
+                  </button>
+                );
+              }
+            )}
+          </div>
+        )}
       </div>
 
       {/* MODE 1: WhatsApp Web Voice Recording Pill */}
@@ -1399,7 +1408,9 @@ export default function ChatComposer({
             placeholder={
               attachmentFile
                 ? 'Add a caption (optional)...'
-                : `Add a task to ${projectName || 'project'}...`
+                : isFolder
+                  ? `Save a link, reel, or note to ${projectName || 'folder'}…`
+                  : `Add a task to ${projectName || 'project'}...`
             }
             className="flex-1 min-w-0 min-h-[40px] resize-none rounded-2xl px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-emerald-500 leading-relaxed"
           />
@@ -1424,10 +1435,10 @@ export default function ChatComposer({
               type="button"
               onClick={handleSendTextOrFile}
               disabled={sending}
-              title="Send task"
-              aria-label="Send task"
-              style={{ backgroundColor: accentColor }}
-              className="w-10 h-10 rounded-full hover:opacity-90 text-slate-950 flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              title={isFolder ? 'Save item' : 'Send task'}
+              aria-label={isFolder ? 'Save item' : 'Send task'}
+              style={{ backgroundColor: accentColor, color: btnIconFg }}
+              className="w-10 h-10 rounded-full hover:opacity-90 flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             >
               <Send className="w-5 h-5" />
             </button>
@@ -1437,8 +1448,8 @@ export default function ChatComposer({
               onClick={startLiveRecording}
               title="Record voice note"
               aria-label="Record voice note"
-              style={{ backgroundColor: accentColor }}
-              className="w-10 h-10 rounded-full hover:opacity-90 text-slate-950 flex items-center justify-center transition cursor-pointer shrink-0"
+              style={{ backgroundColor: accentColor, color: btnIconFg }}
+              className="w-10 h-10 rounded-full hover:opacity-90 flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <Mic className="w-5 h-5" />
             </button>

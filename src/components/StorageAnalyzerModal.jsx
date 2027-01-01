@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { formatBytes } from '../lib/helpers';
 import { formatDurationMs, formatTime, STATUS_MAP } from '../lib/constants';
+import { ResponsiveModal, ThemedConfirmModal } from './MobileSheet.jsx';
 
 const SUPABASE_FREE_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB
 
@@ -44,6 +45,7 @@ export default function StorageAnalyzerModal({
   const [projectFilter, setProjectFilter] = useState(null); // { id, name, icon }
   const [categoryFilter, setCategoryFilter] = useState(null); // { id, name, icon }
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [confirmDeleteState, setConfirmDeleteState] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [playingId, setPlayingId] = useState(null);
   const audioRef = useRef(null);
@@ -152,18 +154,19 @@ export default function StorageAnalyzerModal({
     setMediaFilter('done');
   };
 
-  const handleDeleteIds = async (ids) => {
+  const handleDeleteIds = (ids) => {
     if (!ids || ids.length === 0 || deleting) return;
     const totalToFree = (report?.items || [])
       .filter((i) => ids.includes(i.messageId))
       .reduce((sum, i) => sum + (i.sizeBytes || 0), 0);
+    setConfirmDeleteState({ ids, totalToFree });
+  };
 
-    const ok = window.confirm(
-      `Permanently delete ${ids.length} media ${ids.length === 1 ? 'item' : 'items'} (${formatBytes(
-        totalToFree
-      )})?\n\nThis will remove the stored voice/file AND delete the corresponding message card(s) from your chat.`
-    );
-    if (!ok) return;
+  const executeConfirmDelete = async () => {
+    const target = confirmDeleteState;
+    setConfirmDeleteState(null);
+    if (!target) return;
+    const { ids } = target;
 
     if (audioRef.current && ids.includes(playingId)) {
       audioRef.current.pause();
@@ -220,60 +223,37 @@ export default function StorageAnalyzerModal({
   const cloudQuotaPct = Math.min(100, Math.round((totalBytes / SUPABASE_FREE_QUOTA_BYTES) * 1000) / 10);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-start sm:items-center justify-center overflow-y-auto p-2 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Storage Analyzer"
-        className="my-auto w-full max-w-3xl max-h-[calc(var(--vvh,100dvh)-1rem)] sm:max-h-[92dvh] bg-[var(--bg-modal)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <ResponsiveModal
+        open
+        onClose={onClose}
+        maxWidthClass="md:max-w-3xl"
+        maxHeightClass="max-h-[92dvh] md:max-h-[90vh]"
+        bodyClassName="p-4 sm:p-5 space-y-4"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-[var(--fg-emerald)] flex items-center justify-center shrink-0">
+            <HardDrive size={19} />
+          </div>
+        }
+        title="Storage Analyzer"
+        subtitle={
+          isCloudConnected
+            ? 'Supabase Cloud Bucket (taskchat-media)'
+            : 'Local Browser IndexedDB Blob Store'
+        }
+        headerRight={
+          <button
+            type="button"
+            onClick={loadReport}
+            disabled={loading || deleting}
+            title="Refresh storage scan"
+            aria-label="Refresh storage scan"
+            className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
+        }
       >
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 bg-[var(--bg-header)]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-[var(--fg-emerald)] flex items-center justify-center shrink-0">
-              <HardDrive size={19} />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-[var(--text-primary)] truncate">
-                Storage Analyzer
-              </h2>
-              <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                {isCloudConnected
-                  ? 'Supabase Cloud Bucket (taskchat-media)'
-                  : 'Local Browser IndexedDB Blob Store'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={loadReport}
-              disabled={loading || deleting}
-              title="Refresh storage scan"
-              aria-label="Refresh storage scan"
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close"
-              aria-label="Close storage analyzer"
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {error && (
             <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-[var(--fg-rose)] flex items-center gap-2">
               <AlertTriangle size={15} className="shrink-0" />
@@ -665,8 +645,22 @@ export default function StorageAnalyzerModal({
               )}
             </div>
           )}
-        </div>
-      </div>
-    </div>
+      </ResponsiveModal>
+      <ThemedConfirmModal
+        open={Boolean(confirmDeleteState)}
+        title="Delete media?"
+        message={
+          confirmDeleteState
+            ? `Permanently delete ${confirmDeleteState.ids.length} media ${
+                confirmDeleteState.ids.length === 1 ? 'item' : 'items'
+              } (${formatBytes(confirmDeleteState.totalToFree)})? This also deletes those chat cards.`
+            : ''
+        }
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDeleteState(null)}
+        onConfirm={executeConfirmDelete}
+      />
+    </>
   );
 }

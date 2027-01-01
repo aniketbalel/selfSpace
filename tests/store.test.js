@@ -513,13 +513,13 @@ test('17. Native reminder planning & ID hashing work cleanly outside native Andr
   assert.equal(notifyPlan.length, 1);
   assert.equal(notifyPlan[0].messageId, 'm1');
   assert.equal(notifyPlan[0].remindType, 'notification');
-  assert.equal(notifyPlan[0].title, 'TaskChat Reminder — Office');
+  assert.equal(notifyPlan[0].title, 'SelfSpace Reminder — Office');
   assert.equal(notifyPlan[0].body, 'Call client');
 
   const alarmPlan = buildNativeReminderPlan(msgs, now, { m1: 'alarm', m5: 'in_app' });
   assert.equal(alarmPlan.length, 1);
   assert.equal(alarmPlan[0].remindType, 'alarm');
-  assert.equal(alarmPlan[0].title, 'TaskChat Alarm — Office');
+  assert.equal(alarmPlan[0].title, 'SelfSpace Alarm — Office');
 });
 
 test('18. Wallpaper preferences serialize/parse safely and compute darken/lighten scrims', () => {
@@ -767,4 +767,515 @@ test('23. superFeatures classify links, parse expenses, and normalize bookmark t
   assert.deepEqual(parsedSub.moneySubcategories, { food: ['Dining Out', 'Groceries'] });
   assert.equal(parsedSub.expenses[0].subcategory, 'Dining Out');
   assert.equal(parsedSub.expenses[0].time, '13:15');
+});
+
+test('24. AboutMoney receipt parser, EMI stats/balances, liquid balance, tags, and new account types', async () => {
+  const {
+    ACCOUNT_TYPES,
+    DEFAULT_ACCOUNT_GROUPS,
+    computeAccountBalances,
+    computeEmiStats,
+    computeLiquidBalance,
+    getEffectiveEntryTags,
+    normalizeMoneyAccounts,
+    normalizeMoneyTags,
+    parsePaymentReceipt,
+  } = await import('../src/lib/superFeatures.js');
+
+  // Expanded account types & groups
+  const typeIds = ACCOUNT_TYPES.map((t) => t.id);
+  for (const required of ['bank', 'wallet', 'debit_card', 'card', 'cash', 'emi', 'investment', 'other']) {
+    assert.ok(typeIds.includes(required), `Missing account type ${required}`);
+  }
+  const groupIds = DEFAULT_ACCOUNT_GROUPS.map((g) => g.id);
+  assert.ok(groupIds.includes('emi'));
+  assert.ok(groupIds.includes('investment'));
+
+  const accounts = normalizeMoneyAccounts([
+    { id: 'acc_slice', name: 'Slice', type: 'wallet', openingBalance: 1000 },
+    { id: 'acc_hdfc', name: 'HDFC Bank', type: 'bank', openingBalance: 50000 },
+    { id: 'acc_dc', name: 'Axis Debit', type: 'debit_card', openingBalance: 8000 },
+    { id: 'acc_inv', name: 'Mutual Funds', type: 'investment', openingBalance: 25000 },
+    {
+      id: 'acc_emi',
+      name: 'iPhone 16 EMI',
+      type: 'emi',
+      openingBalance: -50000,
+      emi: {
+        totalAmount: 60000,
+        monthlyEmi: 5000,
+        tenureMonths: 12,
+        initialPaidMonths: 2,
+        dueDay: 5,
+      },
+    },
+  ]);
+  assert.equal(accounts.length, 5);
+  assert.equal(accounts.find((a) => a.id === 'acc_dc').type, 'debit_card');
+  assert.equal(accounts.find((a) => a.id === 'acc_inv').type, 'investment');
+  assert.equal(accounts.find((a) => a.id === 'acc_emi').emi.monthlyEmi, 5000);
+
+  // Slice receipt parsing
+  const sliceParsed = parsePaymentReceipt('₹14\nTo Raghunathan\nFrom slice\nToday 8:51 am', {
+    defaultCurrency: '₹',
+    accounts,
+  });
+  assert.equal(sliceParsed.isPaymentReceipt, true);
+  assert.equal(sliceParsed.type, 'expense');
+  assert.equal(sliceParsed.amount, 14);
+  assert.equal(sliceParsed.currency, '₹');
+  assert.equal(sliceParsed.title, 'Raghunathan');
+  assert.equal(sliceParsed.time, '08:51');
+  assert.equal(sliceParsed.matchedAccountId, 'acc_slice');
+
+  // GPay receipt parsing
+  const gpayParsed = parsePaymentReceipt(
+    'Paid to Zomato\n₹349.50\nUPI transaction ID 123456789012\nCompleted on 01 Jan 2027, 1:25 pm',
+    { accounts }
+  );
+  assert.equal(gpayParsed.isPaymentReceipt, true);
+  assert.equal(gpayParsed.type, 'expense');
+  assert.equal(gpayParsed.amount, 349.5);
+  assert.equal(gpayParsed.title, 'Zomato');
+  assert.equal(gpayParsed.category, 'food');
+  assert.equal(gpayParsed.date, '2027-01-01');
+  assert.equal(gpayParsed.time, '13:25');
+
+  // PhonePe receipt parsing
+  const phonePeParsed = parsePaymentReceipt(
+    'Transaction Successful\nPaid to Uber India\n₹220\nDebited from HDFC Bank',
+    { accounts }
+  );
+  assert.equal(phonePeParsed.isPaymentReceipt, true);
+  assert.equal(phonePeParsed.amount, 220);
+  assert.equal(phonePeParsed.category, 'travel');
+  assert.equal(phonePeParsed.matchedAccountId, 'acc_hdfc');
+
+  // Bank UPI debit SMS
+  const debitSms = parsePaymentReceipt(
+    'Rs. 1,250.00 debited from A/c XX4321 on 01-01-2027 to Swiggy. UPI Ref 987654321.',
+    { accounts }
+  );
+  assert.equal(debitSms.isPaymentReceipt, true);
+  assert.equal(debitSms.type, 'expense');
+  assert.equal(debitSms.amount, 1250);
+  assert.equal(debitSms.category, 'food');
+
+  // Bank credit / income SMS
+  const creditSms = parsePaymentReceipt(
+    'INR 25,000 credited to A/c XX4321 on 01-01-2027. Received from Acme Corp.',
+    { accounts }
+  );
+  assert.equal(creditSms.isPaymentReceipt, true);
+  assert.equal(creditSms.type, 'income');
+  assert.equal(creditSms.amount, 25000);
+  assert.equal(creditSms.title, 'Acme Corp');
+
+  // Plain URLs must NEVER trigger payment receipt mode
+  const ytParsed = parsePaymentReceipt('https://www.youtube.com/watch?v=dQw4w9WgXcQ', { accounts });
+  assert.equal(ytParsed.isPaymentReceipt, false);
+  const amzParsed = parsePaymentReceipt('Check this deal https://www.amazon.in/dp/B09G9FPHY6 ₹1,499', { accounts });
+  assert.equal(amzParsed.isPaymentReceipt, false);
+
+  // EMI accounting: expense with emiAccountId + transfer with toAccountId
+  const emiEntries = [
+    { id: 'tx1', type: 'expense', amount: 5000, category: 'emi', accountId: 'acc_hdfc', emiAccountId: 'acc_emi', date: '2027-01-05' },
+    { id: 'tx2', type: 'transfer', amount: 5000, accountId: 'acc_hdfc', toAccountId: 'acc_emi', date: '2027-02-05' },
+  ];
+  const bals = computeAccountBalances(accounts, emiEntries);
+  assert.equal(bals.acc_hdfc, 40000);
+  assert.equal(bals.acc_emi, -40000);
+
+  // Liquid balance excludes EMI debt accounts
+  const liquid = computeLiquidBalance(accounts, bals);
+  assert.equal(liquid, 1000 + 40000 + 8000 + 25000);
+
+  const emiStats = computeEmiStats(accounts.find((a) => a.id === 'acc_emi'), emiEntries, '2027-01');
+  assert.equal(emiStats.totalAmount, 60000);
+  assert.equal(emiStats.paidAmount, 20000); // 2 initial (10000) + 2 recorded (10000)
+  assert.equal(emiStats.remainingDue, 40000);
+  assert.equal(emiStats.paidInstallments, 4);
+  assert.equal(emiStats.remainingInstallments, 8);
+  assert.equal(emiStats.paidThisMonth, true);
+  assert.equal(emiStats.progressPct, 33);
+
+  // Tags normalization & legacy subcategory fallback
+  assert.deepEqual(normalizeMoneyTags(['#Coffee', 'coffee', '  Work  ', '']), ['Coffee', 'Work']);
+  assert.deepEqual(getEffectiveEntryTags({ tags: ['Chai', 'Office'], subcategory: 'Legacy' }), ['Chai', 'Office']);
+  assert.deepEqual(getEffectiveEntryTags({ subcategory: 'Dining Out' }), ['Dining Out']);
+  assert.deepEqual(getEffectiveEntryTags({}), []);
+
+  // app_prefs round-trip for moneyTags, emi, tags, note, new account types
+  const row = serializeAppPrefsRow({
+    theme: 'dark',
+    moneyAccounts: accounts,
+    moneyTags: ['#Office', 'office', 'Weekend'],
+    expenses: [
+      {
+        id: 'e_about',
+        type: 'expense',
+        title: 'Raghunathan',
+        amount: 14,
+        currency: '₹',
+        category: 'other',
+        tags: ['Tea', 'Morning'],
+        note: 'Paid via Slice QR',
+        accountId: 'acc_slice',
+        emiAccountId: 'acc_emi',
+        date: '2027-01-01',
+        time: '08:51',
+      },
+    ],
+  });
+  const parsed = parseAppPrefsRow(row);
+  assert.deepEqual(parsed.moneyTags, ['Office', 'Weekend']);
+  assert.equal(parsed.moneyAccounts.find((a) => a.id === 'acc_dc').type, 'debit_card');
+  assert.equal(parsed.moneyAccounts.find((a) => a.id === 'acc_inv').type, 'investment');
+  assert.deepEqual(parsed.moneyAccounts.find((a) => a.id === 'acc_emi').emi, {
+    totalAmount: 60000,
+    monthlyEmi: 5000,
+    tenureMonths: 12,
+    initialPaidMonths: 2,
+    dueDay: 5,
+  });
+  assert.deepEqual(parsed.expenses[0].tags, ['Tea', 'Morning']);
+  assert.equal(parsed.expenses[0].note, 'Paid via Slice QR');
+  assert.equal(parsed.expenses[0].emiAccountId, 'acc_emi');
+});
+
+test('25. Notes rename, movable hubTabOrder, startup defaultHubTab, and app_prefs round-trip', async () => {
+  const {
+    HUB_TABS_META,
+    moveHubTabInOrder,
+    normalizeDefaultHubTab,
+    normalizeHubTabOrder,
+    reorderHubTabs,
+    resolveStartupHubTab,
+  } = await import('../src/lib/superFeatures.js');
+
+  assert.equal(HUB_TABS_META.chats.label, 'Notes');
+  assert.equal(HUB_TABS_META.saves.label, 'Saves');
+  assert.equal(HUB_TABS_META.spend.label, 'Spend');
+
+  assert.deepEqual(normalizeHubTabOrder(['spend', 'chats', 'saves']), ['spend', 'chats', 'saves']);
+  assert.deepEqual(normalizeHubTabOrder(['spend', 'spend', 'bad_id']), ['spend', 'chats', 'saves']);
+  assert.deepEqual(normalizeHubTabOrder(null), ['chats', 'saves', 'spend']);
+
+  assert.deepEqual(moveHubTabInOrder(['chats', 'saves', 'spend'], 'spend', -1), ['chats', 'spend', 'saves']);
+  assert.deepEqual(moveHubTabInOrder(['chats', 'saves', 'spend'], 'chats', -1), ['chats', 'saves', 'spend']);
+  assert.deepEqual(moveHubTabInOrder(['chats', 'saves', 'spend'], 'spend', 1), ['chats', 'saves', 'spend']);
+
+  assert.deepEqual(reorderHubTabs(['chats', 'saves', 'spend'], 'spend', 'chats'), ['spend', 'chats', 'saves']);
+  assert.deepEqual(reorderHubTabs(['spend', 'chats', 'saves'], 'saves', 'chats'), ['spend', 'saves', 'chats']);
+  assert.deepEqual(reorderHubTabs(['chats', 'saves', 'spend'], 'unknown', 'chats'), ['chats', 'saves', 'spend']);
+
+  assert.equal(normalizeDefaultHubTab('auto'), 'auto');
+  assert.equal(normalizeDefaultHubTab('spend'), 'spend');
+  assert.equal(normalizeDefaultHubTab('invalid'), 'auto');
+
+  assert.equal(resolveStartupHubTab(['spend', 'chats', 'saves'], 'auto'), 'spend');
+  assert.equal(resolveStartupHubTab(['spend', 'chats', 'saves'], 'saves'), 'saves');
+  assert.equal(resolveStartupHubTab(['saves', 'spend', 'chats'], 'auto'), 'saves');
+
+  const rowCustom = serializeAppPrefsRow({
+    theme: 'dark',
+    hubTabOrder: ['spend', 'chats', 'saves'],
+    defaultHubTab: 'spend',
+  });
+  const parsedCustom = parseAppPrefsRow(rowCustom);
+  assert.deepEqual(parsedCustom.hubTabOrder, ['spend', 'chats', 'saves']);
+  assert.equal(parsedCustom.defaultHubTab, 'spend');
+
+  const rowAuto = serializeAppPrefsRow({
+    theme: 'dark',
+    hubTabOrder: ['saves', 'spend', 'chats'],
+    defaultHubTab: 'auto',
+  });
+  const parsedAuto = parseAppPrefsRow(rowAuto);
+  assert.deepEqual(parsedAuto.hubTabOrder, ['saves', 'spend', 'chats']);
+  assert.equal(parsedAuto.defaultHubTab, 'auto');
+});
+
+test('26. Money Manager Excel importer, Spend stats, CSV export, and direct PhonePe/GPay text shares', async () => {
+  const {
+    buildMoneyCsvExport,
+    buildMoneyImportPlan,
+    computeSpendStats,
+    guessAccountTypeFromName,
+    parseExcelSerialDate,
+    parseMoneyManagerDate,
+  } = await import('../src/lib/moneyImport.js');
+  const { parsePaymentReceipt } = await import('../src/lib/superFeatures.js');
+
+  // Dates (DD/MM/YYYY HH:MM:SS and Excel serial)
+  assert.deepEqual(parseMoneyManagerDate('01/01/2027 12:54:33'), { date: '2027-01-01', time: '12:54' });
+  assert.deepEqual(parseMoneyManagerDate('25/12/2026 09:05:00'), { date: '2026-12-25', time: '09:05' });
+  const serial = parseExcelSerialDate(46388.5);
+  assert.equal(serial.date, '2027-01-01');
+  assert.equal(serial.time, '12:00');
+
+  // Account type guessing
+  assert.equal(guessAccountTypeFromName('Slice rupay cc').type, 'card');
+  assert.equal(guessAccountTypeFromName('SBI').type, 'bank');
+  assert.equal(guessAccountTypeFromName('Cash').type, 'cash');
+  assert.equal(guessAccountTypeFromName('PhonePe Wallet').type, 'wallet');
+  assert.equal(guessAccountTypeFromName('iPhone EMI').type, 'emi');
+  assert.equal(guessAccountTypeFromName('Zerodha Mutual Fund').type, 'investment');
+
+  // Exact Money Manager workbook layout (including duplicate "Account" column at B and L)
+  const rows = [
+    ['Date', 'Account', 'Category', 'Subcategory', 'Note', 'INR', 'Income/Expense', 'Tag', 'Description', 'Amount', 'Currency', 'Account'],
+    ['01/01/2027 12:54:33', 'Slice rupay cc', 'Mix expenses', 'IgnoredSub', '', 42, 'Expense', 'Chai, Office', '', 42.0, 'INR', 42],
+    ['01/01/2027 12:02:21', 'SBI', 'Personal', '', 'Hair cut', 180, 'Expense', '', '', 180.0, 'INR', 180],
+    ['01/01/2027 10:00:00', 'SBI', 'Slice rupay cc', '', 'Bill pay', 500, 'Transfer-Out', '', '', 500.0, 'INR', 500],
+    ['01/01/2027 10:00:00', 'Slice rupay cc', 'SBI', '', 'Bill pay', 500, 'Transfer-In', '', '', 500.0, 'INR', 500],
+    ['01/01/2027 09:00:00', 'SBI', 'Salary', '', 'Freelance', 5000, 'Income', 'ClientA', '', 5000.0, 'INR', 5000],
+  ];
+
+  const plan = buildMoneyImportPlan(rows, { defaultCurrency: '₹' });
+  assert.equal(plan.entries.length, 4); // 2 expenses + 1 transfer-out + 1 income (transfer-in skipped)
+  assert.equal(plan.counts.expense, 2);
+  assert.equal(plan.counts.transfer, 1);
+  assert.equal(plan.counts.income, 1);
+  assert.equal(plan.skippedTransfersIn, 1);
+  assert.equal(plan.ignoredSubcategoryCount, 1);
+
+  // Verify accounts created with smart types
+  assert.equal(plan.newAccounts.length, 2);
+  assert.equal(plan.newAccounts.find((a) => a.name === 'Slice rupay cc').type, 'card');
+  assert.equal(plan.newAccounts.find((a) => a.name === 'SBI').type, 'bank');
+
+  // Verify Subcategory was NOT imported as subcategory, and Tag WAS imported
+  const firstExp = plan.entries.find((e) => e.amount === 42);
+  assert.equal(firstExp.subcategory, undefined);
+  assert.deepEqual(firstExp.tags, ['Chai', 'Office']);
+  assert.deepEqual(plan.newTags, ['Chai', 'Office', 'ClientA']);
+
+  const secondExp = plan.entries.find((e) => e.amount === 180);
+  assert.equal(secondExp.title, 'Hair cut');
+
+  // Re-importing the exact same rows skips all as duplicates
+  const dupPlan = buildMoneyImportPlan(rows, {
+    existingExpenses: plan.entries,
+    existingAccounts: plan.newAccounts,
+    existingCustomCategories: plan.newCategories,
+    existingTags: plan.newTags,
+    defaultCurrency: '₹',
+  });
+  assert.equal(dupPlan.entries.length, 0);
+  assert.equal(dupPlan.skippedDuplicates, 4);
+
+  // Spend Statistics
+  const stats = computeSpendStats(plan.entries, plan.newCategories, 'expense');
+  assert.equal(stats.total, 222);
+  assert.equal(stats.count, 2);
+  assert.equal(stats.byCategory[0].label, 'Personal');
+  assert.equal(stats.byCategory[0].amount, 180);
+  assert.equal(stats.byTag.length, 2);
+  assert.equal(stats.byTag[0].amount, 42);
+
+  // CSV Export omits Subcategory column
+  const csv = buildMoneyCsvExport(plan.entries, plan.newAccounts, plan.newCategories, '₹');
+  const headerLine = csv.split('\n')[0];
+  assert.equal(headerLine.includes('Subcategory'), false);
+  assert.equal(headerLine.includes('Tag'), true);
+
+  // Direct PhonePe / GPay / Paytm text share parsing (no screenshot) & fuzzy account matching
+  const phonePeDirect = parsePaymentReceipt('Paid ₹10 to Chai Point via PhonePe', {
+    accounts: plan.newAccounts,
+  });
+  assert.equal(phonePeDirect.isPaymentReceipt, true);
+  assert.equal(phonePeDirect.type, 'expense');
+  assert.equal(phonePeDirect.amount, 10);
+  assert.equal(phonePeDirect.title, 'Chai Point');
+  assert.equal(phonePeDirect.category, 'food');
+
+  const fuzzySlice = parsePaymentReceipt('Sent ₹42 to Ramesh from slice', {
+    accounts: plan.newAccounts,
+  });
+  assert.equal(fuzzySlice.isPaymentReceipt, true);
+  assert.equal(fuzzySlice.amount, 42);
+  assert.equal(fuzzySlice.title, 'Ramesh');
+  assert.equal(fuzzySlice.matchedAccountId, plan.newAccounts.find((a) => a.name === 'Slice rupay cc').id);
+
+  const incomeDirect = parsePaymentReceipt('Received ₹500 from Rahul via PhonePe', {
+    accounts: plan.newAccounts,
+  });
+  assert.equal(incomeDirect.isPaymentReceipt, true);
+  assert.equal(incomeDirect.type, 'income');
+  assert.equal(incomeDirect.amount, 500);
+  assert.equal(incomeDirect.title, 'Rahul');
+
+  // Auto-created category suggestion when no existing category matches
+  const salonTx = parsePaymentReceipt('Paid ₹180 to Urban Salon via PhonePe', {
+    accounts: plan.newAccounts,
+  });
+  assert.equal(salonTx.suggestedCategory?.label, 'Personal Care');
+  assert.equal(salonTx.suggestedCategory?.kind, 'expense');
+
+  const freelanceTx = parsePaymentReceipt('Received ₹3500 from Freelance Client via PhonePe', {
+    accounts: plan.newAccounts,
+  });
+  assert.equal(freelanceTx.suggestedCategory?.label, 'Freelance');
+  assert.equal(freelanceTx.suggestedCategory?.kind, 'income');
+});
+
+test('27. Credit card billing cycles, 28/29/30/31-day clamping, card-linked EMIs, startMonth, and prefs round-trip', async () => {
+  const {
+    buildClampedDateKey,
+    clampDayToMonth,
+    computeCardStatementStats,
+    computeEmiStats,
+    daysInMonth,
+    normalizeMoneyAccounts,
+  } = await import('../src/lib/superFeatures.js');
+
+  // Calendar-aware month lengths (non-leap & leap Feb, 30-day Apr/Jun/Sep/Nov, 31-day Jan/Mar/May)
+  assert.equal(daysInMonth(2027, 1), 31);
+  assert.equal(daysInMonth(2027, 2), 28);
+  assert.equal(daysInMonth(2028, 2), 29);
+  assert.equal(daysInMonth(2027, 3), 31);
+  assert.equal(daysInMonth(2027, 4), 30);
+  assert.equal(clampDayToMonth(2027, 2, 31), 28);
+  assert.equal(clampDayToMonth(2028, 2, 31), 29);
+  assert.equal(clampDayToMonth(2027, 4, 31), 30);
+  assert.equal(buildClampedDateKey(2027, 1, 31), '2027-01-31');
+  assert.equal(buildClampedDateKey(2027, 2, 31), '2027-02-28');
+  assert.equal(buildClampedDateKey(2028, 2, 31), '2028-02-29');
+  assert.equal(buildClampedDateKey(2027, 4, 31), '2027-04-30');
+  assert.equal(buildClampedDateKey(2027, 3, 31), '2027-03-31');
+
+  // Credit card with statementDay 15, dueDay 5 (rolls into next month)
+  const card = {
+    id: 'cc_main',
+    name: 'Slice RuPay CC',
+    icon: '💳',
+    color: '#f59e0b',
+    type: 'card',
+    groupId: 'card',
+    openingBalance: 0,
+    creditLimit: 50000,
+    cardBilling: { statementDay: 15, dueDay: 5 },
+  };
+  const cardNoBilling = {
+    id: 'cc_simple',
+    name: 'Simple Card',
+    icon: '💳',
+    color: '#f59e0b',
+    type: 'card',
+    groupId: 'card',
+    openingBalance: 0,
+  };
+  const cardEmi = {
+    id: 'emi_phone',
+    name: 'Phone No-Cost EMI',
+    icon: '📅',
+    color: '#f43f5e',
+    type: 'emi',
+    groupId: 'emi',
+    openingBalance: -30000,
+    emi: {
+      totalAmount: 30000,
+      monthlyEmi: 5000,
+      tenureMonths: 6,
+      dueDay: 31,
+      startMonth: '2027-01',
+      linkedAccountId: 'cc_main',
+    },
+  };
+  const allAccounts = [card, cardNoBilling, cardEmi];
+
+  // Blank billing cycle falls back gracefully (optional feature!)
+  const simpleStats = computeCardStatementStats(cardNoBilling, allAccounts, [], '2027-01-10');
+  assert.equal(simpleStats.hasBillingCycle, false);
+  assert.equal(simpleStats.dueBucket, 'clear');
+
+  // Billed vs unbilled + linked EMI rollup
+  const entries = [
+    { id: 'tx1', type: 'expense', amount: 1200, accountId: 'cc_main', date: '2026-12-10', createdAt: '2026-12-10T10:00:00Z' },
+    { id: 'tx2', type: 'expense', amount: 800, accountId: 'cc_main', date: '2026-12-20', createdAt: '2026-12-20T10:00:00Z' },
+  ];
+  const stUnpaid = computeCardStatementStats(card, allAccounts, entries, '2027-01-01');
+  assert.equal(stUnpaid.hasBillingCycle, true);
+  assert.equal(stUnpaid.statementDate, '2026-12-15');
+  assert.equal(stUnpaid.dueDate, '2027-01-05');
+  assert.equal(stUnpaid.linkedEmiMonthlyTotal, 5000);
+  assert.equal(stUnpaid.billedAmount, 6200); // 1200 billed spend + 5000 linked EMI
+  assert.equal(stUnpaid.unbilledAmount, 800);
+  assert.equal(stUnpaid.remainingStatementDue, 6200);
+  assert.equal(stUnpaid.dueBucket, 'this_month');
+  assert.equal(stUnpaid.utilizationPct, 4); // 2000 / 50000
+
+  // Paying full statement clears due this month; unbilled moves bucket to next_month
+  const paidEntries = [
+    ...entries,
+    { id: 'pay1', type: 'transfer', amount: 6200, accountId: 'bank_1', toAccountId: 'cc_main', date: '2026-12-25', createdAt: '2026-12-25T10:00:00Z' },
+  ];
+  const stPaidWithUnbilled = computeCardStatementStats(card, allAccounts, paidEntries, '2027-01-01');
+  assert.equal(stPaidWithUnbilled.remainingStatementDue, 0);
+  assert.equal(stPaidWithUnbilled.unbilledAmount, 800);
+  assert.equal(stPaidWithUnbilled.dueBucket, 'next_month');
+
+  // Paying full statement with no unbilled spend = Clear ✓
+  const stAllClear = computeCardStatementStats(
+    card,
+    allAccounts,
+    [entries[0], paidEntries[2]],
+    '2027-01-01'
+  );
+  assert.equal(stAllClear.remainingStatementDue, 0);
+  assert.equal(stAllClear.unbilledAmount, 0);
+  assert.equal(stAllClear.dueBucket, 'clear');
+
+  // dueDay: 31 clamping across Feb 2027 (28), Feb 2028 (29 leap), Apr 2027 (30)
+  const card31 = {
+    id: 'cc_31',
+    name: 'Month-End Card',
+    type: 'card',
+    openingBalance: 0,
+    cardBilling: { statementDay: 20, dueDay: 31 },
+  };
+  assert.equal(computeCardStatementStats(card31, [card31], [], '2027-03-05').dueDate, '2027-02-28');
+  assert.equal(computeCardStatementStats(card31, [card31], [], '2027-03-05').effectiveDueDay, 28);
+  assert.equal(computeCardStatementStats(card31, [card31], [], '2028-03-05').dueDate, '2028-02-29');
+  assert.equal(computeCardStatementStats(card31, [card31], [], '2028-03-05').effectiveDueDay, 29);
+  assert.equal(computeCardStatementStats(card31, [card31], [], '2027-04-25').dueDate, '2027-04-30');
+  assert.equal(computeCardStatementStats(card31, [card31], [], '2027-04-25').effectiveDueDay, 30);
+
+  // EMI startMonth, clamped effectiveDueDay, paid, and completed states
+  const emiBeforeStart = computeEmiStats(cardEmi, [], '2026-12', allAccounts);
+  assert.equal(emiBeforeStart.notStarted, true);
+  assert.equal(emiBeforeStart.dueThisMonth, 0);
+  assert.equal(emiBeforeStart.monthlyStatus, 'not_started');
+
+  const emiFeb27 = computeEmiStats(cardEmi, [], '2027-02', allAccounts);
+  assert.equal(emiFeb27.effectiveDueDay, 28);
+  assert.equal(emiFeb27.dueDate, '2027-02-28');
+  assert.equal(emiFeb27.dueThisMonth, 5000);
+  assert.equal(emiFeb27.monthlyStatus, 'due_this_month');
+  assert.equal(emiFeb27.linkedCard?.id, 'cc_main');
+
+  const emiFeb28 = computeEmiStats(cardEmi, [], '2028-02', allAccounts);
+  assert.equal(emiFeb28.effectiveDueDay, 29);
+  assert.equal(emiFeb28.dueDate, '2028-02-29');
+
+  const emiPaidFeb = computeEmiStats(
+    cardEmi,
+    [{ id: 'ep1', type: 'expense', amount: 5000, emiAccountId: 'emi_phone', date: '2027-02-20' }],
+    '2027-02',
+    allAccounts
+  );
+  assert.equal(emiPaidFeb.monthlyStatus, 'paid');
+  assert.equal(emiPaidFeb.dueThisMonth, 0);
+
+  // normalizeMoneyAccounts & app_prefs round-trip for cardBilling + emi.startMonth
+  const normalized = normalizeMoneyAccounts(allAccounts);
+  assert.deepEqual(normalized.find((a) => a.id === 'cc_main').cardBilling, { statementDay: 15, dueDay: 5 });
+  assert.equal(normalized.find((a) => a.id === 'emi_phone').emi.startMonth, '2027-01');
+  const row = serializeAppPrefsRow({ theme: 'dark', moneyAccounts: allAccounts });
+  const parsed = parseAppPrefsRow(row);
+  assert.deepEqual(parsed.moneyAccounts.find((a) => a.id === 'cc_main').cardBilling, { statementDay: 15, dueDay: 5 });
+  assert.equal(parsed.moneyAccounts.find((a) => a.id === 'cc_main').creditLimit, 50000);
+  assert.equal(parsed.moneyAccounts.find((a) => a.id === 'emi_phone').emi.startMonth, '2027-01');
+  assert.equal(parsed.moneyAccounts.find((a) => a.id === 'emi_phone').emi.linkedAccountId, 'cc_main');
 });

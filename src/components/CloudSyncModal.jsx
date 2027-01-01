@@ -11,11 +11,13 @@ import {
   ExternalLink,
   HardDrive,
   QrCode,
+  RefreshCw,
   Sparkles,
   X,
 } from 'lucide-react';
 import { buildPhonePairingUrl, extractSupabaseDashboardLinks } from '../lib/store.js';
 import { PERSONAL_SUPABASE_SQL } from '../lib/supabaseSchema.js';
+import { ResponsiveModal } from './MobileSheet.jsx';
 import WhatIsTaskChat from './WhatIsTaskChat.jsx';
 
 export default function CloudSyncModal({
@@ -24,6 +26,7 @@ export default function CloudSyncModal({
   cloudConfig = null,
   onConnect,
   onDisconnect,
+  onSyncNow,
   onDismissPrompt,
   onClose,
 }) {
@@ -36,10 +39,39 @@ export default function CloudSyncModal({
   const [copiedPairUrl, setCopiedPairUrl] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [busy, setBusy] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const copySqlTimerRef = useRef(null);
   const copyPairTimerRef = useRef(null);
+
+  useEffect(() => {
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
+  const handleSyncNow = async () => {
+    if (!onSyncNow || syncingNow) return;
+    setSyncingNow(true);
+    setError('');
+    try {
+      await onSyncNow();
+      setSuccessMsg('Cloud workspace refreshed.');
+    } catch (err) {
+      setError(err?.message || 'Sync failed');
+    } finally {
+      setSyncingNow(false);
+    }
+  };
 
   const links = extractSupabaseDashboardLinks(cloudConfig);
   const pairingUrl = isConnected && cloudConfig ? buildPhonePairingUrl(cloudConfig) : '';
@@ -114,51 +146,36 @@ export default function CloudSyncModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/65 backdrop-blur-[1px] p-3"
-      onClick={handleDismiss}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Personal Cloud Storage"
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto w-full max-w-2xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl p-4 sm:p-5 space-y-4 max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                isConnected ? 'bg-emerald-500/20 text-[var(--fg-emerald)]' : 'bg-sky-500/20 text-[var(--fg-sky)]'
-              }`}
-            >
-              <Cloud className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-[var(--text-primary)]">
-                {promptMode === 'welcome'
-                  ? 'Welcome to TaskChat — Local Mode Active'
-                  : promptMode === 'daily'
-                    ? 'Sync Across Phone, Tablet & PC with Free Cloud?'
-                    : 'Personal Cloud Storage (BYO Free Supabase)'}
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {isConnected
-                  ? 'Your tasks, voice notes, and reminders are synced to your own Supabase project.'
-                  : 'Currently saving locally in this browser (IndexedDB). Connect your own free Supabase anytime.'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label="Close"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <ResponsiveModal
+      open
+      onClose={handleDismiss}
+      maxWidthClass="md:max-w-2xl"
+      maxHeightClass="max-h-[92dvh] md:max-h-[88vh]"
+      bodyClassName="p-4 sm:p-5 space-y-4"
+      headerIcon={
+        <div
+          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+            isConnected ? 'bg-emerald-500/20 text-[var(--fg-emerald)]' : 'bg-sky-500/20 text-[var(--fg-sky)]'
+          }`}
+        >
+          <Cloud className="w-5 h-5" />
         </div>
+      }
+      title={
+        promptMode === 'welcome'
+          ? 'Welcome to SelfSpace — Local Mode Active'
+          : promptMode === 'daily'
+            ? 'Sync Across Phone, Tablet & PC with Free Cloud?'
+            : 'Personal Cloud Storage (BYO Free Supabase)'
+      }
+      subtitle={
+        isConnected
+          ? isOnline
+            ? 'Connected (Online — Live sync active)'
+            : 'Offline — showing cached data & queuing changes'
+          : 'Saving locally in this browser (IndexedDB). Connect free Supabase anytime.'
+      }
+    >
 
         {/* First-time / daily notice */}
         {promptMode === 'welcome' && !isConnected && <WhatIsTaskChat variant="welcome" />}
@@ -271,18 +288,31 @@ export default function CloudSyncModal({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onDisconnect?.();
-                  onClose();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-medium cursor-pointer"
-              >
-                <CloudOff className="w-4 h-4" />
-                Disconnect Cloud &amp; Clear Keys
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {onSyncNow && (
+                  <button
+                    type="button"
+                    disabled={syncingNow || !isOnline}
+                    onClick={handleSyncNow}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-[var(--fg-emerald)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
+                    <span>{syncingNow ? 'Syncing…' : 'Sync Now'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDisconnect?.();
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[var(--fg-rose)] text-xs font-medium cursor-pointer"
+                >
+                  <CloudOff className="w-4 h-4" />
+                  Disconnect Cloud &amp; Clear Keys
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={onClose}
@@ -291,6 +321,16 @@ export default function CloudSyncModal({
                 Done
               </button>
             </div>
+            {error && (
+              <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-[var(--fg-rose)]">
+                {error}
+              </div>
+            )}
+            {successMsg && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-[var(--fg-emerald)]">
+                {successMsg}
+              </div>
+            )}
           </div>
         ) : (
           /* 3-Step Personal Supabase Setup Guide + Form */
@@ -432,7 +472,6 @@ export default function CloudSyncModal({
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </ResponsiveModal>
   );
 }

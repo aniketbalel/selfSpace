@@ -8,6 +8,7 @@ import {
   Check,
   CheckSquare,
   Clock,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
@@ -53,6 +54,7 @@ import {
 
 export default function MessageCard({
   message,
+  isFolder = false,
   projects = [],
   stickers = [],
   theme = 'dark',
@@ -65,6 +67,7 @@ export default function MessageCard({
   onUpdate,
   onToggleReaction,
   onCreateSticker,
+  onDeleteSticker,
   onMove,
   onDelete,
   onRetrySend,
@@ -123,7 +126,11 @@ export default function MessageCard({
     if (isQueuedOffline) return;
     const text = newStepText.trim();
     if (!text) return;
-    const next = [...(message.checklist || []), { text, done: false }];
+    const newId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const next = [...(message.checklist || []), { id: newId, text, done: false }];
     await onUpdate(message.id, { checklist: next });
     setNewStepText('');
     setAddingStep(false);
@@ -379,7 +386,7 @@ export default function MessageCard({
               <p
                 className={`text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
                   message.type === 'voice' ? 'mt-1.5' : ''
-                } ${isDone ? 'line-through opacity-75' : ''}`}
+                } ${!isFolder && isDone ? 'line-through opacity-75' : ''}`}
               >
                 {message.content}
               </p>
@@ -419,7 +426,7 @@ export default function MessageCard({
         {Array.isArray(message.checklist) && message.checklist.length > 0 && (
           <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] space-y-1">
             {message.checklist.map((item, idx) => (
-              <div key={idx} className="flex items-center gap-2 text-xs group/chk">
+              <div key={item.id || idx} className="flex items-center gap-2 text-xs group/chk">
                 <button
                   type="button"
                   disabled={isQueuedOffline}
@@ -439,7 +446,7 @@ export default function MessageCard({
                   type="button"
                   disabled={isQueuedOffline}
                   onClick={() => handleRemoveChecklistItem(idx)}
-                  className="opacity-0 group-hover/chk:opacity-100 text-[var(--text-muted)] hover:text-rose-400 cursor-pointer disabled:hidden"
+                  className="opacity-70 md:opacity-0 md:group-hover/chk:opacity-100 text-[var(--text-muted)] hover:text-[var(--fg-rose)] cursor-pointer disabled:hidden p-0.5"
                   aria-label="Remove step"
                 >
                   <X className="w-3 h-3" />
@@ -642,6 +649,16 @@ export default function MessageCard({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckSquare className="w-3.5 h-3.5" /> + Step
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(message.content || message.attachment_name || '').catch(() => {});
+                setMenuOpen(false);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" /> Copy
             </button>
             <button
               type="button"
@@ -858,33 +875,37 @@ export default function MessageCard({
       {/* BESIDE-CARD STICKER & REACTION ZONE */}
       {!message.__pending && !message.__failed && (
         <div className="flex flex-wrap items-center gap-1.5 pl-1 sm:pl-0">
-        <button
-          type="button"
-          disabled={isQueuedOffline}
-          onClick={handleQuickDone}
-          title={isQueuedOffline ? 'Waiting for sync before updating' : isDone ? 'Mark as Pending' : 'Mark as Done'}
-          aria-label={isDone ? 'Mark task as pending' : 'Mark task as done'}
-          className={`w-7 h-7 rounded-full border flex items-center justify-center transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-            isDone
-              ? 'bg-emerald-500 border-emerald-400 text-slate-950 shadow-sm'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 text-[var(--text-secondary)] hover:border-emerald-400 hover:text-emerald-400'
-          }`}
-        >
-          <Check className="w-3.5 h-3.5 stroke-[2.6]" />
-        </button>
+        {!isFolder && (
+          <button
+            type="button"
+            disabled={isQueuedOffline}
+            onClick={handleQuickDone}
+            title={isQueuedOffline ? 'Waiting for sync before updating' : isDone ? 'Mark as Pending' : 'Mark as Done'}
+            aria-label={isDone ? 'Mark task as pending' : 'Mark task as done'}
+            className={`w-7 h-7 rounded-full border flex items-center justify-center transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+              isDone
+                ? 'bg-emerald-500 border-emerald-400 text-slate-950 shadow-sm'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 text-[var(--text-secondary)] hover:border-emerald-400 hover:text-emerald-400'
+            }`}
+          >
+            <Check className="w-3.5 h-3.5 stroke-[2.6]" />
+          </button>
+        )}
 
-        <button
-          type="button"
-          disabled={isQueuedOffline}
-          onClick={() => {
-            if (!isQueuedOffline) setPickerOpen(true);
-          }}
-          title={isQueuedOffline ? 'Waiting for sync before changing status' : 'Change task status'}
-          className={`sticker-pop inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${statusPillClass}`}
-        >
-          <StatusIcon status={message.status || 'pending'} className="w-3 h-3 shrink-0" />
-          <span>{statusMeta.shortLabel}</span>
-        </button>
+        {!isFolder && (
+          <button
+            type="button"
+            disabled={isQueuedOffline}
+            onClick={() => {
+              if (!isQueuedOffline) setPickerOpen(true);
+            }}
+            title={isQueuedOffline ? 'Waiting for sync before changing status' : 'Change task status'}
+            className={`sticker-pop inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${statusPillClass}`}
+          >
+            <StatusIcon status={message.status || 'pending'} className="w-3 h-3 shrink-0" />
+            <span>{statusMeta.shortLabel}</span>
+          </button>
+        )}
 
         {(message.reactions || []).map((st) => (
           <button
@@ -930,6 +951,7 @@ export default function MessageCard({
           onSelectStatus={(nextStatus) => onUpdate(message.id, { status: nextStatus })}
           onToggleReaction={(stickerId) => onToggleReaction(message.id, stickerId)}
           onCreateSticker={onCreateSticker}
+          onDeleteSticker={onDeleteSticker}
           onClose={() => setPickerOpen(false)}
         />
       )}

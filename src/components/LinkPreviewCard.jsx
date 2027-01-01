@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Play, ShoppingBag, Tag } from 'lucide-react';
+import { ExternalLink, Play, ShoppingBag, Tag, Trash2 } from 'lucide-react';
 import {
   BOOKMARK_TAGS,
   BOOKMARK_TAG_MAP,
@@ -9,11 +9,13 @@ import {
 
 export default function LinkPreviewCard({
   url,
+  noteText = '',
   meta = {},
   projectName,
   compact = false,
   onChangeMeta,
   onOpenProject,
+  onDelete,
 }) {
   const initial = classifyUrl(url);
   const [preview, setPreview] = useState({
@@ -141,7 +143,13 @@ export default function LinkPreviewCard({
         </div>
       </a>
 
-      {(onChangeMeta || projectName) && (
+      {noteText ? (
+        <div className="px-3 pb-2 text-[11.5px] text-[var(--text-primary)] whitespace-pre-wrap break-words leading-snug">
+          {noteText}
+        </div>
+      ) : null}
+
+      {(onChangeMeta || projectName || onDelete) && (
         <div className="px-2.5 py-1.5 border-t border-[var(--border-subtle)] space-y-1.5">
           <div className="flex items-center justify-between gap-1.5 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -197,19 +205,32 @@ export default function LinkPreviewCard({
               )}
             </div>
 
-            {projectName && (
-              <button
-                type="button"
-                onClick={onOpenProject}
-                className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--fg-emerald)] truncate cursor-pointer"
-              >
-                {projectName} ›
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 ml-auto shrink-0">
+              {projectName && (
+                <button
+                  type="button"
+                  onClick={onOpenProject}
+                  className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--fg-emerald)] truncate cursor-pointer"
+                >
+                  {projectName} ›
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  title="Remove saved item"
+                  aria-label="Remove saved item"
+                  className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--fg-rose)] hover:bg-rose-500/15 cursor-pointer transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           {tagMenuOpen && onChangeMeta && (
-            <div className="flex items-center gap-1 flex-wrap pt-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
               {BOOKMARK_TAGS.map((t) => {
                 const selected = meta?.tag === t.id;
                 return (
@@ -225,7 +246,7 @@ export default function LinkPreviewCard({
                       borderColor: t.color,
                       color: selected ? '#0e1511' : t.color,
                     }}
-                    className="px-2 py-0.5 rounded-full border text-[10px] font-bold cursor-pointer"
+                    className="shrink-0 px-2.5 py-1 rounded-full border text-[10px] font-bold cursor-pointer"
                   >
                     {t.label}
                   </button>

@@ -16,6 +16,7 @@ import {
   normalizeWallpaperPrefs,
 } from '../lib/wallpapers.js';
 import ChatWallpaperLayer from './ChatWallpaperLayer.jsx';
+import { ResponsiveModal } from './MobileSheet.jsx';
 
 export default function WallpaperModal({
   theme = 'dark',
@@ -168,42 +169,43 @@ export default function WallpaperModal({
   const dimPct = Math.round(dim * 100);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/65 backdrop-blur-[1px] p-2 sm:p-3"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Theme and Chat Wallpaper"
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl px-3.5 pb-3.5 sm:px-5 sm:pb-5 space-y-2.5 sm:space-y-4 max-h-[calc(var(--vvh,100dvh)-1rem)] sm:max-h-[calc(var(--vvh,100dvh)-1.5rem)] overflow-y-auto"
-      >
-        <div className="sticky top-0 z-10 bg-[var(--bg-modal)] -mx-3.5 px-3.5 pt-3 pb-2 sm:-mx-5 sm:px-5 sm:pt-4 sm:pb-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/15 text-[var(--fg-emerald)] flex items-center justify-center shrink-0">
-              <ImageIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-                Theme &amp; Chat Wallpaper
-              </h3>
-              <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                {isCloudConnected
-                  ? 'Syncs live across all your connected devices'
-                  : 'Saved locally (syncs automatically when Cloud is connected)'}
-              </p>
-            </div>
-          </div>
+    <ResponsiveModal
+      open
+      onClose={onClose}
+      maxWidthClass="md:max-w-lg"
+      maxHeightClass="max-h-[92dvh] md:max-h-[88vh]"
+      bodyClassName="px-3.5 py-3 sm:px-5 sm:py-4 space-y-2.5 sm:space-y-4"
+      headerIcon={
+        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/15 text-[var(--fg-emerald)] flex items-center justify-center shrink-0">
+          <ImageIcon className="w-4 h-4" />
+        </div>
+      }
+      title="Theme & Chat Wallpaper"
+      subtitle={
+        isCloudConnected
+          ? 'Syncs live across all your connected devices'
+          : 'Saved locally (syncs automatically when Cloud is connected)'
+      }
+      footer={
+        <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer shrink-0"
+            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={saving || uploading}
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 cursor-pointer"
+          >
+            {saving ? 'Saving...' : isCloudConnected ? 'Save & Sync' : 'Save'}
           </button>
         </div>
+      }
+    >
 
         {/* WhatsApp Theme Switch */}
         <div className="grid grid-cols-2 gap-1.5 sm:gap-2 p-1 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)]">
@@ -383,25 +385,6 @@ export default function WallpaperModal({
         </div>
 
         {error && <div className="text-xs text-[var(--fg-rose)]">{error}</div>}
-
-        <div className="sticky bottom-0 z-10 -mx-3.5 px-3.5 -mb-3.5 pb-3 pt-2 sm:-mx-5 sm:px-5 sm:-mb-5 sm:pb-4 sm:pt-2.5 bg-[var(--bg-modal)] border-t border-[var(--border-subtle)] flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleApply}
-            disabled={saving || uploading}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? 'Saving...' : 'Save & Sync'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </ResponsiveModal>
   );
 }
