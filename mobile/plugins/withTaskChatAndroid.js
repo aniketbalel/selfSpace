@@ -60,16 +60,34 @@ function withTaskChatManifest(config) {
     // Disable ADB/Cloud backup for security
     app.$['android:allowBackup'] = 'false';
 
-    // Ensure Google Play Services ML Kit downloads the OCR model automatically
+    // Ensure tools namespace exists so we can safely merge ML Kit dependencies
+    manifest.$ = manifest.$ || {};
+    if (!manifest.$['xmlns:tools']) {
+      manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    }
+
+    // Ensure Google Play Services ML Kit downloads BOTH barcode_ui (expo-camera) and ocr models
     app['meta-data'] = app['meta-data'] || [];
-    const hasMlkitOcr = app['meta-data'].some(
+    const existingMlkit = app['meta-data'].find(
       (m) => m.$?.['android:name'] === 'com.google.mlkit.vision.DEPENDENCIES'
     );
-    if (!hasMlkitOcr) {
+    if (existingMlkit) {
+      const vals = new Set(
+        String(existingMlkit.$?.['android:value'] || '')
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      );
+      vals.add('barcode_ui');
+      vals.add('ocr');
+      existingMlkit.$['android:value'] = Array.from(vals).join(',');
+      existingMlkit.$['tools:replace'] = 'android:value';
+    } else {
       app['meta-data'].push({
         $: {
           'android:name': 'com.google.mlkit.vision.DEPENDENCIES',
-          'android:value': 'ocr',
+          'android:value': 'barcode_ui,ocr',
+          'tools:replace': 'android:value',
         },
       });
     }
