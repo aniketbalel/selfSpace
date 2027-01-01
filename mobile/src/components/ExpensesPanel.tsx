@@ -198,6 +198,7 @@ export function ExpensesPanel({
   }, [settingsOpen, onCloseSettings]);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [keypadOpen, setKeypadOpen] = useState(false);
   const [pickerMode, setPickerMode] = useState<null | 'account' | 'toAccount' | 'category' | 'emiFrom' | 'emiLinked'>(null);
   const [txType, setTxType] = useState<MoneyTxType>('expense');
@@ -408,6 +409,7 @@ export function ExpensesPanel({
   );
 
   function openAddModal(nextType: MoneyTxType = 'expense') {
+    setEditingTxId(null);
     setTxType(nextType);
     setTxAmount('');
     setTxTitle('');
@@ -420,6 +422,27 @@ export function ExpensesPanel({
     setTxToAccountId(moneyAccounts[1]?.id || '');
     setTxDate(selectedMonth === currentMonthKey ? todayDateKey() : `${selectedMonth}-01`);
     setTxTime(nowTimeKey());
+    setKeypadOpen(false);
+    setPickerMode(null);
+    setTxModalOpen(true);
+  }
+
+  function openEditTxModal(item: ExpenseEntry) {
+    if (!item || item.fromMessageId) return;
+    const kind: MoneyTxType = item.type || 'expense';
+    setEditingTxId(item.id);
+    setTxType(kind);
+    setTxAmount(item.amount != null ? String(item.amount) : '');
+    setTxTitle(item.title || '');
+    setTxNote(item.note || '');
+    setTxCategory(kind === 'transfer' ? 'food' : item.category || (kind === 'income' ? 'salary' : 'food'));
+    setTxTags(getEffectiveEntryTags(item));
+    setTxAddingTag(false);
+    setTxNewTagDraft('');
+    setTxAccountId(item.accountId || '');
+    setTxToAccountId(item.toAccountId || '');
+    setTxDate(item.date && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayDateKey());
+    setTxTime(item.time && /^\d{2}:\d{2}$/.test(item.time) ? item.time : nowTimeKey());
     setKeypadOpen(false);
     setPickerMode(null);
     setTxModalOpen(true);
@@ -476,8 +499,9 @@ export function ExpensesPanel({
     }
     const cleanTags = normalizeMoneyTags(txTags).slice(0, 8);
     const cleanNote = txNote.trim().slice(0, 160);
+    const existingTx = editingTxId ? expenses.find((x) => x.id === editingTxId) : null;
     const entry: ExpenseEntry = {
-      id: uuid(),
+      id: existingTx ? existingTx.id : uuid(),
       type: txType,
       title:
         txTitle.trim() ||
@@ -485,29 +509,37 @@ export function ExpensesPanel({
           ? `${accountMap.get(txAccountId)?.name || 'From'} → ${accountMap.get(txToAccountId)?.name || 'To'}`
           : getMoneyCategoryMeta(txCategory, customMoneyCategories).label),
       amount: Math.round(amt * 100) / 100,
-      currency: defaultCurrency,
+      currency: existingTx?.currency || defaultCurrency,
       category: txType === 'transfer' ? 'transfer' : txCategory,
       ...(txType !== 'transfer' && cleanTags.length > 0 ? { tags: cleanTags } : {}),
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(txAccountId ? { accountId: txAccountId } : {}),
       ...(txType === 'transfer' && txToAccountId ? { toAccountId: txToAccountId } : {}),
+      ...(existingTx?.emiAccountId ? { emiAccountId: existingTx.emiAccountId } : {}),
       date: /^\d{4}-\d{2}-\d{2}$/.test(txDate) ? txDate : todayDateKey(),
       ...(typeof txTime === 'string' && /^\d{2}:\d{2}$/.test(txTime) ? { time: txTime } : {}),
-      createdAt: new Date().toISOString(),
+      createdAt: existingTx?.createdAt || new Date().toISOString(),
     };
-    await onSaveExpenses([entry, ...expenses]);
+    if (existingTx) {
+      await onSaveExpenses(expenses.map((x) => (x.id === existingTx.id ? entry : x)));
+    } else {
+      await onSaveExpenses([entry, ...expenses]);
+    }
     if (cleanTags.length > 0) {
       const merged = normalizeMoneyTags([...moneyTags, ...cleanTags]);
       if (merged.length !== moneyTags.length) await onSaveMoneyTags(merged);
     }
+    setEditingTxId(null);
     setKeypadOpen(false);
     setTxModalOpen(false);
     onToast(
-      txType === 'income'
-        ? `Added income ${formatMoney(amt, defaultCurrency)}`
-        : txType === 'transfer'
-          ? `Transferred ${formatMoney(amt, defaultCurrency)}`
-          : `Added expense ${formatMoney(amt, defaultCurrency)}`
+      existingTx
+        ? `Updated ${txType} ${formatMoney(amt, entry.currency)}`
+        : txType === 'income'
+          ? `Added income ${formatMoney(amt, defaultCurrency)}`
+          : txType === 'transfer'
+            ? `Transferred ${formatMoney(amt, defaultCurrency)}`
+            : `Added expense ${formatMoney(amt, defaultCurrency)}`
     );
   }
 
@@ -1414,8 +1446,10 @@ export function ExpensesPanel({
                               : '#FB7185';
                       const prefix = txKind === 'income' ? '+' : txKind === 'transfer' ? '' : '-';
                       return (
-                        <View
+                        <Pressable
                           key={item.id}
+                          disabled={Boolean(item.fromMessageId)}
+                          onPress={() => openEditTxModal(item)}
                           style={{
                             backgroundColor: isLight ? '#FFFFFF' : '#1A211D',
                             borderColor: palette.borderSubtle,
@@ -1476,12 +1510,17 @@ export function ExpensesPanel({
                               {`${prefix}${formatMoney(item.amount, item.currency)}`}
                             </Text>
                             {!item.fromMessageId ? (
-                              <Pressable onPress={() => setConfirmDelete(item)} hitSlop={8} className="p-1">
-                                <Trash2 size={14} color={palette.textMuted} />
-                              </Pressable>
+                              <>
+                                <Pressable onPress={() => openEditTxModal(item)} hitSlop={8} className="p-1" accessibilityLabel="Edit transaction">
+                                  <Edit3 size={14} color={palette.textSecondary} />
+                                </Pressable>
+                                <Pressable onPress={() => setConfirmDelete(item)} hitSlop={8} className="p-1" accessibilityLabel="Delete transaction">
+                                  <Trash2 size={14} color={palette.textMuted} />
+                                </Pressable>
+                              </>
                             ) : null}
                           </View>
-                        </View>
+                        </Pressable>
                       );
                     })}
                   </View>
@@ -2664,12 +2703,13 @@ export function ExpensesPanel({
         </View>
       </Modal>
 
-      {/* Add Transaction Modal */}
+      {/* Add / Edit Transaction Modal */}
       <Modal
         visible={txModalOpen}
         transparent
         animationType="slide"
         onRequestClose={() => {
+          setEditingTxId(null);
           setKeypadOpen(false);
           setTxModalOpen(false);
         }}
@@ -2695,10 +2735,11 @@ export function ExpensesPanel({
               className="flex-row items-center justify-between px-4 pb-3 pt-1"
             >
               <Text style={{ color: palette.textPrimary }} className="text-base font-bold capitalize">
-                Add {txType}
+                {editingTxId ? `Edit ${txType}` : `Add ${txType}`}
               </Text>
               <Pressable
                 onPress={() => {
+                  setEditingTxId(null);
                   setKeypadOpen(false);
                   setTxModalOpen(false);
                 }}
@@ -2707,12 +2748,26 @@ export function ExpensesPanel({
                 <X size={20} color={palette.textSecondary} />
               </Pressable>
             </View>
-            <ScrollView className="p-4" keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+            <ScrollView
+              className="p-4"
+              keyboardShouldPersistTaps="handled"
+              onScrollBeginDrag={() => {
+                if (keypadOpen) setKeypadOpen(false);
+              }}
+              style={{ flexShrink: 1 }}
+            >
+              <Pressable
+                accessible={false}
+                onPress={() => {
+                  if (keypadOpen) setKeypadOpen(false);
+                }}
+              >
               <View className="flex-row gap-1.5 mb-3">
                 {(['expense', 'income', 'transfer'] as MoneyTxType[]).map((t) => (
                   <Pressable
                     key={t}
                     onPress={() => {
+                      if (keypadOpen) setKeypadOpen(false);
                       setTxType(t);
                       if (t === 'income') setTxCategory('salary');
                       if (t === 'expense') setTxCategory('food');
@@ -3038,7 +3093,10 @@ export function ExpensesPanel({
                 }}
                 className="py-3.5 rounded-2xl items-center mb-2"
               >
-                <Text className="text-white text-sm font-bold capitalize">Save {txType}</Text>
+                <Text className="text-white text-sm font-bold capitalize">
+                  {editingTxId ? `Update ${txType}` : `Save ${txType}`}
+                </Text>
+              </Pressable>
               </Pressable>
             </ScrollView>
 

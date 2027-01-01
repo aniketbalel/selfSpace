@@ -134,6 +134,7 @@ export function WebExpensesPanel({
 
   // Add / Edit Transaction Modal
   const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTxId, setEditingTxId] = useState(null);
   const [keypadOpen, setKeypadOpen] = useState(false);
   const [txType, setTxType] = useState('expense');
   const [txAmount, setTxAmount] = useState('');
@@ -343,6 +344,7 @@ export function WebExpensesPanel({
   );
 
   const openAddModal = (nextType = 'expense') => {
+    setEditingTxId(null);
     setTxType(nextType);
     setTxAmount('');
     setTxTitle('');
@@ -355,6 +357,26 @@ export function WebExpensesPanel({
     setTxToAccountId(moneyAccounts[1]?.id || '');
     setTxDate(selectedMonth === currentMonthKey ? todayDateKey() : `${selectedMonth}-01`);
     setTxTime(nowTimeKey());
+    setKeypadOpen(false);
+    setTxModalOpen(true);
+  };
+
+  const openEditTxModal = (item) => {
+    if (!item || item.fromMessageId) return;
+    const kind = item.type || 'expense';
+    setEditingTxId(item.id);
+    setTxType(kind);
+    setTxAmount(item.amount != null ? String(item.amount) : '');
+    setTxTitle(item.title || '');
+    setTxNote(item.note || '');
+    setTxCategory(kind === 'transfer' ? 'food' : item.category || (kind === 'income' ? 'salary' : 'food'));
+    setTxTags(getEffectiveEntryTags(item));
+    setTxAddingTag(false);
+    setTxNewTagDraft('');
+    setTxAccountId(item.accountId || '');
+    setTxToAccountId(item.toAccountId || '');
+    setTxDate(item.date && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayDateKey());
+    setTxTime(item.time && /^\d{2}:\d{2}$/.test(item.time) ? item.time : nowTimeKey());
     setKeypadOpen(false);
     setTxModalOpen(true);
   };
@@ -409,8 +431,9 @@ export function WebExpensesPanel({
     }
     const cleanTags = normalizeMoneyTags(txTags).slice(0, 8);
     const cleanNote = txNote.trim().slice(0, 160);
+    const existingTx = editingTxId ? expenses.find((x) => x.id === editingTxId) : null;
     const entry = {
-      id: makeId('tx'),
+      id: existingTx ? existingTx.id : makeId('tx'),
       type: txType,
       title:
         txTitle.trim() ||
@@ -418,21 +441,27 @@ export function WebExpensesPanel({
           ? `${accountMap.get(txAccountId)?.name || 'From'} → ${accountMap.get(txToAccountId)?.name || 'To'}`
           : getMoneyCategoryMeta(txCategory, customMoneyCategories).label),
       amount: Math.round(amt * 100) / 100,
-      currency: defaultCurrency,
+      currency: existingTx?.currency || defaultCurrency,
       category: txType === 'transfer' ? 'transfer' : txCategory,
       ...(txType !== 'transfer' && cleanTags.length > 0 ? { tags: cleanTags } : {}),
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(txAccountId ? { accountId: txAccountId } : {}),
       ...(txType === 'transfer' && txToAccountId ? { toAccountId: txToAccountId } : {}),
+      ...(existingTx?.emiAccountId ? { emiAccountId: existingTx.emiAccountId } : {}),
       date: /^\d{4}-\d{2}-\d{2}$/.test(txDate) ? txDate : todayDateKey(),
       ...(typeof txTime === 'string' && /^\d{2}:\d{2}$/.test(txTime) ? { time: txTime } : {}),
-      createdAt: new Date().toISOString(),
+      createdAt: existingTx?.createdAt || new Date().toISOString(),
     };
-    onSaveExpenses?.([entry, ...expenses]);
+    if (existingTx) {
+      onSaveExpenses?.(expenses.map((x) => (x.id === existingTx.id ? entry : x)));
+    } else {
+      onSaveExpenses?.([entry, ...expenses]);
+    }
     if (cleanTags.length > 0 && onSaveMoneyTags) {
       const merged = normalizeMoneyTags([...moneyTags, ...cleanTags]);
       if (merged.length !== moneyTags.length) onSaveMoneyTags(merged);
     }
+    setEditingTxId(null);
     setKeypadOpen(false);
     setTxModalOpen(false);
   };
@@ -1219,7 +1248,10 @@ export function WebExpensesPanel({
                       return (
                         <div
                           key={item.id}
-                          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/70 px-3 py-2.5 flex items-center justify-between gap-2"
+                          onClick={!item.fromMessageId ? () => openEditTxModal(item) : undefined}
+                          className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/70 px-3 py-2.5 flex items-center justify-between gap-2 ${
+                            !item.fromMessageId ? 'hover:bg-[var(--bg-hover)]/70 cursor-pointer transition' : ''
+                          }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <div
@@ -1267,14 +1299,30 @@ export function WebExpensesPanel({
                               {`${prefix}${formatMoney(item.amount, item.currency)}`}
                             </span>
                             {!item.fromMessageId && (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteTx(item)}
-                                className="p-1 text-[var(--text-muted)] hover:text-[var(--fg-rose)] cursor-pointer"
-                                aria-label="Delete transaction"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditTxModal(item);
+                                  }}
+                                  className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                  aria-label="Edit transaction"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteTx(item);
+                                  }}
+                                  className="p-1 text-[var(--text-muted)] hover:text-[var(--fg-rose)] cursor-pointer"
+                                  aria-label="Delete transaction"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -2518,19 +2566,28 @@ export function WebExpensesPanel({
         )}
       </ResponsiveModal>
 
-      {/* Add Transaction Modal */}
+      {/* Add / Edit Transaction Modal */}
       <ResponsiveModal
         open={txModalOpen}
         onClose={() => {
+          setEditingTxId(null);
           setKeypadOpen(false);
           setTxModalOpen(false);
         }}
-        title={`Add ${txType.charAt(0).toUpperCase()}${txType.slice(1)}`}
+        title={`${editingTxId ? 'Edit' : 'Add'} ${txType.charAt(0).toUpperCase()}${txType.slice(1)}`}
         maxWidthClass="md:max-w-sm"
         maxHeightClass="max-h-[92dvh] md:max-h-[86vh]"
         bodyClassName="flex flex-col min-h-0"
       >
-        <form onSubmit={handleSaveTx} className="flex-1 min-h-0 flex flex-col">
+        <form
+          onSubmit={handleSaveTx}
+          onMouseDownCapture={(e) => {
+            if (keypadOpen && !e.target?.closest?.('[data-amount-zone="true"]')) {
+              setKeypadOpen(false);
+            }
+          }}
+          className="flex-1 min-h-0 flex flex-col"
+        >
           <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
             <div className="grid grid-cols-3 gap-1">
               {['expense', 'income', 'transfer'].map((t) => (
@@ -2557,48 +2614,50 @@ export function WebExpensesPanel({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setKeypadOpen(true)}
-              className={`md:hidden w-full px-3.5 py-3 rounded-xl bg-[var(--bg-input-field)] border text-left flex items-center justify-between cursor-pointer transition ${
-                keypadOpen ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-[var(--border-subtle)]'
-              }`}
-            >
-              <span className="text-xs font-semibold text-[var(--text-muted)]">Amount (tap for keypad)</span>
-              <span className="text-xl font-bold text-[var(--text-primary)] tabular-nums">
-                {defaultCurrency}
-                {txAmount || '0'}
-              </span>
-            </button>
-            <div
-              className={`hidden md:flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border transition ${
-                keypadOpen ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-[var(--border-subtle)]'
-              }`}
-            >
-              <span className="text-base font-bold text-[var(--text-muted)] shrink-0">{defaultCurrency}</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                value={txAmount}
-                onChange={(e) => setTxAmount(e.target.value)}
-                placeholder="0"
-                aria-label="Amount"
-                className="flex-1 min-w-0 bg-transparent text-xl font-bold text-[var(--text-primary)] tabular-nums outline-none"
-              />
+            <div data-amount-zone="true">
               <button
                 type="button"
-                onClick={() => setKeypadOpen((v) => !v)}
-                aria-label="Toggle calculator keypad"
-                className={`p-2 rounded-lg cursor-pointer transition shrink-0 ${
-                  keypadOpen
-                    ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
-                    : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                onClick={() => setKeypadOpen(true)}
+                className={`md:hidden w-full px-3.5 py-3 rounded-xl bg-[var(--bg-input-field)] border text-left flex items-center justify-between cursor-pointer transition ${
+                  keypadOpen ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-[var(--border-subtle)]'
                 }`}
               >
-                <Calculator className="w-4 h-4" />
+                <span className="text-xs font-semibold text-[var(--text-muted)]">Amount (tap for keypad)</span>
+                <span className="text-xl font-bold text-[var(--text-primary)] tabular-nums">
+                  {defaultCurrency}
+                  {txAmount || '0'}
+                </span>
               </button>
+              <div
+                className={`hidden md:flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border transition ${
+                  keypadOpen ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-[var(--border-subtle)]'
+                }`}
+              >
+                <span className="text-base font-bold text-[var(--text-muted)] shrink-0">{defaultCurrency}</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={txAmount}
+                  onChange={(e) => setTxAmount(e.target.value)}
+                  placeholder="0"
+                  aria-label="Amount"
+                  className="flex-1 min-w-0 bg-transparent text-xl font-bold text-[var(--text-primary)] tabular-nums outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setKeypadOpen((v) => !v)}
+                  aria-label="Toggle calculator keypad"
+                  className={`p-2 rounded-lg cursor-pointer transition shrink-0 ${
+                    keypadOpen
+                      ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                      : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Calculator className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -2902,12 +2961,15 @@ export function WebExpensesPanel({
                     : 'bg-rose-500 hover:bg-rose-400 text-white'
               }`}
             >
-              Save {txType}
+              {editingTxId ? `Update ${txType}` : `Save ${txType}`}
             </button>
           </div>
 
           {keypadOpen && (
-            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-header)] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div
+              data-amount-zone="true"
+              className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-header)] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+            >
               <AmountKeypad
                 value={txAmount}
                 currency={defaultCurrency}
