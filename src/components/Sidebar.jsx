@@ -671,7 +671,7 @@ export default function Sidebar({
     <aside
       className={`relative w-full shrink-0 h-full flex flex-col bg-transparent select-none ${
         hubMode === 'chats'
-          ? 'md:w-[360px] lg:w-[392px] xl:w-[420px] border-r border-[var(--glass-border)] glass-header'
+          ? 'md:w-[388px] lg:w-[408px] xl:w-[428px] border-r border-[var(--glass-border)] glass-header'
           : 'md:w-full md:border-r-0'
       }`}
     >
@@ -689,7 +689,7 @@ export default function Sidebar({
               : 'Local mode — click to connect Cloud'
           }
           aria-label={isCloudConnected ? 'Cloud synced' : 'Local mode'}
-          className="flex items-center gap-2 min-w-0 min-h-[38px] pr-1 rounded-xl hover:bg-[var(--bg-hover)]/60 transition cursor-pointer shrink-0"
+          className="flex items-center gap-1.5 min-w-0 min-h-[38px] pr-0.5 rounded-xl hover:bg-[var(--bg-hover)]/60 transition cursor-pointer shrink-0"
         >
           <img
             src={appLogoSrc}
@@ -700,8 +700,8 @@ export default function Sidebar({
             className={`text-sm font-bold text-[var(--text-primary)] leading-none tracking-tight truncate ${
               hubMode === 'chats'
                 ? hasPassword
-                  ? 'hidden xl:inline'
-                  : 'hidden min-[430px]:inline md:hidden xl:inline'
+                  ? 'hidden'
+                  : 'hidden min-[430px]:inline md:hidden'
                 : hasPassword
                   ? 'hidden sm:inline'
                   : 'hidden min-[400px]:inline'
@@ -724,7 +724,7 @@ export default function Sidebar({
           </span>
         </button>
 
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+        <div className="flex items-center gap-1 shrink-0 ml-auto">
           {/* Expanding Glass Capsule App Switcher (active = Icon + Label, inactive = compact Icon) */}
           <div
             role="tablist"
