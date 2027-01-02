@@ -2,6 +2,7 @@
 
 ## 1. Mandatory Web ↔ Android App Parity
 - **Every feature, bug fix, UX improvement, data field, or sync change made on Web (`src/`) MUST also be implemented on the React Native + Expo Android App (`mobile/`), and vice versa.**
+- **All-child-apps default:** When the user requests a UI/space/design change **without** naming a specific child app, apply it consistently across **ALL child apps (`Notes`, `Saves`, and `Spend`)** on both Web and Android.
 - **Only exception:** Native hardware-only capabilities that browsers cannot perform reliably (for example: Android fingerprint/face biometric unlock via `expo-local-authentication`, native lock-screen `AlarmManager` full-screen alarms, Android Share Sheet intent receiver).
 - **Mobile Web UX parity:** The mobile viewport (`< md`) of the website should match the Android app's UX structure, spacing, pills, cards, floating `+` button, and **`Notes | Saves | Spend`** movable top mode switcher (internal ID `'chats' | 'saves' | 'spend'`). Desktop (`md+`) stays optimized for a clean WhatsApp Web layout.
 

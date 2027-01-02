@@ -212,6 +212,15 @@ export default function HomeScreen() {
 
   const totalSmart = smartCounts.pending + smartCounts.reminders;
 
+  const totalDueCount = useMemo(
+    () =>
+      projects.reduce(
+        (sum, p) => sum + (!p.is_archived && !folderSet.has(p.id) ? p.due_count || 0 : 0),
+        0
+      ),
+    [projects, folderSet]
+  );
+
   const visibleInAllCount = useMemo(
     () =>
       projects.filter(
@@ -378,9 +387,9 @@ export default function HomeScreen() {
           borderColor: cardBorder !== palette.borderSubtle ? cardBorder : palette.glassBorder,
           borderWidth: 1,
         }}
-        className="mx-4 mb-2 rounded-2xl p-4"
+        className="mx-2.5 mb-1 rounded-2xl px-3 py-2"
       >
-        <View className="flex-row items-center gap-3">
+        <View className="flex-row items-center gap-2.5">
           <View
             style={{
               backgroundColor:
@@ -403,13 +412,13 @@ export default function HomeScreen() {
                 {hiddenProjSet.has(p.id) ? <EyeOff size={12} color={palette.textMuted} /> : null}
                 <Text
                   style={{ color: palette.textPrimary }}
-                  className="text-base font-bold flex-shrink"
+                  className="text-sm font-bold flex-shrink"
                   numberOfLines={1}
                 >
                   {p.name}
                 </Text>
               </View>
-              <View className="flex-row items-center gap-2 shrink-0">
+              <View className="flex-row items-center gap-1.5 shrink-0">
                 {p.last_message?.created_at ? (
                   <Text
                     style={{ color: timeColor, fontVariant: ['tabular-nums'] }}
@@ -426,12 +435,12 @@ export default function HomeScreen() {
                   hitSlop={10}
                   className="p-0.5"
                 >
-                  <MoreHorizontal size={16} color={palette.textMuted} />
+                  <MoreHorizontal size={15} color={palette.textMuted} />
                 </Pressable>
               </View>
             </View>
 
-            <View className="flex-row items-center justify-between gap-2 mt-1">
+            <View className="flex-row items-center justify-between gap-2 mt-0.5">
               {renderSubtitle(p)}
               {isFolder ? (
                 savedCount > 0 ? (
@@ -439,7 +448,7 @@ export default function HomeScreen() {
                     style={{
                       backgroundColor: isLight ? 'rgba(126,34,206,0.14)' : 'rgba(168,85,247,0.2)',
                     }}
-                    className="px-2 py-0.5 rounded-full items-center justify-center shrink-0"
+                    className="px-1.5 py-0.5 rounded-full items-center justify-center shrink-0"
                   >
                     <Text
                       style={{ color: isLight ? '#7E22CE' : '#C084FC', fontVariant: ['tabular-nums'] }}
@@ -454,7 +463,7 @@ export default function HomeScreen() {
                   style={{
                     backgroundColor: due > 0 ? '#F59E0B' : '#10B981',
                   }}
-                  className="min-w-[24px] h-[24px] px-2 rounded-full items-center justify-center shrink-0"
+                  className="min-w-[20px] h-[20px] px-1.5 rounded-full items-center justify-center shrink-0"
                 >
                   <Text
                     style={{
@@ -468,33 +477,6 @@ export default function HomeScreen() {
                 </View>
               ) : null}
             </View>
-
-            {!isFolder && total > 0 ? (
-              <View className="flex-row items-center gap-2 mt-2">
-                <View
-                  style={{ backgroundColor: isLight ? '#DDE4DD' : '#2F3632' }}
-                  className="flex-1 h-1.5 rounded-full overflow-hidden"
-                >
-                  <View
-                    style={{
-                      width: `${pct}%`,
-                      height: '100%',
-                      backgroundColor: progressColor,
-                      borderRadius: 99,
-                    }}
-                  />
-                </View>
-                <Text
-                  style={{
-                    color: isAllDone ? palette.fgEmerald : palette.textSecondary,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                  className="text-xs font-semibold"
-                >
-                  {done}/{total}
-                </Text>
-              </View>
-            ) : null}
           </View>
         </View>
       </Pressable>
@@ -1247,114 +1229,108 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* Notes Numbers-First Hero KPI Strip (matches Spend hierarchy) */}
-        <View className="px-4 pt-3 pb-2 gap-2">
-          <View className="flex-row gap-2">
-            <Pressable
-              onPress={() => openSmart('pending')}
-              style={{
-                flex: 1,
-                backgroundColor: isLight ? 'rgba(245,158,11,0.12)' : 'rgba(245,158,11,0.12)',
-                borderColor: 'rgba(245,158,11,0.28)',
-                borderWidth: 1,
-              }}
-              className="rounded-2xl p-2 items-center"
-            >
-              <Text style={{ color: isLight ? '#B45309' : '#FDE68A' }} className="text-xs font-semibold uppercase" numberOfLines={1}>
-                Pending
-              </Text>
-              <Text
-                style={{ color: isLight ? '#B45309' : '#FDE68A', fontVariant: ['tabular-nums'] }}
-                className="text-2xl font-extrabold mt-0.5"
+        {/* Compact Unified Notes Summary Card (reclaims vertical space so Threads lead — mirrors Spend!) */}
+        <View className="px-3 pt-2 pb-1">
+          <View
+            style={{
+              backgroundColor: palette.glassBg,
+              borderColor: palette.glassBorder,
+              borderWidth: 1,
+            }}
+            className="rounded-2xl overflow-hidden"
+          >
+            <View className="flex-row py-1.5">
+              <Pressable
+                onPress={() => openSmart('pending')}
+                className="flex-1 items-center px-1"
               >
-                {smartCounts.pending}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => openSmart('reminders')}
-              style={{
-                flex: 1,
-                backgroundColor: isLight ? 'rgba(14,165,233,0.1)' : 'rgba(14,165,233,0.12)',
-                borderColor: 'rgba(14,165,233,0.28)',
-                borderWidth: 1,
-              }}
-              className="rounded-2xl p-2 items-center"
-            >
-              <Text style={{ color: palette.fgSky }} className="text-xs font-semibold uppercase" numberOfLines={1}>
-                Remind
-              </Text>
-              <Text
-                style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
-                className="text-2xl font-extrabold mt-0.5"
-              >
-                {smartCounts.reminders}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setSelectedCat('all')}
-              style={{
-                flex: 1,
-                backgroundColor: getHubTabAccent('chats', hubTabColors, isLight).soft,
-                borderColor: getHubTabAccent('chats', hubTabColors, isLight).border,
-                borderWidth: 1,
-              }}
-              className="rounded-2xl p-2 items-center"
-            >
-              <Text
-                style={{ color: getHubTabAccent('chats', hubTabColors, isLight).fg }}
-                className="text-xs font-semibold uppercase"
-                numberOfLines={1}
-              >
-                Threads
-              </Text>
-              <Text
+                <Text style={{ color: palette.textMuted }} className="text-xs font-medium" numberOfLines={1}>
+                  Pending
+                </Text>
+                <Text
+                  style={{ color: isLight ? '#B45309' : '#FDE68A', fontVariant: ['tabular-nums'] }}
+                  className="text-sm font-extrabold mt-0.5"
+                >
+                  {smartCounts.pending}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openSmart('reminders')}
                 style={{
-                  color: getHubTabAccent('chats', hubTabColors, isLight).fg,
-                  fontVariant: ['tabular-nums'],
+                  borderLeftColor: palette.glassBorder,
+                  borderLeftWidth: 1,
+                  borderRightColor: palette.glassBorder,
+                  borderRightWidth: 1,
                 }}
-                className="text-2xl font-extrabold mt-0.5"
+                className="flex-1 items-center px-1"
               >
-                {activeProjects.length}
-              </Text>
-            </Pressable>
-          </View>
-          <View className="flex-row gap-2">
-            <Pressable
-              onPress={() => openSmart('starred')}
+                <Text style={{ color: palette.textMuted }} className="text-xs font-medium" numberOfLines={1}>
+                  Remind
+                </Text>
+                <Text
+                  style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
+                  className="text-sm font-extrabold mt-0.5"
+                >
+                  {smartCounts.reminders}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openSmart('pending')}
+                className="flex-1 items-center px-1"
+              >
+                <Text style={{ color: palette.textMuted }} className="text-xs font-medium" numberOfLines={1}>
+                  Due
+                </Text>
+                <Text
+                  style={{
+                    color: totalDueCount > 0 ? palette.fgRose : palette.textPrimary,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                  className="text-sm font-extrabold mt-0.5"
+                >
+                  {totalDueCount}
+                </Text>
+              </Pressable>
+            </View>
+            <View
               style={{
-                flex: 1,
-                backgroundColor: palette.glassBg,
-                borderColor: palette.glassBorder,
-                borderWidth: 1,
+                borderTopColor: palette.glassBorder,
+                borderTopWidth: 1,
+                backgroundColor: isLight ? 'rgba(0,0,0,0.03)' : 'rgba(0,0,0,0.16)',
               }}
-              className="flex-row items-center justify-center gap-1.5 py-1.5 px-3 rounded-full"
+              className="flex-row"
             >
-              <Star size={13} color="#EAB308" />
-              <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
-                Starred
-              </Text>
-              <Text style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
-                {smartCounts.starred}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => openSmart('voice')}
-              style={{
-                flex: 1,
-                backgroundColor: palette.glassBg,
-                borderColor: palette.glassBorder,
-                borderWidth: 1,
-              }}
-              className="flex-row items-center justify-center gap-1.5 py-1.5 px-3 rounded-full"
-            >
-              <Mic size={13} color={palette.fgEmerald} />
-              <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
-                Voice
-              </Text>
-              <Text style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
-                {smartCounts.voice}
-              </Text>
-            </Pressable>
+              <Pressable
+                onPress={() => openSmart('starred')}
+                style={{
+                  flex: 1,
+                  borderRightColor: palette.glassBorder,
+                  borderRightWidth: 1,
+                }}
+                className="flex-row items-center justify-center gap-1.5 py-1.5 px-2"
+              >
+                <Star size={13} color="#EAB308" />
+                <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
+                  Starred
+                </Text>
+                <Text style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
+                  {smartCounts.starred}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openSmart('voice')}
+                style={{ flex: 1 }}
+                className="flex-row items-center justify-center gap-1.5 py-1.5 px-2"
+              >
+                <Mic size={13} color={palette.fgEmerald} />
+                <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
+                  Voice
+                </Text>
+                <Text style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
+                  {smartCounts.voice}
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </View>
 

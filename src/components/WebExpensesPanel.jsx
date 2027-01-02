@@ -1729,9 +1729,9 @@ export function WebExpensesPanel({
                         className="rounded-2xl glass-card overflow-hidden"
                       >
                         {/* Day Header: Date + Weekday + Month.Year | + Note | Income | Expense */}
-                        <div className="flex items-center justify-between px-4 py-2 bg-[var(--glass-bg-elevated)] border-b border-[var(--glass-border)] gap-2">
+                        <div className="flex items-center justify-between px-3 py-1.5 bg-[var(--glass-bg-elevated)] border-b border-[var(--glass-border)] gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-base font-extrabold text-[var(--text-primary)] tabular-nums leading-none">
+                            <span className="text-sm font-extrabold text-[var(--text-primary)] tabular-nums leading-none">
                               {hdr.dayStr}
                             </span>
                             <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${badgeCls}`}>
@@ -1819,7 +1819,7 @@ export function WebExpensesPanel({
                             <div
                               key={item.id}
                               onClick={!item.fromMessageId ? () => openEditTxModal(item) : undefined}
-                              className={`flex items-center gap-2.5 px-3 py-2 ${
+                              className={`flex items-center gap-2 px-3 py-1.5 ${
                                 idx < items.length - 1 ? 'border-b border-[var(--border-subtle)]/60' : ''
                               } ${!item.fromMessageId ? 'hover:bg-[var(--bg-hover)]/60 cursor-pointer transition group' : ''}`}
                             >
@@ -1843,7 +1843,7 @@ export function WebExpensesPanel({
                                 )}
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
-                                <span className={`text-base font-bold tabular-nums ${amtClass}`}>
+                                <span className={`text-sm font-bold tabular-nums ${amtClass}`}>
                                   {formatMoney(item.amount, item.currency)}
                                 </span>
                                 {!item.fromMessageId && (
