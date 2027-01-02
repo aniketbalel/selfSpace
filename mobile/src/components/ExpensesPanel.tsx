@@ -44,6 +44,10 @@ import {
 import type { ThemePalette } from '../lib/constants';
 import { uuid } from '../lib/helpers';
 import {
+  parseBackupPayload,
+  shareSingleBackup,
+} from '../lib/backup';
+import {
   buildMoneyCsvExport,
   buildMoneyImportPlan,
   computeSpendStats,
@@ -1124,6 +1128,64 @@ export function ExpensesPanel({
     onToast(msg);
   }
 
+  async function handleBackupSpendJson() {
+    try {
+      const fn = await shareSingleBackup('spend', {
+        projects,
+        categories: [],
+        messages,
+        folderProjectIds: [],
+        linkMeta: {},
+        expenses,
+        moneyAccounts,
+        moneyAccountGroups,
+        customMoneyCategories,
+        moneySubcategories,
+        moneyTags,
+        defaultCurrency,
+      });
+      setImportError('');
+      setImportNotice(`Backup ready: ${fn}`);
+      onToast(`Backup ready: ${fn}`);
+    } catch (err: any) {
+      onToast(String(err?.message || 'Spend backup failed'));
+    }
+  }
+
+  async function handleRestoreSpendJson() {
+    setImportError('');
+    setImportNotice('');
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/*'],
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled || !res.assets?.length) return;
+      const text = await FileSystem.readAsStringAsync(res.assets[0].uri);
+      const parsed = parseBackupPayload(text);
+      if (parsed.scope !== 'spend' && parsed.scope !== 'all') {
+        setImportError(`This is a "${parsed.scope}" backup. Use Global Settings → Backups to restore it.`);
+        return;
+      }
+      const sp = parsed.data?.spend;
+      if (!sp) {
+        setImportError('No Spend data found in this backup file.');
+        return;
+      }
+      if (Array.isArray(sp.expenses)) await onSaveExpenses(sp.expenses);
+      if (Array.isArray(sp.moneyAccounts)) await onSaveAccounts(sp.moneyAccounts);
+      if (Array.isArray(sp.moneyAccountGroups)) await onSaveAccountGroups(sp.moneyAccountGroups);
+      if (Array.isArray(sp.customMoneyCategories)) await onSaveCustomCategories(sp.customMoneyCategories);
+      if (Array.isArray(sp.moneyTags)) await onSaveMoneyTags(sp.moneyTags);
+      if (sp.defaultCurrency) await onSaveDefaultCurrency(sp.defaultCurrency);
+      const msg = `Restored Spend backup (${(sp.expenses || []).length} tx)`;
+      setImportNotice(msg);
+      onToast(msg);
+    } catch (err: any) {
+      setImportError(String(err?.message || 'Invalid Spend backup file.'));
+    }
+  }
+
   async function handleExportCsv() {
     try {
       const csv = buildMoneyCsvExport(expenses, moneyAccounts, customMoneyCategories, defaultCurrency);
@@ -2130,10 +2192,10 @@ export function ExpensesPanel({
                 <FileSpreadsheet size={18} color={palette.fgEmerald} />
                 <View className="flex-1">
                   <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-                    Import Excel / CSV (Money Manager)
+                    Spend Backup &amp; Excel / CSV (Spend Only)
                   </Text>
                   <Text style={{ color: palette.textMuted }} className="text-[10.5px]">
-                    Auto-creates accounts, categories &amp; #tags. Subcategory is skipped.
+                    Backup/restore Spend (.json) or import/export Excel &amp; CSV. Subcategory skipped.
                   </Text>
                 </View>
               </View>
@@ -2173,6 +2235,34 @@ export function ExpensesPanel({
                 >
                   <ScanLine size={14} color="#F59E0B" />
                   <Text style={{ color: isLight ? '#B45309' : '#FBBF24' }} className="text-xs font-bold">Scan</Text>
+                </Pressable>
+              </View>
+              <View style={{ borderTopColor: palette.borderSubtle, borderTopWidth: 1 }} className="pt-2 flex-row gap-2">
+                <Pressable
+                  onPress={handleBackupSpendJson}
+                  style={{
+                    backgroundColor: palette.bgHeader,
+                    borderColor: 'rgba(245,158,11,0.38)',
+                    borderWidth: 1,
+                    flex: 1,
+                  }}
+                  className="flex-row items-center justify-center gap-1.5 py-2 rounded-xl"
+                >
+                  <Download size={13} color={palette.fgAmber} />
+                  <Text style={{ color: palette.fgAmber }} className="text-[11px] font-bold">Backup Spend (.json)</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleRestoreSpendJson}
+                  style={{
+                    backgroundColor: palette.bgHeader,
+                    borderColor: 'rgba(56,189,248,0.38)',
+                    borderWidth: 1,
+                    flex: 1,
+                  }}
+                  className="flex-row items-center justify-center gap-1.5 py-2 rounded-xl"
+                >
+                  <Upload size={13} color={palette.fgSky} />
+                  <Text style={{ color: palette.fgSky }} className="text-[11px] font-bold">Restore Spend (.json)</Text>
                 </Pressable>
               </View>
             </View>
@@ -2566,15 +2656,15 @@ export function ExpensesPanel({
         ) : null}
       </ScrollView>
 
-      {/* Single Floating + Button (Transactions tab only) */}
-      {spendTab === 'transactions' ? (
+      {/* Single Floating + Button (Transactions, Stats & Accounts tabs) */}
+      {spendTab !== 'more' ? (
         <Pressable
           onPress={() => openAddModal('expense')}
           accessibilityLabel="Add transaction"
           style={({ pressed }) => ({
             position: 'absolute',
             right: 18,
-            bottom: Math.max(bottomInset, 8) + 64,
+            bottom: Math.max(bottomInset, 8) + 66,
             width: 54,
             height: 54,
             borderRadius: 16,
@@ -2582,7 +2672,12 @@ export function ExpensesPanel({
             alignItems: 'center',
             justifyContent: 'center',
             transform: [{ scale: pressed ? 0.94 : 1 }],
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
             elevation: 7,
+            zIndex: 30,
           })}
         >
           <Plus size={25} color="#1C1917" strokeWidth={2.5} />

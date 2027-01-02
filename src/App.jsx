@@ -39,6 +39,15 @@ import {
   saveCloudSnapshotCache,
 } from './lib/cloudCache.js';
 import {
+  buildScopedBackup,
+  getBackupFilename,
+  isWeeklyBackupDue,
+  parseBackupPayload,
+  readBackupPrefs,
+  saveBackupPrefs,
+  triggerJsonDownload,
+} from './lib/backup.js';
+import {
   deriveEncryptionKey,
   generateHexSalt,
   hashPassword,
@@ -2291,22 +2300,167 @@ export default function App() {
     clearLockedWorkspaceState();
   };
 
+  const getBackupStateSnapshot = useCallback(async () => {
+    let rawMsgs = messages;
+    try {
+      const store = manager.getStore();
+      if (typeof store.getAllMessages === 'function') {
+        const fetched = await store.getAllMessages();
+        if (Array.isArray(fetched)) rawMsgs = fetched;
+      } else if (Array.isArray(allMessagesMetaRef.current) && allMessagesMetaRef.current.length > 0) {
+        rawMsgs = allMessagesMetaRef.current;
+      }
+    } catch {
+      // fall back to in-memory messages
+    }
+    const wp = wallpaperPrefsRef.current || wallpaperPrefs;
+    return {
+      projects,
+      categories,
+      messages: rawMsgs,
+      folderProjectIds: wp.folderProjectIds || [],
+      linkMeta: wp.linkMeta || {},
+      expenses: wp.expenses || [],
+      moneyAccounts: wp.moneyAccounts || [],
+      moneyAccountGroups: wp.moneyAccountGroups || [],
+      customMoneyCategories: wp.customMoneyCategories || [],
+      moneySubcategories: wp.moneySubcategories || {},
+      moneyTags: wp.moneyTags || [],
+      defaultCurrency: wp.defaultCurrency || '₹',
+      customStickers: stickers.filter((s) => !s.is_builtin),
+    };
+  }, [manager, projects, categories, messages, wallpaperPrefs, stickers]);
+
+  const handleExportScopedBackup = useCallback(
+    async (scope = 'all') => {
+      const snap = await getBackupStateSnapshot();
+      const payload = buildScopedBackup(scope, snap);
+      const filename = getBackupFilename(scope);
+      triggerJsonDownload(filename, payload);
+      return filename;
+    },
+    [getBackupStateSnapshot]
+  );
+
+  const handleBackupAllThreeNow = useCallback(async () => {
+    const snap = await getBackupStateSnapshot();
+    const now = new Date();
+    const files = [];
+    for (const scope of ['notes', 'saves', 'spend']) {
+      const payload = buildScopedBackup(scope, snap, now);
+      const filename = getBackupFilename(scope, now);
+      triggerJsonDownload(filename, payload);
+      files.push(filename);
+    }
+    const prefs = readBackupPrefs();
+    saveBackupPrefs({ ...prefs, lastBackupAt: now.toISOString() });
+    return files;
+  }, [getBackupStateSnapshot]);
+
   const handleExportBackup = async () => {
-    const data = await manager.getStore().getRawExportData();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `taskchat-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await handleExportScopedBackup('all');
+  };
+
+  const handleImportScopedBackup = async (rawJson) => {
+    const parsed = parseBackupPayload(rawJson);
+    const wp = wallpaperPrefsRef.current || wallpaperPrefs;
+    const isCloud = manager.isConnectedToCloud();
+
+    // Legacy full JSON backup
+    if (parsed.isLegacy) {
+      if (isCloud) {
+        throw new Error('Legacy full backup restore is only available in Local Mode. Use Spend backup for Cloud.');
+      }
+      await manager.getLocalStore().importRawBackup(parsed.data);
+      await loadWorkspace();
+      await refreshMessages();
+      return parsed;
+    }
+
+    // Spend backup works in BOTH Local & Cloud mode!
+    if ((parsed.scope === 'spend' || parsed.scope === 'all') && parsed.data?.spend) {
+      const sp = parsed.data.spend;
+      await handleSaveWallpaperPrefs({
+        ...wp,
+        expenses: Array.isArray(sp.expenses) ? sp.expenses : wp.expenses,
+        moneyAccounts: Array.isArray(sp.moneyAccounts) ? sp.moneyAccounts : wp.moneyAccounts,
+        moneyAccountGroups: Array.isArray(sp.moneyAccountGroups) ? sp.moneyAccountGroups : wp.moneyAccountGroups,
+        customMoneyCategories: Array.isArray(sp.customMoneyCategories)
+          ? sp.customMoneyCategories
+          : wp.customMoneyCategories,
+        moneySubcategories:
+          sp.moneySubcategories && typeof sp.moneySubcategories === 'object'
+            ? sp.moneySubcategories
+            : wp.moneySubcategories,
+        moneyTags: Array.isArray(sp.moneyTags) ? sp.moneyTags : wp.moneyTags,
+        defaultCurrency: sp.defaultCurrency || wp.defaultCurrency || '₹',
+      });
+    }
+
+    // Saves linkMeta & folderProjectIds metadata
+    if ((parsed.scope === 'saves' || parsed.scope === 'all') && parsed.data?.saves) {
+      const sv = parsed.data.saves;
+      const mergedFolderIds = Array.from(
+        new Set([...(wp.folderProjectIds || []), ...(Array.isArray(sv.folderProjectIds) ? sv.folderProjectIds : [])])
+      );
+      await handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        folderProjectIds: mergedFolderIds,
+        linkMeta: { ...(wp.linkMeta || {}), ...(sv.linkMeta || {}) },
+      });
+    }
+
+    // Local store import for Notes / Saves entities
+    if (!isCloud && (parsed.scope === 'notes' || parsed.scope === 'saves' || parsed.scope === 'all')) {
+      const existingRaw = await manager.getLocalStore().getRawExportData();
+      const notesData = parsed.data?.notes || {};
+      const savesData = parsed.data?.saves || {};
+      const mergeById = (prev = [], next = []) => {
+        const map = new Map();
+        for (const it of Array.isArray(prev) ? prev : []) if (it?.id) map.set(it.id, it);
+        for (const it of Array.isArray(next) ? next : []) if (it?.id) map.set(it.id, it);
+        return Array.from(map.values());
+      };
+      const merged = {
+        ...existingRaw,
+        categories:
+          parsed.scope === 'notes' || parsed.scope === 'all'
+            ? mergeById(existingRaw.categories, notesData.categories)
+            : existingRaw.categories,
+        projects: mergeById(existingRaw.projects, [
+          ...(Array.isArray(notesData.projects) ? notesData.projects : []),
+          ...(Array.isArray(savesData.folders) ? savesData.folders : []),
+        ]),
+        messages: mergeById(existingRaw.messages, [
+          ...(Array.isArray(notesData.messages) ? notesData.messages : []),
+          ...(Array.isArray(savesData.messages) ? savesData.messages : []),
+        ]),
+      };
+      await manager.getLocalStore().importRawBackup(merged);
+      await loadWorkspace();
+      await refreshMessages();
+    } else if (isCloud && (parsed.scope === 'notes' || parsed.scope === 'saves')) {
+      if (parsed.scope === 'notes') {
+        throw new Error('Notes restore is supported in Local Mode. Spend backup can be restored anytime.');
+      }
+    }
+
+    return parsed;
   };
 
   const handleImportBackup = async (json) => {
-    await manager.getLocalStore().importRawBackup(json);
-    await loadWorkspace();
-    await refreshMessages();
+    await handleImportScopedBackup(json);
   };
+
+  // Weekly auto-backup check on web when enabled
+  const weeklyCheckRanRef = useRef(false);
+  useEffect(() => {
+    if (!unlocked || weeklyCheckRanRef.current || projects.length === 0) return;
+    const prefs = readBackupPrefs();
+    if (!prefs.enabled || !isWeeklyBackupDue(prefs.lastBackupAt)) return;
+    weeklyCheckRanRef.current = true;
+    handleBackupAllThreeNow().catch(() => {});
+  }, [unlocked, projects.length, handleBackupAllThreeNow]);
 
   const handleResetLocalData = async () => {
     if (!window.confirm('Clear all local browser tasks, voice notes, and categories?')) return;
@@ -2646,7 +2800,10 @@ export default function App() {
           onRemovePassword={handleRemovePassword}
           onLockNow={handleLockNow}
           onExportBackup={handleExportBackup}
+          onExportScopedBackup={handleExportScopedBackup}
+          onBackupAllThreeNow={handleBackupAllThreeNow}
           onImportBackup={handleImportBackup}
+          onImportScopedBackup={handleImportScopedBackup}
           onResetLocalData={handleResetLocalData}
           onClose={() => setShowSettingsModal(false)}
         />

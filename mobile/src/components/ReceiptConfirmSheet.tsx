@@ -52,6 +52,7 @@ interface AboutMoneySpendBodyProps {
   moneyTags: string[];
   expenses: ExpenseEntry[];
   onChange: (patch: Partial<AboutMoneyDraft>) => void;
+  onAddNewCategory?: (label: string, kind: 'expense' | 'income') => string | null;
   onAddNewTag?: (tag: string) => void;
   onUndoOrCancel: () => void;
   onDoneOrSave: () => void;
@@ -74,6 +75,7 @@ export function AboutMoneySpendBody({
   moneyTags,
   expenses,
   onChange,
+  onAddNewCategory,
   onAddNewTag,
   onUndoOrCancel,
   onDoneOrSave,
@@ -85,6 +87,8 @@ export function AboutMoneySpendBody({
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
   const [newTagDraft, setNewTagDraft] = useState('');
+  const [addingCat, setAddingCat] = useState(false);
+  const [newCatDraft, setNewCatDraft] = useState('');
 
   const categories = useMemo(
     () => getAllMoneyCategories(customMoneyCategories, draft.type === 'income' ? 'income' : 'expense'),
@@ -116,6 +120,15 @@ export function AboutMoneySpendBody({
     onChange({ tags: nextTags });
   }
 
+  function commitNewCategory() {
+    const clean = newCatDraft.trim().slice(0, 28);
+    setNewCatDraft('');
+    setAddingCat(false);
+    if (!clean || !onAddNewCategory) return;
+    const newId = onAddNewCategory(clean, draft.type === 'income' ? 'income' : 'expense');
+    if (newId) onChange({ category: newId });
+  }
+
   function commitNewTag() {
     const clean = newTagDraft.trim().replace(/^#+/, '').trim().slice(0, 28);
     setNewTagDraft('');
@@ -134,24 +147,8 @@ export function AboutMoneySpendBody({
 
   return (
     <View className="gap-3.5">
-      {scanning ? (
-        <View
-          style={{
-            backgroundColor: 'rgba(245,158,11,0.14)',
-            borderColor: 'rgba(245,158,11,0.4)',
-            borderWidth: 1,
-          }}
-          className="flex-row items-center gap-2 px-3 py-2 rounded-xl"
-        >
-          <ActivityIndicator size="small" color="#F59E0B" />
-          <Text style={{ color: palette.fgAmber }} className="text-xs font-semibold">
-            Scanning payment receipt…
-          </Text>
-        </View>
-      ) : null}
-
-      {/* Hero Row: Thumbnail + "Added to SelfSpace" + Large Amount + Payee */}
-      <View className="flex-row items-start gap-3">
+      {/* Hero Row: Thumbnail + (Scanning OR "Added to SelfSpace" + Large Amount + Payee) */}
+      <View className="flex-row items-center gap-3">
         {thumbnailUri ? (
           <Image
             source={{ uri: thumbnailUri }}
@@ -167,6 +164,19 @@ export function AboutMoneySpendBody({
           />
         ) : null}
 
+        {scanning ? (
+          <View className="flex-1 min-w-0 flex-row items-center justify-between gap-2">
+            <View className="flex-1 min-w-0 gap-1">
+              <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
+                Reading the receipt
+              </Text>
+              <Text style={{ color: palette.textSecondary }} className="text-xs leading-4">
+                Pick a category now if you know it.
+              </Text>
+            </View>
+            <ActivityIndicator size="small" color={palette.textSecondary} />
+          </View>
+        ) : (
         <View className="flex-1 min-w-0 gap-0.5">
           <View className="flex-row items-center justify-between gap-2 flex-wrap">
             <Text
@@ -236,6 +246,7 @@ export function AboutMoneySpendBody({
             {draft.tags.length > 0 ? ` · ${draft.tags.map((t) => `#${t}`).join(' ')}` : ''}
           </Text>
         </View>
+        )}
       </View>
 
       {keypadOpen ? (
@@ -327,6 +338,44 @@ export function AboutMoneySpendBody({
                 </Pressable>
               );
             })}
+            {onAddNewCategory ? (
+              addingCat ? (
+                <TextInput
+                  value={newCatDraft}
+                  onChangeText={setNewCatDraft}
+                  onSubmitEditing={commitNewCategory}
+                  onBlur={commitNewCategory}
+                  placeholder="Category name"
+                  placeholderTextColor={palette.textMuted}
+                  autoFocus
+                  returnKeyType="done"
+                  style={{
+                    backgroundColor: palette.bgInputField,
+                    color: palette.textPrimary,
+                    borderColor: palette.accent,
+                    borderWidth: 1,
+                    minWidth: 112,
+                  }}
+                  className="px-3 py-1.5 rounded-2xl text-xs font-semibold"
+                />
+              ) : (
+                <Pressable
+                  onPress={() => setAddingCat(true)}
+                  style={{
+                    backgroundColor: palette.bgHover,
+                    borderColor: palette.borderSubtle,
+                    borderWidth: 1,
+                    borderStyle: 'dashed',
+                  }}
+                  className="flex-row items-center gap-1 px-3 py-2 rounded-2xl"
+                >
+                  <Plus size={13} color={palette.textPrimary} />
+                  <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
+                    New
+                  </Text>
+                </Pressable>
+              )
+            ) : null}
           </View>
         </ScrollView>
       </View>
@@ -497,7 +546,7 @@ export function ReceiptConfirmSheet({
         </Pressable>
       }
     >
-      <ScrollView className="p-4" keyboardShouldPersistTaps="handled">
+      <ScrollView className="p-4" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
         <AboutMoneySpendBody {...bodyProps} />
         <View className="h-4" />
       </ScrollView>

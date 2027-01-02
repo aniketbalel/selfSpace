@@ -177,9 +177,10 @@ export function WebSavesBoard({
 
   if (!activeFolderId) {
     return (
+      <div className="relative flex-1 flex flex-col min-h-0 bg-[var(--bg-app)] md:bg-[var(--bg-sidebar)]">
       <div
         onScroll={onScroll}
-        className="flex-1 overflow-y-auto bg-[var(--bg-app)] md:bg-[var(--bg-sidebar)] p-3 pb-24 space-y-3"
+        className="flex-1 overflow-y-auto p-3 pb-24 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -442,6 +443,16 @@ export function WebSavesBoard({
             )}
           </div>
         )}
+      </div>
+      <button
+        type="button"
+        onClick={() => onAddFolder?.()}
+        aria-label="New save folder"
+        title="New Save Folder"
+        className="md:hidden absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-2xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-white shadow-xl flex items-center justify-center transition cursor-pointer"
+      >
+        <Plus className="w-6 h-6 stroke-[2.5]" />
+      </button>
       </div>
     );
   }

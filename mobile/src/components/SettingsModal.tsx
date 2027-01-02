@@ -21,6 +21,7 @@ import {
   Cloud,
   Download,
   Fingerprint,
+  FolderOpen,
   HardDrive,
   Layers,
   Lock,
@@ -38,6 +39,19 @@ import {
 import { ThemedBottomSheet, ThemedConfirmModal } from './ThemedSheet';
 import { useTaskChat } from '../context/TaskChatContext';
 import { APP_VERSION } from '../lib/constants';
+import {
+  formatBackupStatusText,
+  isWeeklyBackupDue,
+  parseBackupPayload,
+  pickBackupFolderSaf,
+  readBackupPrefs,
+  saveBackupPrefs,
+  shareSingleBackup,
+  writeSeparateBackupsToFolder,
+  type BackupPrefs,
+  type BackupScope,
+  type BackupWorkspaceState,
+} from '../lib/backup';
 import {
   HUB_TAB_IDS,
   HUB_TABS_META,
@@ -84,6 +98,23 @@ export function SettingsModal({
     saveHubNavPrefs,
     defaultCurrency,
     saveDefaultCurrency,
+    projects,
+    categories,
+    allMessages,
+    folderProjectIds,
+    linkMeta,
+    expenses,
+    moneyAccounts,
+    moneyAccountGroups,
+    customMoneyCategories,
+    moneySubcategories,
+    moneyTags,
+    saveExpenses,
+    saveMoneyAccounts,
+    saveMoneyAccountGroups,
+    saveCustomMoneyCategories,
+    saveMoneySubcategories,
+    saveMoneyTags,
     biometricEnabled,
     setBiometricEnabled,
     setThemeMode,
@@ -112,6 +143,13 @@ export function SettingsModal({
   const [hint, setHint] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
+  const [backupPrefs, setBackupPrefs] = useState<BackupPrefs>({
+    enabled: false,
+    folderUri: null,
+    folderName: '',
+    lastBackupAt: null,
+  });
+  const [backupBusy, setBackupBusy] = useState(false);
 
   const customStickers = stickers.filter((s) => !s.is_builtin);
 
@@ -128,9 +166,39 @@ export function SettingsModal({
     setOverlayInfo(ov);
   }
 
+  function getBackupState(): BackupWorkspaceState {
+    return {
+      projects,
+      categories,
+      messages: allMessages,
+      folderProjectIds,
+      linkMeta,
+      expenses,
+      moneyAccounts,
+      moneyAccountGroups,
+      customMoneyCategories,
+      moneySubcategories,
+      moneyTags,
+      defaultCurrency,
+    };
+  }
+
   useEffect(() => {
     if (!visible) return;
     refreshPermissions();
+    readBackupPrefs().then((prefs) => {
+      setBackupPrefs(prefs);
+      if (prefs.enabled && prefs.folderUri && isWeeklyBackupDue(prefs.lastBackupAt)) {
+        writeSeparateBackupsToFolder(prefs.folderUri, getBackupState())
+          .then(async (files) => {
+            const next = { ...prefs, lastBackupAt: new Date().toISOString() };
+            await saveBackupPrefs(next);
+            setBackupPrefs(next);
+            toast(`Weekly backup saved (${files.length} files)`);
+          })
+          .catch(() => {});
+      }
+    });
     setUsername(authRecord?.username || 'admin');
     setHint(authRecord?.hint || '');
     const sub = AppState.addEventListener('change', (state) => {
@@ -139,19 +207,56 @@ export function SettingsModal({
     return () => sub.remove();
   }, [visible, authRecord?.username, authRecord?.hint]);
 
-  async function handleExport() {
+  async function handleExportScoped(scope: BackupScope) {
     try {
-      const data = await getRawExportData();
-      const dest = `${FileSystem.cacheDirectory || FileSystem.documentDirectory}selfspace-backup.json`;
-      await FileSystem.writeAsStringAsync(dest, JSON.stringify(data, null, 2));
-      const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync(dest, { mimeType: 'application/json' });
-      } else {
-        toast('Backup exported to cache');
-      }
+      setBackupBusy(true);
+      const fn = await shareSingleBackup(scope, getBackupState());
+      toast(`Backup ready: ${fn}`);
     } catch (err: any) {
-      toast(String(err?.message || 'Export failed'));
+      toast(String(err?.message || 'Backup failed'));
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handlePickFolder() {
+    try {
+      const picked = await pickBackupFolderSaf();
+      if (!picked) return;
+      const next: BackupPrefs = { ...backupPrefs, folderUri: picked.uri, folderName: picked.name };
+      await saveBackupPrefs(next);
+      setBackupPrefs(next);
+      toast(`Backup folder set: ${picked.name}`);
+    } catch (err: any) {
+      toast(String(err?.message || 'Could not select folder'));
+    }
+  }
+
+  async function handleBackupAllThreeNow() {
+    try {
+      setBackupBusy(true);
+      let folderUri = backupPrefs.folderUri;
+      let folderName = backupPrefs.folderName;
+      if (!folderUri) {
+        const picked = await pickBackupFolderSaf();
+        if (!picked) return;
+        folderUri = picked.uri;
+        folderName = picked.name;
+      }
+      const files = await writeSeparateBackupsToFolder(folderUri, getBackupState());
+      const next: BackupPrefs = {
+        ...backupPrefs,
+        folderUri,
+        folderName,
+        lastBackupAt: new Date().toISOString(),
+      };
+      await saveBackupPrefs(next);
+      setBackupPrefs(next);
+      toast(`Saved ${files.length} backups to ${folderName || 'folder'}`);
+    } catch (err: any) {
+      toast(String(err?.message || 'Folder backup failed'));
+    } finally {
+      setBackupBusy(false);
     }
   }
 
@@ -163,9 +268,59 @@ export function SettingsModal({
       });
       if (res.canceled || !res.assets?.length) return;
       const content = await FileSystem.readAsStringAsync(res.assets[0].uri);
-      const parsed = JSON.parse(content);
-      await importRawBackup(parsed);
-      toast('Backup imported');
+      const parsed = parseBackupPayload(content);
+
+      if (parsed.isLegacy) {
+        if (isCloud) {
+          toast('Legacy backup restore is only in Local Mode');
+          return;
+        }
+        await importRawBackup(parsed.data);
+        toast('Full backup restored');
+        return;
+      }
+
+      if ((parsed.scope === 'spend' || parsed.scope === 'all') && parsed.data?.spend) {
+        const sp = parsed.data.spend;
+        if (Array.isArray(sp.expenses)) await saveExpenses(sp.expenses);
+        if (Array.isArray(sp.moneyAccounts)) await saveMoneyAccounts(sp.moneyAccounts);
+        if (Array.isArray(sp.moneyAccountGroups)) await saveMoneyAccountGroups(sp.moneyAccountGroups);
+        if (Array.isArray(sp.customMoneyCategories)) await saveCustomMoneyCategories(sp.customMoneyCategories);
+        if (sp.moneySubcategories && typeof sp.moneySubcategories === 'object') {
+          await saveMoneySubcategories(sp.moneySubcategories);
+        }
+        if (Array.isArray(sp.moneyTags)) await saveMoneyTags(sp.moneyTags);
+        if (sp.defaultCurrency) await saveDefaultCurrency(sp.defaultCurrency);
+      }
+
+      if (!isCloud && (parsed.scope === 'notes' || parsed.scope === 'saves' || parsed.scope === 'all')) {
+        const existingRaw = await getRawExportData();
+        const notesData = parsed.data?.notes || {};
+        const savesData = parsed.data?.saves || {};
+        const mergeById = (prev: any[] = [], next: any[] = []) => {
+          const map = new Map();
+          for (const it of Array.isArray(prev) ? prev : []) if (it?.id) map.set(it.id, it);
+          for (const it of Array.isArray(next) ? next : []) if (it?.id) map.set(it.id, it);
+          return Array.from(map.values());
+        };
+        await importRawBackup({
+          ...existingRaw,
+          categories:
+            parsed.scope === 'notes' || parsed.scope === 'all'
+              ? mergeById(existingRaw.categories, notesData.categories)
+              : existingRaw.categories,
+          projects: mergeById(existingRaw.projects, [
+            ...(Array.isArray(notesData.projects) ? notesData.projects : []),
+            ...(Array.isArray(savesData.folders) ? savesData.folders : []),
+          ]),
+          messages: mergeById(existingRaw.messages, [
+            ...(Array.isArray(notesData.messages) ? notesData.messages : []),
+            ...(Array.isArray(savesData.messages) ? savesData.messages : []),
+          ]),
+        });
+      }
+
+      toast(`Restored ${parsed.scope.toUpperCase()} backup`);
     } catch (err: any) {
       toast(String(err?.message || 'Import failed'));
     }
@@ -839,30 +994,121 @@ export function SettingsModal({
               </View>
             ) : null}
 
-            {/* Backup & Local reset */}
-            <View className="flex-row gap-2 mb-4">
-              <Pressable
-                onPress={handleExport}
-                style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
-                className="flex-1 flex-row items-center justify-center gap-2 py-3 rounded-xl"
-              >
-                <Download size={16} color={palette.accent} />
-                <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-                  Export JSON
-                </Text>
-              </Pressable>
-              {!isCloud ? (
+            {/* Backups & Weekly Auto-Backup */}
+            <View
+              style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
+              className="rounded-2xl p-3 gap-2.5 mb-4"
+            >
+              <View className="flex-row items-center justify-between gap-2">
+                <View className="flex-1 min-w-0">
+                  <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
+                    Backups &amp; Weekly Auto-Backup
+                  </Text>
+                  <Text style={{ color: palette.textMuted }} className="text-[10.5px]">
+                    Format: .json (separate Notes, Saves &amp; Spend)
+                  </Text>
+                </View>
                 <Pressable
                   onPress={handleImport}
-                  style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
-                  className="flex-1 flex-row items-center justify-center gap-2 py-3 rounded-xl"
+                  style={{ backgroundColor: palette.bgHover, borderColor: palette.borderSubtle, borderWidth: 1 }}
+                  className="flex-row items-center gap-1 px-2.5 py-1.5 rounded-xl"
                 >
-                  <Upload size={16} color="#0ea5e9" />
-                  <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-                    Import JSON
+                  <Upload size={13} color={palette.fgSky} />
+                  <Text style={{ color: palette.fgSky }} className="text-[11px] font-bold">
+                    Restore
                   </Text>
                 </Pressable>
-              ) : null}
+              </View>
+
+              <View className="flex-row gap-1.5">
+                {(
+                  [
+                    { id: 'notes', label: 'Notes', color: palette.fgEmerald },
+                    { id: 'saves', label: 'Saves', color: palette.fgSky },
+                    { id: 'spend', label: 'Spend', color: palette.fgAmber },
+                    { id: 'all', label: 'All', color: palette.textPrimary },
+                  ] as const
+                ).map((b) => (
+                  <Pressable
+                    key={b.id}
+                    disabled={backupBusy}
+                    onPress={() => handleExportScoped(b.id)}
+                    style={{
+                      backgroundColor: palette.bgInputField,
+                      borderColor: palette.borderSubtle,
+                      borderWidth: 1,
+                      flex: 1,
+                      opacity: backupBusy ? 0.5 : 1,
+                    }}
+                    className="flex-row items-center justify-center gap-1 py-2 rounded-xl"
+                  >
+                    <Download size={11} color={b.color} />
+                    <Text style={{ color: b.color }} className="text-[11px] font-bold">
+                      {b.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                Excel / CSV import &amp; export (Spend only) is inside Spend → More.
+              </Text>
+
+              <View
+                style={{
+                  backgroundColor: palette.bgInputField,
+                  borderColor: palette.borderSubtle,
+                  borderWidth: 1,
+                }}
+                className="rounded-xl p-2.5 gap-2"
+              >
+                <View className="flex-row items-center justify-between gap-2">
+                  <View className="flex-1 min-w-0">
+                    <Text style={{ color: palette.textPrimary }} className="text-[11.5px] font-semibold">
+                      Weekly Auto-Backup (All 3)
+                    </Text>
+                    <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                      {formatBackupStatusText(backupPrefs.lastBackupAt, backupPrefs.enabled)}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={backupPrefs.enabled}
+                    onValueChange={async (val) => {
+                      const next = { ...backupPrefs, enabled: val };
+                      setBackupPrefs(next);
+                      await saveBackupPrefs(next);
+                      if (val && !backupPrefs.folderUri) {
+                        toast('Pick a backup folder (Device or Google Drive)');
+                      }
+                    }}
+                    trackColor={{ false: '#475569', true: '#10b981' }}
+                    thumbColor="#fff"
+                  />
+                </View>
+
+                <Pressable
+                  onPress={handlePickFolder}
+                  style={{ backgroundColor: palette.bgHover, borderColor: palette.borderSubtle, borderWidth: 1 }}
+                  className="flex-row items-center gap-2 px-3 py-2 rounded-lg"
+                >
+                  <FolderOpen size={14} color={palette.fgSky} />
+                  <Text style={{ color: palette.textPrimary }} className="text-[11px] font-semibold flex-1" numberOfLines={1}>
+                    {backupPrefs.folderName
+                      ? `Folder: ${backupPrefs.folderName}`
+                      : 'Pick Folder (Device or Google Drive)'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  disabled={backupBusy}
+                  onPress={handleBackupAllThreeNow}
+                  style={{ backgroundColor: 'rgba(16,185,129,0.18)', opacity: backupBusy ? 0.5 : 1 }}
+                  className="py-2 rounded-lg items-center"
+                >
+                  <Text style={{ color: palette.fgEmerald }} className="text-[11px] font-bold">
+                    {backupBusy ? 'Saving backups…' : 'Backup All 3 Now (Notes · Saves · Spend)'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
             {!isCloud ? (

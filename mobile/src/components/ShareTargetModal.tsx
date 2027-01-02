@@ -86,10 +86,13 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
   const [autoSavedTxId, setAutoSavedTxId] = useState<string | null>(null);
   const autoSavedTxIdRef = useRef<string | null>(null);
   autoSavedTxIdRef.current = autoSavedTxId;
+  const userPickedCategoryRef = useRef(false);
   const expensesRef = useRef(expenses);
   expensesRef.current = expenses;
   const moneyTagsRef = useRef(moneyTags);
   moneyTagsRef.current = moneyTags;
+  const customCatsRef = useRef(customMoneyCategories);
+  customCatsRef.current = customMoneyCategories;
 
   const folderSet = useMemo(() => new Set(folderProjectIds), [folderProjectIds]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -165,18 +168,28 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
         toast(`Created category: ${newCat.emoji} ${newCat.label}`);
       }
     }
+    const nextCategory = userPickedCategoryRef.current ? undefined : resolvedCategory;
+    setTxDraft((prev) => ({
+      ...prev,
+      type: parsed.type === 'income' ? 'income' : 'expense',
+      amount: parsed.amount > 0 ? String(parsed.amount) : prev.amount,
+      title: parsed.title || prev.title,
+      category: nextCategory ?? prev.category,
+      accountId: parsed.matchedAccountId || prev.accountId || moneyAccounts.find((a) => a?.type !== 'emi')?.id || '',
+      date: parsed.date || todayDateKey(),
+      time: parsed.time || nowTimeKey(),
+    }));
     const nextDraft: AboutMoneyDraft = {
       type: parsed.type === 'income' ? 'income' : 'expense',
       amount: parsed.amount > 0 ? String(parsed.amount) : '',
       title: parsed.title || '',
-      category: resolvedCategory,
+      category: nextCategory ?? 'other',
       tags: [],
       note: '',
       accountId: parsed.matchedAccountId || moneyAccounts.find((a) => a?.type !== 'emi')?.id || '',
       date: parsed.date || todayDateKey(),
       time: parsed.time || nowTimeKey(),
     };
-    setTxDraft(nextDraft);
     setDestMode('spend');
     if (parsed.amount > 0 && !autoSavedTxIdRef.current) {
       const txId = uuid();
@@ -197,6 +210,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     setNewFolderName('');
     setAutoSavedTxId(null);
     autoSavedTxIdRef.current = null;
+    userPickedCategoryRef.current = false;
     setTxDraft({
       type: 'expense',
       amount: '',
@@ -282,6 +296,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     setImages([]);
     setAutoSavedTxId(null);
     autoSavedTxIdRef.current = null;
+    userPickedCategoryRef.current = false;
     clearPendingShare();
   }
 
@@ -422,7 +437,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
         </Pressable>
       }
     >
-      <View className="p-4 flex-1 min-h-0">
+      <View className="p-4" style={{ flexShrink: 1 }}>
         {/* 3-Tab Destination Switcher: Spend | Saves | Chats */}
         <View
           style={{
@@ -464,7 +479,12 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
           </Pressable>
         </View>
 
-        <ScrollView keyboardShouldPersistTaps="handled">
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={{ flexShrink: 1 }}
+          contentContainerStyle={{ paddingBottom: 8 }}
+        >
           {destMode === 'spend' ? (
             <AboutMoneySpendBody
               palette={palette}
@@ -479,7 +499,34 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
               moneySubcategories={moneySubcategories}
               moneyTags={moneyTags}
               expenses={expenses}
-              onChange={(patch) => setTxDraft((prev) => ({ ...prev, ...patch }))}
+              onChange={(patch) => {
+                if (patch.category !== undefined) {
+                  userPickedCategoryRef.current = true;
+                }
+                setTxDraft((prev) => ({ ...prev, ...patch }));
+              }}
+              onAddNewCategory={(label, kind) => {
+                const clean = label.trim().slice(0, 28);
+                if (!clean) return null;
+                const existing = customCatsRef.current.find(
+                  (c) => c.kind === kind && c.label.trim().toLowerCase() === clean.toLowerCase()
+                );
+                if (existing) {
+                  userPickedCategoryRef.current = true;
+                  return existing.id;
+                }
+                const newCat = {
+                  id: `custom_${uuid().slice(0, 8)}`,
+                  label: clean,
+                  emoji: kind === 'income' ? '💰' : '🏷️',
+                  color: kind === 'income' ? '#10b981' : '#f59e0b',
+                  kind,
+                };
+                userPickedCategoryRef.current = true;
+                saveCustomMoneyCategories([...customCatsRef.current, newCat]).catch(() => {});
+                toast(`Added category: ${newCat.label}`);
+                return newCat.id;
+              }}
               onAddNewTag={(tag) => {
                 saveMoneyTags(normalizeMoneyTags([...moneyTagsRef.current, tag])).catch(() => {});
               }}

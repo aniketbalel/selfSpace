@@ -57,6 +57,7 @@ import {
   setDefaultRemindType,
 } from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
+import { formatBackupStatusText, readBackupPrefs, saveBackupPrefs } from '../lib/backup.js';
 import { ResponsiveModal, ThemedConfirmModal } from './MobileSheet.jsx';
 
 export function CategoryModal({ category, showInAll = true, onSave, onDelete, onClose }) {
@@ -822,7 +823,10 @@ export function SettingsModal({
   onRemovePassword,
   onLockNow,
   onExportBackup,
+  onExportScopedBackup,
+  onBackupAllThreeNow,
   onImportBackup,
+  onImportScopedBackup,
   onResetLocalData,
   onClose,
 }) {
@@ -840,6 +844,7 @@ export function SettingsModal({
   const [backupMsg, setBackupMsg] = useState('');
   const [backupIsError, setBackupIsError] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [backupPrefs, setBackupPrefs] = useState(() => readBackupPrefs());
   const importRef = useRef(null);
 
   useEffect(() => {
@@ -909,9 +914,15 @@ export function SettingsModal({
     try {
       const text = await file.text();
       const json = JSON.parse(text);
-      await onImportBackup(json);
-      setBackupIsError(false);
-      setBackupMsg('Backup imported successfully!');
+      if (onImportScopedBackup) {
+        const parsed = await onImportScopedBackup(json);
+        setBackupIsError(false);
+        setBackupMsg(`Restored ${String(parsed?.scope || 'all').toUpperCase()} backup successfully!`);
+      } else {
+        await onImportBackup(json);
+        setBackupIsError(false);
+        setBackupMsg('Backup imported successfully!');
+      }
     } catch (err) {
       setBackupIsError(true);
       setBackupMsg(err?.message || 'Invalid backup file');
@@ -1675,40 +1686,110 @@ export function SettingsModal({
           )}
         </div>
 
-        {/* Backup Export & Import */}
-        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+        {/* Backups & Weekly Auto-Backup */}
+        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-xs text-[var(--text-secondary)]">
-              Full JSON Backup (tasks, voice notes &amp; stickers)
+            <div>
+              <div className="text-xs font-bold text-[var(--text-primary)]">
+                Backups &amp; Weekly Auto-Backup
+              </div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">
+                Format: <strong>.json</strong> — separate files for Notes, Saves &amp; Spend.
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <input
-                ref={importRef}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                onChange={handleImportFile}
-              />
-              {!isCloudConnected && (
-                <button
-                  type="button"
-                  onClick={() => importRef.current?.click()}
-                  disabled={importing}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-sky-500/20 text-xs font-semibold text-[var(--fg-sky)] disabled:opacity-50 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  {importing ? 'Importing...' : 'Import'}
-                </button>
-              )}
+            <input
+              ref={importRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleImportFile}
+            />
+            <button
+              type="button"
+              onClick={() => importRef.current?.click()}
+              disabled={importing}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-sky-500/20 text-xs font-semibold text-[var(--fg-sky)] disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {importing ? 'Restoring...' : 'Restore'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {[
+              { id: 'notes', label: 'Notes', cls: 'text-[var(--fg-emerald)] hover:bg-emerald-500/15 border-emerald-500/30' },
+              { id: 'saves', label: 'Saves', cls: 'text-[var(--fg-sky)] hover:bg-sky-500/15 border-sky-500/30' },
+              { id: 'spend', label: 'Spend', cls: 'text-[var(--fg-amber)] hover:bg-amber-500/15 border-amber-500/30' },
+              { id: 'all', label: 'All', cls: 'text-[var(--text-primary)] hover:bg-[var(--bg-active)] border-[var(--border-subtle)]' },
+            ].map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={async () => {
+                  try {
+                    const fn = onExportScopedBackup ? await onExportScopedBackup(b.id) : await onExportBackup();
+                    setBackupIsError(false);
+                    setBackupMsg(`Downloaded ${fn || `${b.label} backup`}`);
+                  } catch (err) {
+                    setBackupIsError(true);
+                    setBackupMsg(err?.message || 'Backup failed.');
+                  }
+                }}
+                className={`inline-flex items-center justify-center gap-1 py-2 rounded-xl border bg-[var(--bg-input-field)] text-[11px] font-bold cursor-pointer transition ${b.cls}`}
+              >
+                <Download className="w-3 h-3 shrink-0" />
+                <span>{b.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="text-[10px] text-[var(--text-muted)]">
+            Excel / CSV import &amp; export (Spend only) is inside <strong>Spend → More</strong>.
+          </div>
+
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input-field)]/70 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-semibold text-[var(--text-primary)]">
+                  Weekly Auto-Backup (All 3 separate)
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  {formatBackupStatusText(backupPrefs.lastBackupAt, backupPrefs.enabled)}
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={onExportBackup}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-active)] hover:bg-emerald-500/20 text-xs font-semibold text-[var(--fg-emerald)] cursor-pointer"
+                onClick={() => {
+                  const next = { ...backupPrefs, enabled: !backupPrefs.enabled };
+                  setBackupPrefs(next);
+                  saveBackupPrefs(next);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold cursor-pointer shrink-0 ${
+                  backupPrefs.enabled
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-[var(--bg-hover)] text-[var(--text-secondary)]'
+                }`}
               >
-                <Download className="w-3.5 h-3.5" />
-                Export
+                {backupPrefs.enabled ? 'ON' : 'OFF'}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const files = onBackupAllThreeNow ? await onBackupAllThreeNow() : [];
+                  const updated = readBackupPrefs();
+                  setBackupPrefs(updated);
+                  setBackupIsError(false);
+                  setBackupMsg(`Saved ${files.length || 3} separate backup files.`);
+                } catch (err) {
+                  setBackupIsError(true);
+                  setBackupMsg(err?.message || 'Could not create backups.');
+                }
+              }}
+              className="w-full py-1.5 rounded-lg bg-[var(--bg-active)] hover:bg-emerald-500/20 text-[11px] font-bold text-[var(--fg-emerald)] cursor-pointer"
+            >
+              Backup All 3 Now (Notes · Saves · Spend)
+            </button>
           </div>
           {backupMsg && (
             <div className={`text-xs ${backupIsError ? 'text-[var(--fg-rose)]' : 'text-[var(--fg-emerald)]'}`}>

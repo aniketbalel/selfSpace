@@ -1409,6 +1409,7 @@ export default function HomeScreen() {
             shadowOpacity: 0.32,
             shadowRadius: 8,
             elevation: 7,
+            zIndex: 30,
           })}
         >
           <Plus size={26} color={isLight ? '#FFFFFF' : '#003824'} strokeWidth={2.5} />

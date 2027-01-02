@@ -597,6 +597,32 @@ export function LinksBoardPanel({
             </View>
           ) : null}
         </ScrollView>
+
+        {/* Sky-Blue Floating Action Button: New Save Folder */}
+        <Pressable
+          onPress={onAddFolder}
+          accessibilityLabel="New save folder"
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: 18,
+            bottom: Math.max(bottomInset, 16) + 14,
+            width: 56,
+            height: 56,
+            borderRadius: 16,
+            backgroundColor: '#0284c7',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 7,
+            zIndex: 30,
+          })}
+        >
+          <Plus size={26} color="#FFFFFF" strokeWidth={2.5} />
+        </Pressable>
       </View>
     );
   }

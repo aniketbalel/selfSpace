@@ -22,6 +22,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildScopedBackup,
+  getBackupFilename,
+  parseBackupPayload,
+  triggerJsonDownload,
+} from '../lib/backup.js';
+import {
   buildMoneyCsvExport,
   buildMoneyImportPlan,
   computeSpendStats,
@@ -120,6 +126,7 @@ export function WebExpensesPanel({
 
   // Excel / CSV Import state
   const importFileInputRef = useRef(null);
+  const spendRestoreInputRef = useRef(null);
   const [importingFile, setImportingFile] = useState(false);
   const [importError, setImportError] = useState('');
   const [importNotice, setImportNotice] = useState('');
@@ -1000,6 +1007,52 @@ export function WebExpensesPanel({
     setSpendTab('transactions');
   };
 
+  const handleBackupSpendJson = () => {
+    const payload = buildScopedBackup('spend', {
+      expenses,
+      moneyAccounts,
+      moneyAccountGroups,
+      customMoneyCategories,
+      moneySubcategories,
+      moneyTags,
+      defaultCurrency,
+    });
+    const fn = getBackupFilename('spend');
+    triggerJsonDownload(fn, payload);
+    setImportError('');
+    setImportNotice(`Downloaded ${fn}`);
+  };
+
+  const handleRestoreSpendJson = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportError('');
+    setImportNotice('');
+    try {
+      const text = await file.text();
+      const parsed = parseBackupPayload(text);
+      if (parsed.scope !== 'spend' && parsed.scope !== 'all') {
+        setImportError(`This is a "${parsed.scope}" backup. Use Global Settings → Backups to restore it.`);
+        return;
+      }
+      const sp = parsed.data?.spend;
+      if (!sp) {
+        setImportError('No Spend data found in this backup file.');
+        return;
+      }
+      if (Array.isArray(sp.expenses)) onSaveExpenses?.(sp.expenses);
+      if (Array.isArray(sp.moneyAccounts)) onSaveAccounts?.(sp.moneyAccounts);
+      if (Array.isArray(sp.moneyAccountGroups)) onSaveAccountGroups?.(sp.moneyAccountGroups);
+      if (Array.isArray(sp.customMoneyCategories)) onSaveCustomCategories?.(sp.customMoneyCategories);
+      if (Array.isArray(sp.moneyTags)) onSaveMoneyTags?.(sp.moneyTags);
+      if (sp.defaultCurrency) onSaveDefaultCurrency?.(sp.defaultCurrency);
+      setImportNotice(`Restored Spend backup (${(sp.expenses || []).length} transactions).`);
+    } catch (err) {
+      setImportError(err?.message || 'Invalid Spend backup file.');
+    }
+  };
+
   const handleExportCsv = () => {
     const csv = buildMoneyCsvExport(expenses, moneyAccounts, customMoneyCategories, defaultCurrency);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1035,6 +1088,13 @@ export function WebExpensesPanel({
         accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
         className="hidden"
         onChange={handlePickImportFile}
+      />
+      <input
+        ref={spendRestoreInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={handleRestoreSpendJson}
       />
 
       <div onScroll={onScroll} className="flex-1 overflow-y-auto p-3 md:p-4 pb-20 space-y-2.5">
@@ -1880,17 +1940,17 @@ export function WebExpensesPanel({
         {/* ==================== TAB 4: MORE (IMPORT / EXPORT / SETTINGS) ==================== */}
         {spendTab === 'more' && (
           <div className="space-y-3">
-            {/* Import / Export / Receipt Quick Actions */}
+            {/* Spend Backup + Excel / CSV + Receipt Quick Actions */}
             <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/6 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <FileSpreadsheet className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
                   <div>
                     <div className="text-xs font-bold text-[var(--text-primary)]">
-                      Import Excel / CSV (Money Manager)
+                      Spend Backup &amp; Excel / CSV (Spend Only)
                     </div>
                     <div className="text-[10.5px] text-[var(--text-muted)]">
-                      Auto-creates accounts, categories &amp; #tags. Subcategory is skipped.
+                      Backup/restore Spend (.json) or import/export Excel &amp; CSV. Subcategory skipped.
                     </div>
                   </div>
                 </div>
@@ -1925,6 +1985,24 @@ export function WebExpensesPanel({
                 >
                   <ScanLine className="w-3.5 h-3.5" />
                   <span>Scan / Paste Receipt</span>
+                </button>
+              </div>
+              <div className="pt-2 border-t border-[var(--border-subtle)]/70 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleBackupSpendJson}
+                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-header)] hover:bg-amber-500/15 border border-amber-500/35 text-[var(--fg-amber)] text-[11px] font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Backup Spend (.json)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => spendRestoreInputRef.current?.click()}
+                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-header)] hover:bg-sky-500/15 border border-sky-500/35 text-[var(--fg-sky)] text-[11px] font-bold cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Restore Spend (.json)</span>
                 </button>
               </div>
             </div>
@@ -2435,8 +2513,8 @@ export function WebExpensesPanel({
         )}
       </div>
 
-      {/* Single Floating + Button (Transactions tab) */}
-      {spendTab === 'transactions' && (
+      {/* Single Floating + Button (Transactions, Stats & Accounts tabs) */}
+      {spendTab !== 'more' && (
         <button
           type="button"
           onClick={() => openAddModal('expense')}

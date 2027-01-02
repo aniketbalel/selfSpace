@@ -1279,3 +1279,87 @@ test('27. Credit card billing cycles, 28/29/30/31-day clamping, card-linked EMIs
   assert.equal(parsed.moneyAccounts.find((a) => a.id === 'emi_phone').emi.startMonth, '2027-01');
   assert.equal(parsed.moneyAccounts.find((a) => a.id === 'emi_phone').emi.linkedAccountId, 'cc_main');
 });
+
+test('28. Separate Notes/Saves/Spend JSON backups, validation, legacy compat, and weekly due check', async () => {
+  const {
+    BACKUP_APP_NAME,
+    BACKUP_FORMAT_VERSION,
+    buildScopedBackup,
+    formatBackupStatusText,
+    getBackupFilename,
+    isWeeklyBackupDue,
+    parseBackupPayload,
+  } = await import('../src/lib/backup.js');
+
+  const now = new Date('2027-01-02T10:00:00.000Z');
+  const sampleState = {
+    categories: [{ id: 'cat_work', name: 'Work' }],
+    projects: [
+      { id: 'p_note', name: 'Daily Notes' },
+      { id: 'p_save', name: 'Watch Later' },
+    ],
+    messages: [
+      { id: 'm_note', project_id: 'p_note', content: 'Call mom' },
+      { id: 'm_save', project_id: 'p_save', content: 'https://youtube.com/watch?v=1' },
+    ],
+    folderProjectIds: ['p_save'],
+    linkMeta: { m_save: { tag: 'to_watch' } },
+    expenses: [{ id: 'e_1', type: 'expense', title: 'Chai', amount: 20, currency: '₹', category: 'food', date: '2027-01-02' }],
+    moneyAccounts: [{ id: 'a_1', name: 'SBI', type: 'bank', openingBalance: 1000 }],
+    moneyAccountGroups: [],
+    customMoneyCategories: [],
+    moneySubcategories: {},
+    moneyTags: ['Office'],
+    defaultCurrency: '₹',
+  };
+
+  assert.equal(getBackupFilename('notes', now), 'selfspace-notes-2027-01-02.json');
+  assert.equal(getBackupFilename('saves', now), 'selfspace-saves-2027-01-02.json');
+  assert.equal(getBackupFilename('spend', now), 'selfspace-spend-2027-01-02.json');
+
+  const notesBak = buildScopedBackup('notes', sampleState, now);
+  assert.equal(notesBak.app, BACKUP_APP_NAME);
+  assert.equal(notesBak.formatVersion, BACKUP_FORMAT_VERSION);
+  assert.equal(notesBak.scope, 'notes');
+  assert.equal(notesBak.data.notes.projects.length, 1);
+  assert.equal(notesBak.data.notes.messages[0].id, 'm_note');
+  assert.equal(notesBak.data.saves, undefined);
+  assert.equal(notesBak.data.spend, undefined);
+
+  const savesBak = buildScopedBackup('saves', sampleState, now);
+  assert.equal(savesBak.scope, 'saves');
+  assert.equal(savesBak.data.saves.folders.length, 1);
+  assert.equal(savesBak.data.saves.messages[0].id, 'm_save');
+  assert.equal(savesBak.data.saves.linkMeta.m_save.tag, 'to_watch');
+  assert.equal(savesBak.data.notes, undefined);
+  assert.equal(savesBak.data.spend, undefined);
+
+  const spendBak = buildScopedBackup('spend', sampleState, now);
+  assert.equal(spendBak.scope, 'spend');
+  assert.equal(spendBak.data.spend.expenses.length, 1);
+  assert.equal(spendBak.data.spend.moneyAccounts.length, 1);
+  assert.deepEqual(spendBak.data.spend.moneyTags, ['Office']);
+  assert.equal(spendBak.data.notes, undefined);
+  assert.equal(spendBak.data.saves, undefined);
+
+  // parseBackupPayload validates modern & legacy formats, rejects invalid
+  const parsedSpend = parseBackupPayload(JSON.stringify(spendBak));
+  assert.equal(parsedSpend.isLegacy, false);
+  assert.equal(parsedSpend.scope, 'spend');
+  assert.equal(parsedSpend.data.spend.expenses[0].amount, 20);
+
+  const parsedLegacy = parseBackupPayload({ categories: [], projects: [{ id: 'p1' }], messages: [] });
+  assert.equal(parsedLegacy.isLegacy, true);
+  assert.equal(parsedLegacy.scope, 'all');
+
+  assert.throws(() => parseBackupPayload('not json'));
+  assert.throws(() => parseBackupPayload({ random: true }));
+
+  // Weekly auto-backup due check
+  const nowMs = now.getTime();
+  assert.equal(isWeeklyBackupDue(null, nowMs), true);
+  assert.equal(isWeeklyBackupDue(new Date(nowMs - 3 * 86400000).toISOString(), nowMs), false);
+  assert.equal(isWeeklyBackupDue(new Date(nowMs - 7 * 86400000).toISOString(), nowMs), true);
+  assert.equal(isWeeklyBackupDue(new Date(nowMs - 10 * 86400000).toISOString(), nowMs), true);
+  assert.match(formatBackupStatusText(new Date(nowMs - 2 * 86400000).toISOString(), true, nowMs), /Next in 5d/);
+});
