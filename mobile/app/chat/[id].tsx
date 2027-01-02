@@ -33,6 +33,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
+import { AmbientBackdrop } from '../../src/components/AmbientBackdrop';
 import { ChatComposer } from '../../src/components/ChatComposer';
 import { ChatWallpaperLayer } from '../../src/components/ChatWallpaperLayer';
 import { MessageCard } from '../../src/components/MessageCard';
@@ -44,6 +45,7 @@ import { WallpaperModal } from '../../src/components/WallpaperModal';
 import { useTaskChat } from '../../src/context/TaskChatContext';
 import { formatDateDivider, getDateKey } from '../../src/lib/constants';
 import { filterProjectMessages } from '../../src/lib/helpers';
+import { getHubTabAccent } from '../../src/lib/superFeatures';
 import type { Message, TaskStatus } from '../../src/lib/types';
 
 const DARK_ACCENTS = new Set(['#ef4444', '#6366f1', '#8b5cf6', '#ec4899', '#e11d48', '#0284c7']);
@@ -60,6 +62,7 @@ export default function ProjectChatScreen() {
     palette,
     isLight,
     prefs,
+    hubTabColors,
     projects,
     folderProjectIds,
     allMessages,
@@ -241,11 +244,12 @@ export default function ProjectChatScreen() {
   }
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bgHeader }}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bgApp }}>
+      <AmbientBackdrop color={getHubTabAccent(isFolder ? 'saves' : 'chats', hubTabColors, isLight).dot} isLight={isLight} />
       {/* Header with 3px accent top bar + 40x40 ringed avatar + inline Done/Saved pill */}
       <View
         style={{
-          backgroundColor: palette.bgHeader,
+          backgroundColor: palette.glassHeader,
           borderTopColor: accentColor,
           borderTopWidth: 3,
           borderBottomColor: `${accentColor}44`,
@@ -275,7 +279,7 @@ export default function ProjectChatScreen() {
               <View className="flex-row items-center gap-1.5">
                 <Text
                   style={{ color: palette.textPrimary }}
-                  className="text-[15px] font-bold flex-shrink"
+                  className="text-base font-bold flex-shrink"
                   numberOfLines={1}
                 >
                   {project?.name || 'Project'}
@@ -283,16 +287,16 @@ export default function ProjectChatScreen() {
                 {project && (isFolder || (project.total_tasks || 0) > 0) ? (
                   <View
                     style={{
-                      backgroundColor: isFolder ? 'rgba(56,189,248,0.16)' : `${accentColor}24`,
+                      backgroundColor: isFolder ? 'rgba(168,85,247,0.18)' : `${accentColor}24`,
                     }}
-                    className="px-1.5 py-0.5 rounded-md shrink-0"
+                    className="px-2 py-0.5 rounded-md shrink-0"
                   >
                     <Text
                       style={{
-                        color: isFolder ? palette.fgSky : accentColor,
+                        color: isFolder ? (isLight ? '#7E22CE' : '#C084FC') : accentColor,
                         fontVariant: ['tabular-nums'],
                       }}
-                      className="text-[10px] font-bold"
+                      className="text-xs font-bold"
                     >
                       {isFolder
                         ? `${savedCount} Saved`
@@ -301,7 +305,7 @@ export default function ProjectChatScreen() {
                   </View>
                 ) : null}
               </View>
-              <Text style={{ color: palette.textSecondary }} className="text-[11px]" numberOfLines={1}>
+              <Text style={{ color: palette.textSecondary }} className="text-xs" numberOfLines={1}>
                 {project?.description ||
                   (project
                     ? isFolder
@@ -392,7 +396,7 @@ export default function ProjectChatScreen() {
               style={{ backgroundColor: palette.surfaceElevated }}
               className="px-2 py-1 rounded-lg"
             >
-              <Text style={{ color: palette.textPrimary }} className="text-[11px] font-semibold">
+              <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
                 {filteredMessages.length > 0 &&
                 filteredMessages.every((m) => selectedIds.includes(m.id))
                   ? 'Unselect All'
@@ -454,7 +458,7 @@ export default function ProjectChatScreen() {
         </View>
       ) : (
         <View
-          style={{ backgroundColor: palette.bgHeader, borderBottomColor: palette.borderSubtle, borderBottomWidth: 1 }}
+          style={{ backgroundColor: palette.glassHeader, borderBottomColor: palette.glassBorder, borderBottomWidth: 1 }}
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 6, gap: 6 }}>
             {(isFolder
@@ -604,7 +608,7 @@ export default function ProjectChatScreen() {
       {/* Chat Area with Wallpaper + KeyboardAvoidingView */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
         <View style={{ flex: 1, position: 'relative' }}>
@@ -658,15 +662,13 @@ export default function ProjectChatScreen() {
                     <View className="items-center my-2">
                       <View
                         style={{
-                          backgroundColor: isLight
-                            ? 'rgba(255,255,255,0.88)'
-                            : 'rgba(17,27,33,0.82)',
-                          borderColor: palette.borderSubtle,
+                          backgroundColor: palette.glassHeader,
+                          borderColor: palette.glassBorder,
                           borderWidth: 1,
                         }}
                         className="px-3 py-1 rounded-full"
                       >
-                        <Text style={{ color: palette.textSecondary }} className="text-[11px] font-semibold">
+                        <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
                           {formatDateDivider(item.created_at)}
                         </Text>
                       </View>

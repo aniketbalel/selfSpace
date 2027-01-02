@@ -52,7 +52,7 @@ export function StickerPickerModal({ visible, targetMessage, onClose }: StickerP
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 bg-black/60 justify-end"
       >
         <Pressable

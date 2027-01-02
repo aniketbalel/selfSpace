@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   CalendarClock,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -9,10 +10,13 @@ import {
   Edit3,
   FileSpreadsheet,
   Landmark,
+  NotebookPen,
   PieChart,
+  Pin,
   Plus,
   ReceiptText,
   ScanLine,
+  Search,
   Settings,
   SlidersHorizontal,
   Tag,
@@ -38,13 +42,18 @@ import {
   ACCOUNT_GROUP_COLORS,
   ACCOUNT_TYPES,
   CURRENCIES,
+  SPEND_NOTE_COLOR_IDS,
+  SPEND_NOTE_COLOR_MAP,
   accountTypeForGroupId,
+  buildMonthCalendarWeeks,
   computeAccountBalances,
   computeCardStatementStats,
   computeEmiStats,
   computeLiquidBalance,
   defaultGroupIdForAccountType,
+  formatCompactCalendarAmount,
   formatDateGroupLabel,
+  formatDayHeaderParts,
   formatDisplayTime12h,
   formatMoney,
   formatMonthLabel,
@@ -52,9 +61,11 @@ import {
   getAllAvailableMoneyTags,
   getAllMoneyCategories,
   getEffectiveEntryTags,
+  getHubTabAccent,
   getMoneyCategoryMeta,
   groupMoneyAccounts,
   normalizeMoneyTags,
+  normalizeSpendDailyNotes,
   nowTimeKey,
   parseExpenseFromText,
   parsePaymentReceipt,
@@ -102,9 +113,13 @@ export function WebExpensesPanel({
   customMoneyCategories = [],
   moneySubcategories = {},
   moneyTags = [],
+  spendDailyNotes = [],
   defaultCurrency = '₹',
   messages = [],
   projects = [],
+  accent: accentProp,
+  searchOpen = false,
+  onCloseSearch,
   settingsOpen = false,
   onCloseSettings,
   onOpenSettings,
@@ -113,16 +128,30 @@ export function WebExpensesPanel({
   onSaveAccountGroups,
   onSaveCustomCategories,
   onSaveMoneyTags,
+  onSaveSpendDailyNotes,
   onSaveDefaultCurrency,
   onScroll,
 }) {
   const currentMonthKey = todayDateKey().slice(0, 7);
+  const spendAccent = accentProp || getHubTabAccent('spend', undefined, false);
   const [spendTab, setSpendTab] = useState('transactions'); // 'transactions' | 'stats' | 'accounts' | 'more'
+  const [txViewMode, setTxViewMode] = useState('daily'); // 'daily' | 'calendar' | 'note'
   const [statsKind, setStatsKind] = useState('expense');
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
+  const [selectedCalDate, setSelectedCalDate] = useState(todayDateKey());
   const [typeFilter, setTypeFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
+  const [spendQuery, setSpendQuery] = useState('');
+  // Daily Note Editor state
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [noteDate, setNoteDate] = useState(todayDateKey());
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteBody, setNoteBody] = useState('');
+  const [noteColor, setNoteColor] = useState('default');
+  const [notePinned, setNotePinned] = useState(false);
+  const [confirmDeleteNote, setConfirmDeleteNote] = useState(null);
 
   // Excel / CSV Import state
   const importFileInputRef = useRef(null);
@@ -155,6 +184,7 @@ export function WebExpensesPanel({
   const [txToAccountId, setTxToAccountId] = useState('');
   const [txDate, setTxDate] = useState(() => todayDateKey());
   const [txTime, setTxTime] = useState(() => nowTimeKey());
+  const [txContinueNotice, setTxContinueNotice] = useState('');
   const [pickerMode, setPickerMode] = useState(null);
   const [confirmDeleteTx, setConfirmDeleteTx] = useState(null);
 
@@ -214,6 +244,7 @@ export function WebExpensesPanel({
     time: nowTimeKey(),
   });
   const scanFileInputRef = useRef(null);
+  const scanCameraInputRef = useRef(null);
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
   const accountMap = useMemo(() => new Map(moneyAccounts.map((a) => [a.id, a])), [moneyAccounts]);
@@ -314,13 +345,94 @@ export function WebExpensesPanel({
     return { income, expense, net: income - expense };
   }, [tagScopedEntries]);
 
+  const normalizedSpendQuery = spendQuery.trim().toLowerCase();
+
   const filtered = useMemo(() => {
     return tagScopedEntries.filter((e) => {
       const t = e.type || 'expense';
       if (typeFilter !== 'all' && t !== typeFilter) return false;
+      if (normalizedSpendQuery) {
+        const accName = e.accountId ? accountMap.get(e.accountId)?.name || '' : '';
+        const toName = e.toAccountId ? accountMap.get(e.toAccountId)?.name || '' : '';
+        const catLabel = getMoneyCategoryMeta(e.category, customMoneyCategories)?.label || '';
+        const tagsStr = getEffectiveEntryTags(e).join(' ');
+        const hay = `${e.title || ''} ${e.note || ''} ${catLabel} ${accName} ${toName} ${tagsStr} ${e.amount ?? ''}`.toLowerCase();
+        if (!hay.includes(normalizedSpendQuery)) return false;
+      }
       return true;
     });
-  }, [tagScopedEntries, typeFilter]);
+  }, [tagScopedEntries, typeFilter, normalizedSpendQuery, accountMap, customMoneyCategories]);
+
+  const normalizedNotes = useMemo(
+    () => normalizeSpendDailyNotes(spendDailyNotes),
+    [spendDailyNotes]
+  );
+
+  const monthNotes = useMemo(
+    () =>
+      normalizedNotes.filter((n) => {
+        if (!n.date.startsWith(selectedMonth)) return false;
+        if (normalizedSpendQuery) {
+          const hay = `${n.title || ''} ${n.body || ''}`.toLowerCase();
+          if (!hay.includes(normalizedSpendQuery)) return false;
+        }
+        return true;
+      }),
+    [normalizedNotes, selectedMonth, normalizedSpendQuery]
+  );
+
+  const notesByDate = useMemo(() => {
+    const map = new Map();
+    for (const n of normalizedNotes) {
+      const arr = map.get(n.date) || [];
+      arr.push(n);
+      map.set(n.date, arr);
+    }
+    return map;
+  }, [normalizedNotes]);
+
+  const dayTotalsByDate = useMemo(() => {
+    const map = new Map();
+    for (const item of filtered) {
+      const key = item.date || today;
+      const cur = map.get(key) || { income: 0, expense: 0, net: 0, count: 0 };
+      const k = item.type || 'expense';
+      if (k === 'income') {
+        cur.income += item.amount;
+        cur.net += item.amount;
+      } else if (k === 'expense') {
+        cur.expense += item.amount;
+        cur.net -= item.amount;
+      }
+      cur.count += 1;
+      map.set(key, cur);
+    }
+    return map;
+  }, [filtered, today]);
+
+  const calendarWeeks = useMemo(
+    () => buildMonthCalendarWeeks(selectedMonth, today),
+    [selectedMonth, today]
+  );
+
+  const activeCalDate = selectedCalDate.startsWith(selectedMonth)
+    ? selectedCalDate
+    : selectedMonth === currentMonthKey
+      ? today
+      : `${selectedMonth}-01`;
+
+  const selectedDayItems = useMemo(
+    () =>
+      filtered
+        .filter((e) => (e.date || today) === activeCalDate)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+    [filtered, activeCalDate, today]
+  );
+
+  const selectedDayNotes = useMemo(
+    () => notesByDate.get(activeCalDate) || [],
+    [notesByDate, activeCalDate]
+  );
 
   const groupedByDate = useMemo(() => {
     const map = new Map();
@@ -329,28 +441,101 @@ export function WebExpensesPanel({
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(item);
     }
+    if (typeFilter === 'all' && accountFilter === 'all' && tagFilter === 'all') {
+      for (const n of monthNotes) {
+        if (!map.has(n.date)) map.set(n.date, []);
+      }
+    }
     return Array.from(map.entries())
       .sort((a, b) => String(b[0]).localeCompare(String(a[0])))
       .map(([dateKey, items]) => {
         const sortedItems = [...items].sort((a, b) =>
           String(b.createdAt).localeCompare(String(a.createdAt))
         );
-        let dayNet = 0;
+        let dayIncome = 0;
+        let dayExpense = 0;
         for (const it of sortedItems) {
           const k = it.type || 'expense';
-          if (k === 'income') dayNet += it.amount;
-          else if (k === 'expense') dayNet -= it.amount;
+          if (k === 'income') dayIncome += it.amount;
+          else if (k === 'expense') dayExpense += it.amount;
         }
-        return { dateKey, items: sortedItems, dayNet };
+        return {
+          dateKey,
+          items: sortedItems,
+          dayNotes: notesByDate.get(dateKey) || [],
+          dayIncome,
+          dayExpense,
+          dayNet: dayIncome - dayExpense,
+        };
       });
-  }, [filtered, today]);
+  }, [filtered, today, typeFilter, accountFilter, tagFilter, monthNotes, notesByDate]);
+
+  const monthNoteGroups = useMemo(() => {
+    const map = new Map();
+    for (const n of monthNotes) {
+      const arr = map.get(n.date) || [];
+      arr.push(n);
+      map.set(n.date, arr);
+    }
+    return Array.from(map.entries()).sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+  }, [monthNotes]);
 
   const activeCategories = useMemo(
     () => getAllMoneyCategories(customMoneyCategories, txType === 'income' ? 'income' : 'expense'),
     [customMoneyCategories, txType]
   );
 
-  const openAddModal = (nextType = 'expense') => {
+  const openAddNoteModal = (dateOverride) => {
+    setEditingNoteId(null);
+    setNoteDate(dateOverride || activeCalDate || today);
+    setNoteTitle('');
+    setNoteBody('');
+    setNoteColor('default');
+    setNotePinned(false);
+    setNoteModalOpen(true);
+  };
+
+  const openEditNoteModal = (note) => {
+    setEditingNoteId(note.id);
+    setNoteDate(note.date);
+    setNoteTitle(note.title || '');
+    setNoteBody(note.body || '');
+    setNoteColor(note.color || 'default');
+    setNotePinned(Boolean(note.pinned));
+    setNoteModalOpen(true);
+  };
+
+  const handleSaveDailyNote = () => {
+    const t = noteTitle.trim();
+    const b = noteBody.trim();
+    if (!t && !b) return;
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(noteDate) ? noteDate : today;
+    const entry = {
+      id: editingNoteId || makeId('note'),
+      date: cleanDate,
+      title: t,
+      body: b,
+      color: noteColor,
+      pinned: notePinned,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = editingNoteId
+      ? normalizedNotes.map((n) => (n.id === editingNoteId ? entry : n))
+      : [entry, ...normalizedNotes];
+    onSaveSpendDailyNotes?.(normalizeSpendDailyNotes(next));
+    setNoteModalOpen(false);
+    setSelectedCalDate(cleanDate);
+    setSelectedMonth(cleanDate.slice(0, 7));
+  };
+
+  const handleConfirmDeleteNote = () => {
+    if (!confirmDeleteNote) return;
+    onSaveSpendDailyNotes?.(normalizedNotes.filter((n) => n.id !== confirmDeleteNote.id));
+    setConfirmDeleteNote(null);
+    setNoteModalOpen(false);
+  };
+
+  const openAddModal = (nextType = 'expense', dateOverride) => {
     setEditingTxId(null);
     setTxType(nextType);
     setTxAmount('');
@@ -362,8 +547,15 @@ export function WebExpensesPanel({
     setTxNewTagDraft('');
     setTxAccountId(nonEmiAccounts[0]?.id || moneyAccounts[0]?.id || '');
     setTxToAccountId(moneyAccounts[1]?.id || '');
-    setTxDate(selectedMonth === currentMonthKey ? todayDateKey() : `${selectedMonth}-01`);
+    setTxDate(
+      dateOverride && /^\d{4}-\d{2}-\d{2}$/.test(dateOverride)
+        ? dateOverride
+        : selectedMonth === currentMonthKey
+          ? todayDateKey()
+          : `${selectedMonth}-01`
+    );
     setTxTime(nowTimeKey());
+    setTxContinueNotice('');
     setKeypadOpen(false);
     setTxModalOpen(true);
   };
@@ -371,11 +563,21 @@ export function WebExpensesPanel({
   const openEditTxModal = (item) => {
     if (!item || item.fromMessageId) return;
     const kind = item.type || 'expense';
+    const catLabel = kind === 'transfer' ? 'Transfer' : getMoneyCategoryMeta(item.category, customMoneyCategories).label;
     setEditingTxId(item.id);
     setTxType(kind);
     setTxAmount(item.amount != null ? String(item.amount) : '');
-    setTxTitle(item.title || '');
-    setTxNote(item.note || '');
+    if (kind === 'transfer') {
+      setTxTitle(item.title || '');
+      setTxNote(item.note || '');
+    } else {
+      const legacyTitle =
+        item.title && item.title !== catLabel && !String(item.note || '').startsWith(item.title)
+          ? item.title
+          : '';
+      setTxTitle('');
+      setTxNote([legacyTitle, item.note || ''].filter(Boolean).join('\n'));
+    }
     setTxCategory(kind === 'transfer' ? 'food' : item.category || (kind === 'income' ? 'salary' : 'food'));
     setTxTags(getEffectiveEntryTags(item));
     setTxAddingTag(false);
@@ -384,6 +586,7 @@ export function WebExpensesPanel({
     setTxToAccountId(item.toAccountId || '');
     setTxDate(item.date && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayDateKey());
     setTxTime(item.time && /^\d{2}:\d{2}$/.test(item.time) ? item.time : nowTimeKey());
+    setTxContinueNotice('');
     setKeypadOpen(false);
     setTxModalOpen(true);
   };
@@ -426,8 +629,7 @@ export function WebExpensesPanel({
     setSpendTab('more');
   };
 
-  const handleSaveTx = (e) => {
-    e.preventDefault();
+  const submitTx = (keepOpen = false) => {
     const amt = Number(String(txAmount).replace(/,/g, ''));
     if (!Number.isFinite(amt) || amt <= 0) {
       setKeypadOpen(true);
@@ -437,20 +639,21 @@ export function WebExpensesPanel({
       return;
     }
     const cleanTags = normalizeMoneyTags(txTags).slice(0, 8);
-    const cleanNote = txNote.trim().slice(0, 160);
+    const cleanNote = txNote.trim().slice(0, 2000);
+    const firstDescLine = cleanNote.split(/\r?\n/).find((l) => l.trim())?.trim().slice(0, 60) || '';
     const existingTx = editingTxId ? expenses.find((x) => x.id === editingTxId) : null;
     const entry = {
       id: existingTx ? existingTx.id : makeId('tx'),
       type: txType,
       title:
-        txTitle.trim() ||
-        (txType === 'transfer'
-          ? `${accountMap.get(txAccountId)?.name || 'From'} → ${accountMap.get(txToAccountId)?.name || 'To'}`
-          : getMoneyCategoryMeta(txCategory, customMoneyCategories).label),
+        txType === 'transfer'
+          ? txTitle.trim() ||
+            `${accountMap.get(txAccountId)?.name || 'From'} → ${accountMap.get(txToAccountId)?.name || 'To'}`
+          : firstDescLine || getMoneyCategoryMeta(txCategory, customMoneyCategories).label,
       amount: Math.round(amt * 100) / 100,
       currency: existingTx?.currency || defaultCurrency,
       category: txType === 'transfer' ? 'transfer' : txCategory,
-      ...(txType !== 'transfer' && cleanTags.length > 0 ? { tags: cleanTags } : {}),
+      ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
       ...(cleanNote ? { note: cleanNote } : {}),
       ...(txAccountId ? { accountId: txAccountId } : {}),
       ...(txType === 'transfer' && txToAccountId ? { toAccountId: txToAccountId } : {}),
@@ -469,8 +672,25 @@ export function WebExpensesPanel({
       if (merged.length !== moneyTags.length) onSaveMoneyTags(merged);
     }
     setEditingTxId(null);
+    if (keepOpen && !existingTx) {
+      setTxAmount('');
+      setTxTitle('');
+      setTxNote('');
+      setTxTags([]);
+      setTxAddingTag(false);
+      setTxNewTagDraft('');
+      setTxContinueNotice(`Saved ${formatMoney(entry.amount, entry.currency)} — add next`);
+      setKeypadOpen(false);
+      return;
+    }
+    setTxContinueNotice('');
     setKeypadOpen(false);
     setTxModalOpen(false);
+  };
+
+  const handleSaveTx = (e) => {
+    e.preventDefault();
+    submitTx(false);
   };
 
   const commitTxNewTag = () => {
@@ -719,7 +939,7 @@ export function WebExpensesPanel({
         title: parsed.title || '',
         category: resolveSuggestedCategory(parsed),
         tags: [],
-        note: '',
+        note: parsed.breakdown || '',
         accountId: parsed.matchedAccountId || nonEmiAccounts[0]?.id || '',
         date: parsed.date || todayDateKey(),
         time: parsed.time || nowTimeKey(),
@@ -743,7 +963,7 @@ export function WebExpensesPanel({
       title: parsed.title || '',
       category: resolveSuggestedCategory(parsed),
       tags: [],
-      note: '',
+      note: parsed.breakdown || '',
       accountId: parsed.matchedAccountId || nonEmiAccounts[0]?.id || '',
       date: parsed.date || todayDateKey(),
       time: parsed.time || nowTimeKey(),
@@ -757,7 +977,7 @@ export function WebExpensesPanel({
     if (amt <= 0) return;
     const catMeta = getMoneyCategoryMeta(receiptDraft.category, customMoneyCategories);
     const cleanTags = normalizeMoneyTags(receiptDraft.tags).slice(0, 8);
-    const cleanNote = String(receiptDraft.note || '').trim().slice(0, 160);
+    const cleanNote = String(receiptDraft.note || '').trim().slice(0, 2000);
     const entry = {
       id: makeId('rcpt'),
       type: receiptDraft.type === 'income' ? 'income' : 'expense',
@@ -1015,6 +1235,7 @@ export function WebExpensesPanel({
       customMoneyCategories,
       moneySubcategories,
       moneyTags,
+      spendDailyNotes,
       defaultCurrency,
     });
     const fn = getBackupFilename('spend');
@@ -1046,6 +1267,7 @@ export function WebExpensesPanel({
       if (Array.isArray(sp.moneyAccountGroups)) onSaveAccountGroups?.(sp.moneyAccountGroups);
       if (Array.isArray(sp.customMoneyCategories)) onSaveCustomCategories?.(sp.customMoneyCategories);
       if (Array.isArray(sp.moneyTags)) onSaveMoneyTags?.(sp.moneyTags);
+      if (Array.isArray(sp.spendDailyNotes)) onSaveSpendDailyNotes?.(sp.spendDailyNotes);
       if (sp.defaultCurrency) onSaveDefaultCurrency?.(sp.defaultCurrency);
       setImportNotice(`Restored Spend backup (${(sp.expenses || []).length} transactions).`);
     } catch (err) {
@@ -1080,7 +1302,7 @@ export function WebExpensesPanel({
   }, [activeStats]);
 
   return (
-    <div className="relative flex-1 flex flex-col min-h-0 bg-[var(--bg-app)] md:bg-[var(--bg-sidebar)]">
+    <div className="relative flex-1 flex flex-col md:flex-row min-h-0 bg-transparent">
       {/* Hidden Excel / CSV import file input */}
       <input
         ref={importFileInputRef}
@@ -1097,84 +1319,274 @@ export function WebExpensesPanel({
         onChange={handleRestoreSpendJson}
       />
 
-      <div onScroll={onScroll} className="flex-1 overflow-y-auto p-3 md:p-4 pb-20 space-y-2.5">
-        {/* Compact Month Header (shown on Transactions & Stats) */}
+      {/* Desktop Left Navigation Rail (replaces mobile bottom bar & FAB on md+) */}
+      <aside
+        aria-label="Spend navigation desktop"
+        className="hidden md:flex md:flex-col md:w-60 lg:w-64 md:shrink-0 md:border-r md:border-[var(--glass-border)] glass-header p-4 gap-4"
+      >
+        <button
+          type="button"
+          onClick={() => openAddModal('expense')}
+          style={{ backgroundColor: spendAccent.solidBg, color: spendAccent.onSolid }}
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl hover:brightness-110 active:scale-[0.98] text-xs font-extrabold shadow-md cursor-pointer transition"
+        >
+          <Plus className="w-4 h-4 stroke-[2.75]" />
+          <span>Add Transaction</span>
+        </button>
+
+        <nav className="flex flex-col gap-1">
+          {[
+            { id: 'transactions', label: 'Transactions', Icon: ReceiptText },
+            { id: 'stats', label: 'Statistics', Icon: PieChart },
+            { id: 'accounts', label: 'Accounts & EMIs', Icon: Landmark },
+            { id: 'more', label: 'More & Backup', Icon: SlidersHorizontal },
+          ].map(({ id, label, Icon }) => {
+            const active = spendTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSpendTab(id)}
+                style={
+                  active
+                    ? {
+                        backgroundColor: spendAccent.soft,
+                        color: spendAccent.fg,
+                        borderColor: spendAccent.border,
+                      }
+                    : undefined
+                }
+                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                  active
+                    ? ''
+                    : 'text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-auto space-y-2 pt-4 border-t border-[var(--glass-border)]">
+          <div className="rounded-2xl glass-card p-4 space-y-2">
+            <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
+              Net Worth
+            </div>
+            <div
+              className={`text-2xl font-extrabold tabular-nums truncate leading-tight ${
+                accountSummary.netWorth < 0 ? 'text-[var(--fg-rose)]' : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {formatMoney(accountSummary.netWorth, defaultCurrency)}
+            </div>
+            <div className="flex items-center justify-between text-xs font-semibold tabular-nums pt-1">
+              <span className="text-[var(--fg-emerald)]">+{formatMoney(accountSummary.assets, defaultCurrency)}</span>
+              <span className="text-[var(--fg-rose)]">-{formatMoney(accountSummary.liabilities, defaultCurrency)}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScanOpen(true)}
+            style={{
+              borderColor: spendAccent.border,
+              backgroundColor: spendAccent.soft,
+              color: spendAccent.fg,
+            }}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border hover:brightness-110 text-xs font-bold cursor-pointer transition"
+          >
+            <ScanLine className="w-3.5 h-3.5" />
+            <span>Scan / Paste Receipt</span>
+          </button>
+        </div>
+      </aside>
+
+      <div onScroll={onScroll} className="flex-1 min-w-0 overflow-y-auto px-3 pt-2 md:p-6 pb-36 md:pb-8">
+      <div className="w-full md:max-w-7xl md:mx-auto space-y-2 md:space-y-4">
+        {/* Scoped Spend-only Search (transactions, categories, accounts, tags & dated notes!) */}
+        {(searchOpen || spendQuery) && (
+          <div
+            style={{ borderColor: spendAccent.border }}
+            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border"
+          >
+            <Search style={{ color: spendAccent.fg }} className="w-3.5 h-3.5 shrink-0" />
+            <input
+              type="text"
+              autoFocus={searchOpen}
+              value={spendQuery}
+              onChange={(e) => setSpendQuery(e.target.value)}
+              placeholder="Search Spend transactions, categories, accounts, #tags & notes..."
+              className="flex-1 min-w-0 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setSpendQuery('');
+                onCloseSearch?.();
+              }}
+              aria-label="Close Spend search"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Compact Unified Month + View + Summary Header (reclaims ~100px on mobile so Transactions lead!) */}
         {(spendTab === 'transactions' || spendTab === 'stats') && (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 px-2.5 py-2 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-0.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
-                  aria-label="Previous month"
-                  className="w-7 h-7 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonth(currentMonthKey)}
-                  title="Jump to current month"
-                  className="px-2 py-0.5 rounded-full hover:bg-[var(--bg-hover)] text-xs font-bold text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
-                >
-                  {formatMonthLabel(selectedMonth)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
-                  aria-label="Next month"
-                  className="w-7 h-7 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {nonEmiAccounts.length > 0 && (
+          <div className="space-y-2 md:space-y-4">
+            {/* Unified Glass Card (mobile: 3 compact rows with hairline dividers; desktop: sleek single-row toolbar) */}
+            <div className="rounded-2xl glass-card overflow-hidden md:overflow-visible md:px-4 md:py-2 md:flex md:items-center md:justify-between md:gap-4">
+              {/* Row 1: Month selector + smaller subtle Scan button (mobile only) */}
+              <div className="flex items-center justify-between md:justify-start gap-2 px-2 py-1 md:p-0">
+                <div className="flex items-center gap-0.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setSpendTab('accounts')}
-                    title="View account balances"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--bg-hover)] text-[10.5px] font-semibold text-[var(--text-secondary)] tabular-nums cursor-pointer hover:text-[var(--text-primary)]"
+                    onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
+                    aria-label="Previous month"
+                    className="w-7 h-7 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <Wallet className="w-3 h-3 text-[var(--fg-amber)]" />
-                    {formatMoney(liquidBalance, defaultCurrency)}
+                    <ChevronLeft className="w-4 h-4" />
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonth(currentMonthKey)}
+                    title="Jump to current month"
+                    className="px-1.5 py-0.5 rounded-full hover:bg-[var(--bg-hover)] text-sm font-bold text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                  >
+                    {formatMonthLabel(selectedMonth)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
+                    aria-label="Next month"
+                    className="w-7 h-7 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setScanOpen(true)}
                   title="Scan or Paste Payment Receipt"
                   aria-label="Scan or paste payment receipt"
-                  className="w-7 h-7 rounded-full bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-[var(--fg-amber)] hover:bg-amber-500/25 cursor-pointer"
+                  style={{ color: spendAccent.fg }}
+                  className="md:hidden w-7 h-7 rounded-lg bg-[var(--bg-hover)]/70 hover:bg-[var(--bg-active)] flex items-center justify-center cursor-pointer transition shrink-0"
                 >
                   <ScanLine className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              {/* Row 2: View switcher (slim underline tabs on mobile, segmented pills on desktop) */}
+              {spendTab === 'transactions' && (
+                <div className="grid grid-cols-3 border-t border-[var(--glass-border)] md:border-t-0 md:inline-flex md:gap-1 md:p-1 md:rounded-lg md:bg-[var(--bg-sidebar)] md:border md:border-[var(--border-subtle)]">
+                  {[
+                    { id: 'daily', label: 'Daily' },
+                    { id: 'calendar', label: 'Calendar' },
+                    { id: 'note', label: monthNotes.length > 0 ? `Note (${monthNotes.length})` : 'Note' },
+                  ].map((sub) => {
+                    const active = txViewMode === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setTxViewMode(sub.id)}
+                        style={
+                          active
+                            ? { borderBottomColor: spendAccent.solidBg }
+                            : undefined
+                        }
+                        className={`py-1.5 md:px-4 md:py-1 text-xs font-bold border-b-2 md:border-b-0 md:rounded-md transition cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'text-[var(--text-primary)] md:bg-[var(--bg-active)] md:shadow-xs'
+                            : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Row 3 (mobile only): Ultra-compact inline summary numbers inside the same card */}
+              {spendTab === 'transactions' && txViewMode !== 'note' && (
+                <div className="md:hidden grid grid-cols-3 divide-x divide-[var(--glass-border)] border-t border-[var(--glass-border)] py-1.5 px-1 bg-black/10">
+                  <div className="px-1.5 text-center min-w-0">
+                    <div className="text-xs font-medium text-[var(--text-muted)] leading-tight">
+                      Income
+                    </div>
+                    <div className="text-sm font-extrabold text-[var(--fg-emerald)] tabular-nums truncate leading-tight mt-0.5">
+                      {formatMoney(monthStats.income, defaultCurrency)}
+                    </div>
+                  </div>
+                  <div className="px-1.5 text-center min-w-0">
+                    <div className="text-xs font-medium text-[var(--text-muted)] leading-tight">
+                      Expenses
+                    </div>
+                    <div className="text-sm font-extrabold text-[var(--fg-rose)] tabular-nums truncate leading-tight mt-0.5">
+                      {formatMoney(monthStats.expense, defaultCurrency)}
+                    </div>
+                  </div>
+                  <div className="px-1.5 text-center min-w-0">
+                    <div className="text-xs font-medium text-[var(--text-muted)] leading-tight">
+                      Total
+                    </div>
+                    <div
+                      className={`text-sm font-extrabold tabular-nums truncate leading-tight mt-0.5 ${
+                        monthStats.net < 0 ? 'text-[var(--fg-rose)]' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {formatMoney(monthStats.net, defaultCurrency)}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {spendTab === 'transactions' && (
-              <div className="grid grid-cols-3 gap-1.5">
-                <div className="rounded-xl bg-emerald-500/10 px-2 py-1.5 text-center">
-                  <div className="text-[9.5px] text-[var(--text-muted)] font-semibold">Income</div>
-                  <div className="text-[12px] font-bold text-[var(--fg-emerald)] tabular-nums truncate">
-                    {`${monthStats.income > 0 ? '+' : ''}${formatMoney(monthStats.income, defaultCurrency)}`}
+            {/* Desktop-only Summary KPI Cards (Numbers-First Hero Scale 24px) */}
+            {spendTab === 'transactions' && txViewMode !== 'note' && (
+              <div className="hidden md:grid grid-cols-3 gap-4">
+                <div className="rounded-2xl glass-card border border-emerald-500/25 bg-emerald-500/10 p-4 text-left flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="text-xs text-[var(--fg-emerald)] font-semibold uppercase tracking-wide">
+                      Income
+                    </div>
+                    <div className="text-2xl font-extrabold text-[var(--fg-emerald)] tabular-nums truncate mt-1">
+                      {formatMoney(monthStats.income, defaultCurrency)}
+                    </div>
                   </div>
+                  <span className="w-3 h-3 rounded-full bg-emerald-500/75 shrink-0" />
                 </div>
-                <div className="rounded-xl bg-rose-500/10 px-2 py-1.5 text-center">
-                  <div className="text-[9.5px] text-[var(--text-muted)] font-semibold">Expense</div>
-                  <div className="text-[12px] font-bold text-[var(--fg-rose)] tabular-nums truncate">
-                    {`${monthStats.expense > 0 ? '-' : ''}${formatMoney(monthStats.expense, defaultCurrency)}`}
+                <div className="rounded-2xl glass-card border border-rose-500/25 bg-rose-500/10 p-4 text-left flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="text-xs text-[var(--fg-rose)] font-semibold uppercase tracking-wide">
+                      Expenses
+                    </div>
+                    <div className="text-2xl font-extrabold text-[var(--fg-rose)] tabular-nums truncate mt-1">
+                      {formatMoney(monthStats.expense, defaultCurrency)}
+                    </div>
                   </div>
+                  <span className="w-3 h-3 rounded-full bg-rose-500/75 shrink-0" />
                 </div>
-                <div className="rounded-xl bg-[var(--bg-header)]/80 border border-[var(--border-subtle)]/70 px-2 py-1.5 text-center">
-                  <div className="text-[9.5px] text-[var(--text-muted)] font-semibold">Total</div>
-                  <div
-                    className={`text-[12px] font-bold tabular-nums truncate ${
-                      monthStats.net < 0 ? 'text-[var(--fg-rose)]' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {`${monthStats.net > 0 ? '+' : ''}${formatMoney(monthStats.net, defaultCurrency)}`}
+                <div className="rounded-2xl glass-card p-4 text-left flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="text-xs text-[var(--text-muted)] font-semibold uppercase tracking-wide">
+                      Net Total
+                    </div>
+                    <div
+                      className={`text-2xl font-extrabold tabular-nums truncate mt-1 ${
+                        monthStats.net < 0 ? 'text-[var(--fg-rose)]' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {formatMoney(monthStats.net, defaultCurrency)}
+                    </div>
                   </div>
+                  <span
+                    style={{ backgroundColor: spendAccent.solidBg }}
+                    className="w-3 h-3 rounded-full opacity-80 shrink-0"
+                  />
                 </div>
               </div>
             )}
@@ -1182,7 +1594,7 @@ export function WebExpensesPanel({
         )}
 
         {importNotice && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-[11px] font-semibold text-[var(--fg-emerald)]">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-xs font-semibold text-[var(--fg-emerald)]">
             <span className="truncate">✓ {importNotice}</span>
             <button type="button" onClick={() => setImportNotice('')} className="cursor-pointer shrink-0">
               <X className="w-3.5 h-3.5" />
@@ -1193,203 +1605,561 @@ export function WebExpensesPanel({
         {/* ==================== TAB 1: TRANSACTIONS ==================== */}
         {spendTab === 'transactions' && (
           <>
-            {/* Type Filter Pills + optional active Account filter badge */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              {[
-                { id: 'all', label: `All (${tagScopedEntries.length})` },
-                { id: 'expense', label: 'Expense' },
-                { id: 'income', label: 'Income' },
-                { id: 'transfer', label: 'Transfer' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setTypeFilter(f.id)}
-                  className={`shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer ${
-                    typeFilter === f.id
-                      ? 'bg-amber-500/18 border-amber-500/45 text-[var(--fg-amber)]'
-                      : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-              {activeFilterAccount && (
-                <button
-                  type="button"
-                  onClick={() => setAccountFilter('all')}
-                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-sky-500/50 bg-sky-500/15 text-[11px] font-semibold text-[var(--fg-sky)] cursor-pointer"
-                >
-                  <span>{activeFilterAccount.icon} {activeFilterAccount.name}</span>
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
+            {/* Filters kept visible for Daily & Calendar views */}
+            {txViewMode !== 'note' && (
+              <>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {[
+                    { id: 'all', label: `All (${tagScopedEntries.length})` },
+                    { id: 'expense', label: 'Expense' },
+                    { id: 'income', label: 'Income' },
+                    { id: 'transfer', label: 'Transfer' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTypeFilter(f.id)}
+                      style={
+                        typeFilter === f.id
+                          ? {
+                              backgroundColor: spendAccent.soft,
+                              borderColor: spendAccent.border,
+                              color: spendAccent.fg,
+                            }
+                          : undefined
+                      }
+                      className={`shrink-0 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer ${
+                        typeFilter === f.id
+                          ? ''
+                          : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  {activeFilterAccount && (
+                    <button
+                      type="button"
+                      onClick={() => setAccountFilter('all')}
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-sky-500/50 bg-sky-500/15 text-xs font-semibold text-[var(--fg-sky)] cursor-pointer"
+                    >
+                      <span>{activeFilterAccount.icon} {activeFilterAccount.name}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
 
-            {/* Dynamic Month #Tag Filter Row */}
-            {monthTags.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setTagFilter('all')}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold cursor-pointer ${
-                    tagFilter === 'all'
-                      ? 'bg-emerald-500/18 border-emerald-500/45 text-[var(--fg-emerald)]'
-                      : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  <Tag className="w-2.5 h-2.5" />
-                  <span>All tags</span>
-                </button>
-                {monthTags.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setTagFilter(tagFilter === t ? 'all' : t)}
-                    className={`shrink-0 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold cursor-pointer ${
-                      tagFilter === t
-                        ? 'bg-emerald-500/18 border-emerald-500/45 text-[var(--fg-emerald)]'
-                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    #{t}
-                  </button>
-                ))}
+                {monthTags.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setTagFilter('all')}
+                      className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs font-semibold cursor-pointer ${
+                        tagFilter === 'all'
+                          ? 'bg-emerald-500/18 border-emerald-500/45 text-[var(--fg-emerald)]'
+                          : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      <Tag className="w-2.5 h-2.5" />
+                      <span>All tags</span>
+                    </button>
+                    {monthTags.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTagFilter(tagFilter === t ? 'all' : t)}
+                        className={`shrink-0 px-2.5 py-0.5 rounded-full border text-xs font-semibold cursor-pointer ${
+                          tagFilter === t
+                            ? 'bg-emerald-500/18 border-emerald-500/45 text-[var(--fg-emerald)]'
+                            : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* --- SUB-VIEW A: OPTIMIZED DAY-WISE LIST --- */}
+            {txViewMode === 'daily' &&
+              (groupedByDate.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-bubble)]/40 text-center py-12 md:py-16 px-4 space-y-2">
+                  <div className="text-3xl">💸</div>
+                  <p className="text-sm font-bold text-[var(--text-primary)]">
+                    No transactions in {formatMonthLabel(selectedMonth)}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto">
+                    <span className="md:hidden">Tap + below</span>
+                    <span className="hidden md:inline">Click Add Transaction on the left</span>, scan a receipt, or import Excel in More &amp; Backup.
+                  </p>
+                  <div className="hidden md:flex items-center justify-center gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => openAddModal('expense')}
+                      style={{ backgroundColor: spendAccent.solidBg, color: spendAccent.onSolid }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold hover:brightness-110 cursor-pointer transition"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Add Transaction</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAddNoteModal(activeCalDate)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-active)] cursor-pointer transition"
+                    >
+                      <NotebookPen className="w-3.5 h-3.5" />
+                      <span>Add Daily Note</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {groupedByDate.map(({ dateKey, items, dayNotes, dayIncome, dayExpense }) => {
+                    const hdr = formatDayHeaderParts(dateKey);
+                    const badgeCls = hdr.isSunday
+                      ? 'bg-rose-500/18 text-[var(--fg-rose)]'
+                      : hdr.isSaturday
+                        ? 'bg-sky-500/20 text-[var(--fg-sky)]'
+                        : 'bg-[var(--bg-hover)] text-[var(--text-secondary)]';
+                    return (
+                      <div
+                        key={dateKey}
+                        className="rounded-2xl glass-card overflow-hidden"
+                      >
+                        {/* Day Header: Date + Weekday + Month.Year | + Note | Income | Expense */}
+                        <div className="flex items-center justify-between px-4 py-2 bg-[var(--glass-bg-elevated)] border-b border-[var(--glass-border)] gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-base font-extrabold text-[var(--text-primary)] tabular-nums leading-none">
+                              {hdr.dayStr}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${badgeCls}`}>
+                              {hdr.weekday}
+                            </span>
+                            <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
+                              {hdr.monthYear}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openAddNoteModal(dateKey)}
+                              className="ml-1 px-1.5 py-0.5 rounded bg-[var(--bg-hover)] hover:bg-emerald-500/18 text-xs font-bold text-[var(--text-muted)] hover:text-[var(--fg-emerald)] cursor-pointer transition"
+                            >
+                              + Note
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-3.5 shrink-0 tabular-nums text-xs font-bold">
+                            <span className={dayIncome > 0 ? 'text-[var(--fg-emerald)]' : 'text-[var(--text-muted)]'}>
+                              {formatMoney(dayIncome, defaultCurrency)}
+                            </span>
+                            <span className={dayExpense > 0 ? 'text-[var(--fg-rose)]' : 'text-[var(--text-muted)]'}>
+                              {formatMoney(dayExpense, defaultCurrency)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Inline Daily Notes strip */}
+                        {dayNotes.map((n) => {
+                          const c = SPEND_NOTE_COLOR_MAP[n.color || 'default'] || SPEND_NOTE_COLOR_MAP.default;
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => openEditNoteModal(n)}
+                              style={{ backgroundColor: c.tint }}
+                              className="w-full flex items-center gap-2 px-3 py-1.5 border-b border-[var(--border-subtle)]/70 hover:brightness-110 transition text-left cursor-pointer"
+                            >
+                              <span
+                                style={{
+                                  borderColor: c.dot,
+                                  backgroundColor: n.pinned ? c.dot : 'transparent',
+                                }}
+                                className="w-2 h-2 rounded-full border-2 shrink-0"
+                              />
+                              <span className="flex-1 min-w-0 truncate text-xs font-semibold text-[var(--text-primary)]">
+                                {n.title ? `${n.title}${n.body ? ` — ${n.body}` : ''}` : n.body}
+                              </span>
+                              {n.pinned && <Pin style={{ color: c.dot }} className="w-3 h-3 shrink-0" />}
+                            </button>
+                          );
+                        })}
+
+                        {/* Compact 3-Column Transaction Rows */}
+                        {items.map((item, idx) => {
+                          const txKind = item.type || 'expense';
+                          const cat =
+                            txKind === 'transfer'
+                              ? { emoji: '🔁', label: 'Transfer', color: '#38bdf8' }
+                              : getMoneyCategoryMeta(item.category, customMoneyCategories);
+                          const acc = item.accountId ? accountMap.get(item.accountId) : null;
+                          const toAcc = item.toAccountId ? accountMap.get(item.toAccountId) : null;
+                          const itemTags = getEffectiveEntryTags(item);
+                          const amtClass =
+                            txKind === 'income'
+                              ? 'text-[var(--fg-emerald)]'
+                              : txKind === 'transfer'
+                                ? 'text-[var(--fg-sky)]'
+                                : 'text-[var(--fg-rose)]';
+                          const accountLine = acc
+                            ? txKind === 'transfer' && toAcc
+                              ? `${acc.name} → ${toAcc.name}`
+                              : acc.name
+                            : '';
+                          const titleText =
+                            txKind === 'transfer' && accountLine
+                              ? accountLine
+                              : item.title || item.note || accountLine || cat.label;
+                          const subLine =
+                            txKind === 'transfer'
+                              ? item.note || (item.title && item.title !== accountLine ? item.title : '')
+                              : [accountLine, item.note && item.note !== titleText ? item.note : '']
+                                  .filter(Boolean)
+                                  .join(' · ');
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={!item.fromMessageId ? () => openEditTxModal(item) : undefined}
+                              className={`flex items-center gap-2.5 px-3 py-2 ${
+                                idx < items.length - 1 ? 'border-b border-[var(--border-subtle)]/60' : ''
+                              } ${!item.fromMessageId ? 'hover:bg-[var(--bg-hover)]/60 cursor-pointer transition group' : ''}`}
+                            >
+                              <div className="w-24 sm:w-28 shrink-0 flex items-center gap-1 min-w-0">
+                                {txKind !== 'transfer' && <span className="text-xs shrink-0">{cat.emoji}</span>}
+                                <span className="text-xs font-medium text-[var(--text-muted)] truncate">
+                                  {cat.label}
+                                </span>
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                                  {titleText}
+                                </div>
+                                {(subLine || itemTags.length > 0) && (
+                                  <div className="text-xs text-[var(--text-muted)] truncate">
+                                    {subLine}
+                                    {itemTags.length > 0
+                                      ? `${subLine ? ' · ' : ''}${itemTags.map((t) => `#${t}`).join(' ')}`
+                                      : ''}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className={`text-base font-bold tabular-nums ${amtClass}`}>
+                                  {formatMoney(item.amount, item.currency)}
+                                </span>
+                                {!item.fromMessageId && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConfirmDeleteTx(item);
+                                    }}
+                                    className="hidden md:inline-flex p-1 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--fg-rose)] transition cursor-pointer"
+                                    aria-label="Delete transaction"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+
+            {/* --- SUB-VIEW B: CALENDAR GRID (Desktop side-by-side / Mobile stacked) --- */}
+            {txViewMode === 'calendar' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="lg:col-span-8 rounded-2xl glass-card overflow-hidden">
+                  <div className="grid grid-cols-7 bg-[var(--bg-header)] border-b border-[var(--border-subtle)] py-1.5 text-center text-xs font-bold">
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, idx) => (
+                      <div
+                        key={d}
+                        className={
+                          idx === 0
+                            ? 'text-[var(--fg-rose)]'
+                            : idx === 6
+                              ? 'text-[var(--fg-sky)]'
+                              : 'text-[var(--text-muted)]'
+                        }
+                      >
+                        {d}
+                      </div>
+                    ))}
+                  </div>
+                  {calendarWeeks.map((week, wIdx) => (
+                    <div
+                      key={wIdx}
+                      className={`grid grid-cols-7 ${
+                        wIdx < calendarWeeks.length - 1 ? 'border-b border-[var(--border-subtle)]/80' : ''
+                      }`}
+                    >
+                      {week.map((cell, dIdx) => {
+                        const totals = dayTotalsByDate.get(cell.dateKey);
+                        const hasNotes = (notesByDate.get(cell.dateKey) || []).length > 0;
+                        const isSelected = cell.dateKey === activeCalDate;
+                        const dayColor = cell.isSunday
+                          ? 'text-[var(--fg-rose)]'
+                          : cell.isSaturday
+                            ? 'text-[var(--fg-sky)]'
+                            : 'text-[var(--text-primary)]';
+                        return (
+                          <button
+                            key={cell.dateKey}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCalDate(cell.dateKey);
+                              if (!cell.inMonth) setSelectedMonth(cell.dateKey.slice(0, 7));
+                            }}
+                            style={
+                              isSelected
+                                ? {
+                                    backgroundColor: spendAccent.soft,
+                                    boxShadow: `inset 0 0 0 1px ${spendAccent.border}`,
+                                  }
+                                : undefined
+                            }
+                            className={`min-h-[66px] md:min-h-[78px] p-1 flex flex-col justify-between text-left transition cursor-pointer ${
+                              dIdx < 6 ? 'border-r border-[var(--border-subtle)]/70' : ''
+                            } ${
+                              isSelected
+                                ? ''
+                                : cell.inMonth
+                                  ? 'hover:bg-[var(--bg-hover)]/50'
+                                  : 'bg-black/15 opacity-45'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between w-full">
+                              <span
+                                style={
+                                  cell.isToday
+                                    ? {
+                                        backgroundColor: spendAccent.solidBg,
+                                        color: spendAccent.onSolid,
+                                      }
+                                    : undefined
+                                }
+                                className={`text-xs tabular-nums leading-tight px-1 rounded ${
+                                  cell.isToday
+                                    ? 'font-extrabold'
+                                    : `${dayColor} ${isSelected ? 'font-extrabold' : 'font-semibold'}`
+                                }`}
+                              >
+                                {cell.isFirstOfMonth && !cell.isToday
+                                  ? `${cell.day}.${cell.monthShort}`
+                                  : cell.day}
+                              </span>
+                              {hasNotes && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+                            </div>
+                            <div className="flex flex-col items-end leading-tight tabular-nums w-full overflow-hidden">
+                              {totals?.income > 0 && (
+                                <span className="text-xs md:text-xs font-bold text-[var(--fg-emerald)] truncate max-w-full">
+                                  {formatCompactCalendarAmount(totals.income)}
+                                </span>
+                              )}
+                              {totals?.expense > 0 && (
+                                <span className="text-xs md:text-xs font-bold text-[var(--fg-rose)] truncate max-w-full">
+                                  {formatCompactCalendarAmount(totals.expense)}
+                                </span>
+                              )}
+                              {totals && (totals.income > 0 || totals.expense > 0) && (
+                                <span className="text-xs md:text-xs font-semibold text-[var(--text-secondary)] truncate max-w-full">
+                                  {totals.net < 0 ? '-' : ''}
+                                  {formatCompactCalendarAmount(totals.net)}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Selected Day Panel */}
+                {(() => {
+                  const hdr = formatDayHeaderParts(activeCalDate);
+                  const dTotals = dayTotalsByDate.get(activeCalDate) || { income: 0, expense: 0, net: 0, count: 0 };
+                  return (
+                    <div className="lg:col-span-4 rounded-2xl glass-card overflow-hidden">
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-[var(--bg-header)] border-b border-[var(--border-subtle)]">
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-[var(--text-primary)] leading-tight">
+                            {hdr.dayStr} {hdr.weekday}
+                          </div>
+                          <div className="text-xs text-[var(--text-muted)] font-semibold">{hdr.monthYear}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openAddNoteModal(activeCalDate)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/16 border border-emerald-500/40 text-xs font-bold text-[var(--fg-emerald)] hover:bg-emerald-500/25 cursor-pointer"
+                          >
+                            + Note
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openAddModal('expense', activeCalDate)}
+                            style={{
+                              backgroundColor: spendAccent.soft,
+                              borderColor: spendAccent.border,
+                              color: spendAccent.fg,
+                            }}
+                            className="px-2.5 py-1 rounded-lg border text-xs font-bold hover:brightness-110 cursor-pointer"
+                          >
+                            + Add Tx
+                          </button>
+                        </div>
+                      </div>
+
+                      {(dTotals.income > 0 || dTotals.expense > 0) && (
+                        <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--border-subtle)]/70 text-xs font-bold tabular-nums">
+                          <span className="text-[var(--fg-emerald)]">In: {formatMoney(dTotals.income, defaultCurrency)}</span>
+                          <span className="text-[var(--fg-rose)]">Out: {formatMoney(dTotals.expense, defaultCurrency)}</span>
+                        </div>
+                      )}
+
+                      {selectedDayNotes.map((n) => {
+                        const c = SPEND_NOTE_COLOR_MAP[n.color || 'default'] || SPEND_NOTE_COLOR_MAP.default;
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => openEditNoteModal(n)}
+                            style={{ backgroundColor: c.tint }}
+                            className="w-full flex items-start gap-2 px-3 py-2 border-b border-[var(--border-subtle)]/70 text-left cursor-pointer hover:brightness-110"
+                          >
+                            <span style={{ backgroundColor: c.dot }} className="w-2 h-2 rounded-full mt-1.5 shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              {n.title && (
+                                <div className="text-xs font-bold text-[var(--text-primary)] truncate">{n.title}</div>
+                              )}
+                              {n.body && (
+                                <div className="text-xs text-[var(--text-secondary)] line-clamp-2">{n.body}</div>
+                              )}
+                            </div>
+                            {n.pinned && <Pin style={{ color: c.dot }} className="w-3 h-3 shrink-0 mt-1" />}
+                          </button>
+                        );
+                      })}
+
+                      {selectedDayItems.length === 0 && selectedDayNotes.length === 0 ? (
+                        <div className="py-6 px-3 text-center text-xs text-[var(--text-muted)]">
+                          Nothing recorded on {hdr.shortLabel}.
+                        </div>
+                      ) : (
+                        selectedDayItems.map((item, idx) => {
+                          const txKind = item.type || 'expense';
+                          const cat =
+                            txKind === 'transfer'
+                              ? { emoji: '🔁', label: 'Transfer', color: '#38bdf8' }
+                              : getMoneyCategoryMeta(item.category, customMoneyCategories);
+                          const acc = item.accountId ? accountMap.get(item.accountId) : null;
+                          const toAcc = item.toAccountId ? accountMap.get(item.toAccountId) : null;
+                          const amtClass =
+                            txKind === 'income'
+                              ? 'text-[var(--fg-emerald)]'
+                              : txKind === 'transfer'
+                                ? 'text-[var(--fg-sky)]'
+                                : 'text-[var(--fg-rose)]';
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={!item.fromMessageId ? () => openEditTxModal(item) : undefined}
+                              className={`flex items-center gap-2 px-3 py-2 ${
+                                idx < selectedDayItems.length - 1 ? 'border-b border-[var(--border-subtle)]/60' : ''
+                              } ${!item.fromMessageId ? 'hover:bg-[var(--bg-hover)]/60 cursor-pointer' : ''}`}
+                            >
+                              <span className="w-20 text-xs text-[var(--text-muted)] truncate shrink-0">
+                                {txKind !== 'transfer' ? `${cat.emoji} ` : ''}{cat.label}
+                              </span>
+                              <span className="flex-1 min-w-0 text-xs font-semibold text-[var(--text-primary)] truncate">
+                                {txKind === 'transfer' && acc && toAcc
+                                  ? `${acc.name} → ${toAcc.name}`
+                                  : item.title || acc?.name || cat.label}
+                              </span>
+                              <span className={`text-xs font-bold tabular-nums shrink-0 ${amtClass}`}>
+                                {formatMoney(item.amount, item.currency)}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
-            {/* Date-Grouped Ledger List */}
-            {groupedByDate.length === 0 ? (
-              <div className="text-center py-10 px-4">
-                <div className="text-3xl mb-2">💸</div>
-                <p className="text-xs font-semibold text-[var(--text-primary)]">
-                  No transactions in {formatMonthLabel(selectedMonth)}
-                </p>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Tap + to log manually, scan a receipt, or import Excel in the More tab.
-                </p>
-              </div>
-            ) : (
+            {/* --- SUB-VIEW C: DATED NOTES --- */}
+            {txViewMode === 'note' && (
               <div className="space-y-3">
-                {groupedByDate.map(({ dateKey, items, dayNet }) => (
-                  <div key={dateKey} className="space-y-1.5">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[10.5px] font-bold text-[var(--text-muted)] uppercase tracking-wide">
-                        {formatDateGroupLabel(dateKey, today)}
-                      </span>
-                      <span
-                        className={`text-[10.5px] font-bold tabular-nums ${
-                          dayNet > 0
-                            ? 'text-[var(--fg-emerald)]'
-                            : dayNet < 0
-                              ? 'text-[var(--fg-rose)]'
-                              : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {`${dayNet > 0 ? '+' : ''}${formatMoney(dayNet, defaultCurrency)}`}
-                      </span>
-                    </div>
-                    {items.map((item) => {
-                      const txKind = item.type || 'expense';
-                      const cat =
-                        txKind === 'transfer'
-                          ? { emoji: '🔁', label: 'Transfer', color: '#38bdf8' }
-                          : getMoneyCategoryMeta(item.category, customMoneyCategories);
-                      const acc = item.accountId ? accountMap.get(item.accountId) : null;
-                      const toAcc = item.toAccountId ? accountMap.get(item.toAccountId) : null;
-                      const itemTags = getEffectiveEntryTags(item);
-                      const amtClass =
-                        txKind === 'income'
-                          ? 'text-[var(--fg-emerald)]'
-                          : txKind === 'transfer'
-                            ? 'text-[var(--fg-sky)]'
-                            : 'text-[var(--fg-rose)]';
-                      const prefix = txKind === 'income' ? '+' : txKind === 'transfer' ? '' : '-';
+                <button
+                  type="button"
+                  onClick={() => openAddNoteModal(activeCalDate)}
+                  style={{
+                    backgroundColor: spendAccent.soft,
+                    borderColor: spendAccent.border,
+                    color: spendAccent.fg,
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl hover:brightness-110 border text-xs font-bold cursor-pointer transition"
+                >
+                  <NotebookPen className="w-4 h-4" />
+                  <span>Add Note for {formatDayHeaderParts(activeCalDate).shortLabel}</span>
+                </button>
+
+                {monthNoteGroups.length === 0 ? (
+                  <div className="text-center py-12 px-4">
+                    <div className="text-3xl mb-2">📝</div>
+                    <p className="text-sm font-bold text-[var(--text-primary)]">
+                      No notes in {formatMonthLabel(selectedMonth)}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] mt-1">
+                      Save salary reminders, bill breakdowns, or daily expense memos on any date.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {monthNoteGroups.map(([dKey, list]) => {
+                      const hdr = formatDayHeaderParts(dKey);
                       return (
-                        <div
-                          key={item.id}
-                          onClick={!item.fromMessageId ? () => openEditTxModal(item) : undefined}
-                          className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/70 px-3 py-2.5 flex items-center justify-between gap-2 ${
-                            !item.fromMessageId ? 'hover:bg-[var(--bg-hover)]/70 cursor-pointer transition' : ''
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div
-                              style={{ backgroundColor: `${cat.color}22` }}
-                              className="w-9 h-9 rounded-full flex items-center justify-center text-sm shrink-0"
-                            >
-                              {cat.emoji}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                                {item.title}
-                              </div>
-                              <div className="text-[10px] text-[var(--text-muted)] truncate">
-                                {cat.label}
-                                {acc
-                                  ? txKind === 'transfer' && toAcc
-                                    ? ` · ${acc.name} → ${toAcc.name}`
-                                    : ` · ${acc.name}`
-                                  : ''}
-                                {formatDisplayTime12h(item.time, item.createdAt)
-                                  ? ` · ${formatDisplayTime12h(item.time, item.createdAt)}`
-                                  : ''}
-                              </div>
-                              {(itemTags.length > 0 || item.note) && (
-                                <div className="flex items-center gap-1 flex-wrap mt-1">
-                                  {itemTags.map((tg) => (
-                                    <span
-                                      key={tg}
-                                      className="px-1.5 py-0.2 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-[9.5px] font-semibold text-[var(--fg-emerald)]"
-                                    >
-                                      #{tg}
-                                    </span>
-                                  ))}
-                                  {item.note && (
-                                    <span className="text-[10px] italic text-[var(--text-secondary)] truncate max-w-[200px]">
-                                      {item.note}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                        <div key={dKey} className="space-y-1.5">
+                          <div className="text-xs font-bold text-[var(--text-muted)] tabular-nums px-1">
+                            {hdr.shortLabel}
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className={`text-xs font-bold tabular-nums ${amtClass}`}>
-                              {`${prefix}${formatMoney(item.amount, item.currency)}`}
-                            </span>
-                            {!item.fromMessageId && (
-                              <>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            {list.map((n) => {
+                              const c = SPEND_NOTE_COLOR_MAP[n.color || 'default'] || SPEND_NOTE_COLOR_MAP.default;
+                              return (
                                 <button
+                                  key={n.id}
                                   type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openEditTxModal(item);
-                                  }}
-                                  className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                                  aria-label="Edit transaction"
+                                  onClick={() => openEditNoteModal(n)}
+                                  style={{ borderLeftColor: c.dot }}
+                                  className="text-left rounded-xl border border-[var(--border-subtle)] border-l-[3.5px] bg-[var(--bg-bubble)]/80 hover:bg-[var(--bg-hover)]/70 px-3.5 py-2.5 space-y-1 cursor-pointer transition"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-sm font-bold text-[var(--text-primary)] truncate">
+                                      {n.title || n.body}
+                                    </span>
+                                    {n.pinned && <Pin style={{ color: c.dot }} className="w-3.5 h-3.5 shrink-0" />}
+                                  </div>
+                                  {n.title && n.body && (
+                                    <p className="text-xs text-[var(--text-secondary)] line-clamp-3 whitespace-pre-wrap">
+                                      {n.body}
+                                    </p>
+                                  )}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setConfirmDeleteTx(item);
-                                  }}
-                                  className="p-1 text-[var(--text-muted)] hover:text-[var(--fg-rose)] cursor-pointer"
-                                  aria-label="Delete transaction"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
+                              );
+                            })}
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                ))}
+                )}
               </div>
             )}
           </>
@@ -1407,7 +2177,7 @@ export function WebExpensesPanel({
                   key={k.id}
                   type="button"
                   onClick={() => setStatsKind(k.id)}
-                  className={`py-2 rounded-lg text-[11.5px] font-bold cursor-pointer transition truncate px-2 ${
+                  className={`py-2 rounded-lg text-xs font-bold cursor-pointer transition truncate px-2 ${
                     statsKind === k.id
                       ? k.id === 'income'
                         ? 'bg-emerald-500 text-slate-950'
@@ -1426,14 +2196,14 @@ export function WebExpensesPanel({
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
                   No {statsKind} data in {formatMonthLabel(selectedMonth)}
                 </p>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                <p className="text-xs text-[var(--text-muted)] mt-1">
                   Add transactions or import Excel from More to see charts &amp; insights.
                 </p>
               </div>
             ) : (
               <>
-                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 p-4 flex flex-col sm:flex-row items-center gap-5">
-                  <div className="relative w-36 h-36 shrink-0">
+                <div className="rounded-2xl glass-card p-4 md:p-6 flex flex-col sm:flex-row items-center gap-6">
+                  <div className="relative w-40 h-40 shrink-0">
                     <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
                       <circle
                         cx="70"
@@ -1458,19 +2228,19 @@ export function WebExpensesPanel({
                       ))}
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
-                      <span className="text-[9.5px] font-bold uppercase text-[var(--text-muted)]">
+                      <span className="text-xs font-bold uppercase text-[var(--text-muted)]">
                         {statsKind}
                       </span>
-                      <span className="text-sm font-extrabold text-[var(--text-primary)] tabular-nums truncate max-w-full">
+                      <span className="text-2xl font-extrabold text-[var(--text-primary)] tabular-nums truncate max-w-full leading-tight">
                         {formatMoney(activeStats.total, defaultCurrency)}
                       </span>
-                      <span className="text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                      <span className="text-xs text-[var(--text-muted)] tabular-nums">
                         {activeStats.count} tx
                       </span>
                     </div>
                   </div>
                   <div className="flex-1 w-full space-y-2">
-                    <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                    <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
                       Category Breakdown
                     </div>
                     {activeStats.byCategory.map((cat) => (
@@ -1481,11 +2251,11 @@ export function WebExpensesPanel({
                             <span className="font-semibold text-[var(--text-primary)] truncate">
                               {cat.label}
                             </span>
-                            <span className="text-[10px] text-[var(--text-muted)]">({cat.count})</span>
+                            <span className="text-xs text-[var(--text-muted)]">({cat.count})</span>
                           </span>
                           <span className="font-bold tabular-nums shrink-0 text-[var(--text-primary)]">
                             {formatMoney(cat.amount, defaultCurrency)}{' '}
-                            <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                            <span className="text-xs font-semibold text-[var(--text-muted)]">
                               {cat.pct}%
                             </span>
                           </span>
@@ -1503,7 +2273,7 @@ export function WebExpensesPanel({
 
                 {activeStats.byTag.length > 0 && (
                   <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 p-3.5 space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--fg-emerald)]">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--fg-emerald)]">
                       <Tag className="w-3.5 h-3.5" />
                       <span>By Tag ({activeStats.byTag.length})</span>
                     </div>
@@ -1521,11 +2291,11 @@ export function WebExpensesPanel({
                         >
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-semibold text-[var(--text-primary)]">
-                              #{t.tag} <span className="text-[10px] text-[var(--text-muted)]">({t.count})</span>
+                              #{t.tag} <span className="text-xs text-[var(--text-muted)]">({t.count})</span>
                             </span>
                             <span className="font-bold tabular-nums text-[var(--fg-emerald)]">
                               {formatMoney(t.amount, defaultCurrency)}{' '}
-                              <span className="text-[10px] text-[var(--text-muted)]">{t.pct}%</span>
+                              <span className="text-xs text-[var(--text-muted)]">{t.pct}%</span>
                             </span>
                           </div>
                           <div className="h-1.5 w-full rounded-full bg-[var(--bg-hover)] overflow-hidden">
@@ -1547,24 +2317,24 @@ export function WebExpensesPanel({
         {/* ==================== TAB 3: ACCOUNTS & EMIs ==================== */}
         {spendTab === 'accounts' && (
           <div className="space-y-3">
-            {/* Net Worth / Assets / Liabilities Strip */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 p-3 grid grid-cols-3 gap-2">
-              <div className="rounded-xl bg-emerald-500/10 px-2 py-2 text-center">
-                <div className="text-[9.5px] text-[var(--text-muted)] font-semibold">Assets</div>
-                <div className="text-[12.5px] font-bold text-[var(--fg-emerald)] tabular-nums truncate">
+            {/* Net Worth / Assets / Liabilities Strip (Numbers-First Hero) */}
+            <div className="rounded-2xl glass-card p-4 grid grid-cols-3 gap-2 md:gap-4">
+              <div className="rounded-2xl bg-emerald-500/10 p-2 md:p-4 text-center">
+                <div className="text-xs text-[var(--fg-emerald)] font-semibold uppercase tracking-wide">Assets</div>
+                <div className="text-base md:text-2xl font-extrabold text-[var(--fg-emerald)] tabular-nums truncate mt-1">
                   {formatMoney(accountSummary.assets, defaultCurrency)}
                 </div>
               </div>
-              <div className="rounded-xl bg-rose-500/10 px-2 py-2 text-center">
-                <div className="text-[9.5px] text-[var(--text-muted)] font-semibold">Liabilities</div>
-                <div className="text-[12.5px] font-bold text-[var(--fg-rose)] tabular-nums truncate">
+              <div className="rounded-2xl bg-rose-500/10 p-2 md:p-4 text-center">
+                <div className="text-xs text-[var(--fg-rose)] font-semibold uppercase tracking-wide">Liabilities</div>
+                <div className="text-base md:text-2xl font-extrabold text-[var(--fg-rose)] tabular-nums truncate mt-1">
                   {formatMoney(accountSummary.liabilities, defaultCurrency)}
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--bg-header)]/85 border border-[var(--border-subtle)]/70 px-2 py-2 text-center">
-                <div className="text-[9.5px] text-[var(--text-muted)] font-semibold">Net Worth</div>
+              <div className="rounded-2xl glass-card p-2 md:p-4 text-center">
+                <div className="text-xs text-[var(--text-muted)] font-semibold uppercase tracking-wide">Net Worth</div>
                 <div
-                  className={`text-[12.5px] font-bold tabular-nums truncate ${
+                  className={`text-base md:text-2xl font-extrabold tabular-nums truncate mt-1 ${
                     accountSummary.netWorth < 0 ? 'text-[var(--fg-rose)]' : 'text-[var(--text-primary)]'
                   }`}
                 >
@@ -1574,7 +2344,7 @@ export function WebExpensesPanel({
             </div>
 
             <div className="flex items-center justify-between gap-2 px-0.5">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+              <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
                 Your Accounts ({moneyAccounts.length})
               </span>
               <div className="flex items-center gap-2">
@@ -1585,7 +2355,7 @@ export function WebExpensesPanel({
                     setSettingsTab('groups');
                     setSpendTab('more');
                   }}
-                  className="text-[11px] font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
                 >
                   Groups
                 </button>
@@ -1596,7 +2366,7 @@ export function WebExpensesPanel({
                     setSettingsTab('accounts');
                     setSpendTab('more');
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/18 border border-amber-500/40 text-[11px] font-bold text-[var(--fg-amber)] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/18 border border-amber-500/40 text-xs font-bold text-[var(--fg-amber)] cursor-pointer"
                 >
                   <Plus className="w-3 h-3" /> Add Account
                 </button>
@@ -1630,7 +2400,7 @@ export function WebExpensesPanel({
             {standaloneEmiAccounts.length > 0 && (
               <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-3 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--fg-rose)]">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--fg-rose)]">
                     <CalendarClock className="w-3.5 h-3.5" />
                     <span>EMIs &amp; Loans ({standaloneEmiAccounts.length})</span>
                   </span>
@@ -1643,7 +2413,7 @@ export function WebExpensesPanel({
                       setSettingsTab('accounts');
                       setSpendTab('more');
                     }}
-                    className="text-[10.5px] font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
                   >
                     + Add EMI
                   </button>
@@ -1664,12 +2434,12 @@ export function WebExpensesPanel({
                             <div className="text-xs font-bold text-[var(--text-primary)] truncate">
                               {acc.icon} {acc.name}
                             </div>
-                            <div className="text-[10.5px] text-[var(--text-muted)] tabular-nums mt-0.5">
+                            <div className="text-xs text-[var(--text-muted)] tabular-nums mt-0.5">
                               {formatMoney(stats.monthlyEmi, defaultCurrency)}/mo · {stats.paidInstallments}/{stats.tenureMonths} paid
                             </div>
                           </div>
                           <span
-                            className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                            className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
                               isDone || isPaid
                                 ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
                                 : notStarted
@@ -1694,7 +2464,7 @@ export function WebExpensesPanel({
                             className={`h-full rounded-full ${isDone ? 'bg-emerald-500' : 'bg-rose-500'}`}
                           />
                         </div>
-                        <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+                        <div className="flex items-center justify-between text-xs tabular-nums">
                           <span className="text-[var(--text-secondary)]">
                             Total Remaining:{' '}
                             <strong className="text-[var(--text-primary)]">
@@ -1710,7 +2480,7 @@ export function WebExpensesPanel({
                             <button
                               type="button"
                               onClick={() => openPayEmi(acc)}
-                              className="flex-1 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold cursor-pointer"
+                              className="flex-1 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer"
                             >
                               Pay EMI
                             </button>
@@ -1721,7 +2491,7 @@ export function WebExpensesPanel({
                               startEditAccount(acc);
                               setSpendTab('more');
                             }}
-                            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-semibold cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
                           >
                             <Edit3 className="w-3 h-3" />
                             <span>Manage</span>
@@ -1739,7 +2509,7 @@ export function WebExpensesPanel({
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/60 py-10 px-4 text-center">
                 <Landmark className="w-8 h-8 mx-auto text-[var(--text-muted)] mb-2" />
                 <p className="text-xs font-semibold text-[var(--text-primary)]">No accounts yet</p>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                <p className="text-xs text-[var(--text-muted)] mt-1">
                   Add banks, credit cards, wallets, cash, or import Excel in More.
                 </p>
               </div>
@@ -1747,13 +2517,13 @@ export function WebExpensesPanel({
               nonEmptyAccountGroups.map(({ group, accounts, totalBalance: grpTotal }) => (
                 <div
                   key={group.id}
-                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/70 p-3 space-y-2"
+                  className="rounded-2xl glass-card p-4 space-y-2"
                 >
                   <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[10.5px] font-bold text-[var(--text-muted)] uppercase tracking-wide">
+                    <span className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wide">
                       {group.icon} {group.name}
                     </span>
-                    <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
+                    <span className="text-xs font-bold text-[var(--text-secondary)] tabular-nums">
                       {formatMoney(grpTotal, defaultCurrency)}
                     </span>
                   </div>
@@ -1785,7 +2555,7 @@ export function WebExpensesPanel({
                                 <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                                   {acc.name}
                                 </div>
-                                <div className="text-[10px] text-[var(--text-muted)] capitalize">
+                                <div className="text-xs text-[var(--text-muted)] capitalize">
                                   {acc.type.replace('_', ' ')} · Tap to filter
                                 </div>
                               </div>
@@ -1821,7 +2591,7 @@ export function WebExpensesPanel({
                           {cardSt && (cardSt.hasBillingCycle || cardSt.creditLimit || cardSt.linkedEmis.length > 0) && (
                             <div className="pt-1.5 border-t border-[var(--border-subtle)]/70 space-y-1.5">
                               {cardSt.hasBillingCycle && (
-                                <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px]">
+                                <div className="flex items-center justify-between gap-1.5 flex-wrap text-xs">
                                   <span
                                     className={`px-2 py-0.5 rounded-full font-bold tabular-nums ${
                                       cardSt.dueBucket === 'this_month'
@@ -1848,7 +2618,7 @@ export function WebExpensesPanel({
                               )}
                               {cardSt.creditLimit && cardSt.utilizationPct !== null && (
                                 <div className="space-y-0.5">
-                                  <div className="flex justify-between text-[9.5px] text-[var(--text-muted)] tabular-nums">
+                                  <div className="flex justify-between text-xs text-[var(--text-muted)] tabular-nums">
                                     <span>Limit used: {cardSt.utilizationPct}%</span>
                                     <span>
                                       {formatMoney(cardSt.totalOutstanding, defaultCurrency)} / {formatMoney(cardSt.creditLimit, defaultCurrency)}
@@ -1870,7 +2640,7 @@ export function WebExpensesPanel({
                               )}
                               {cardSt.linkedEmis.length > 0 && (
                                 <div className="space-y-1 pt-1">
-                                  <div className="text-[9.5px] font-bold uppercase tracking-wide text-[var(--fg-rose)]">
+                                  <div className="text-xs font-bold uppercase tracking-wide text-[var(--fg-rose)]">
                                     Card EMIs ({cardSt.linkedEmis.length})
                                   </div>
                                   {cardSt.linkedEmis.map((emiAcc) => {
@@ -1880,12 +2650,12 @@ export function WebExpensesPanel({
                                         key={emiAcc.id}
                                         className="rounded-lg bg-[var(--bg-sidebar)]/85 border border-[var(--border-subtle)]/70 px-2.5 py-1.5 space-y-1"
                                       >
-                                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                        <div className="flex items-center justify-between gap-2 text-xs">
                                           <span className="font-semibold text-[var(--text-primary)] truncate">
                                             ↳ {emiAcc.icon} {emiAcc.name}
                                           </span>
                                           <span
-                                            className={`shrink-0 font-bold tabular-nums text-[9.5px] ${
+                                            className={`shrink-0 font-bold tabular-nums text-xs ${
                                               es.monthlyStatus === 'completed' || es.monthlyStatus === 'paid'
                                                 ? 'text-[var(--fg-emerald)]'
                                                 : es.monthlyStatus === 'not_started'
@@ -1909,13 +2679,13 @@ export function WebExpensesPanel({
                                               className={`h-full rounded-full ${es.remainingDue <= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`}
                                             />
                                           </div>
-                                          <span className="text-[9.5px] text-[var(--text-muted)] tabular-nums shrink-0">
+                                          <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
                                             {es.paidInstallments}/{es.tenureMonths}
                                           </span>
                                           <button
                                             type="button"
                                             onClick={() => startEditAccount(emiAcc)}
-                                            className="text-[9.5px] text-[var(--fg-sky)] font-semibold cursor-pointer"
+                                            className="text-xs text-[var(--fg-sky)] font-semibold cursor-pointer"
                                           >
                                             Edit
                                           </button>
@@ -1941,7 +2711,7 @@ export function WebExpensesPanel({
         {spendTab === 'more' && (
           <div className="space-y-3">
             {/* Spend Backup + Excel / CSV + Receipt Quick Actions */}
-            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/6 p-3 space-y-2.5">
+            <div className="rounded-2xl glass-card border border-emerald-500/30 bg-emerald-500/6 p-4 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <FileSpreadsheet className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
@@ -1949,14 +2719,14 @@ export function WebExpensesPanel({
                     <div className="text-xs font-bold text-[var(--text-primary)]">
                       Spend Backup &amp; Excel / CSV (Spend Only)
                     </div>
-                    <div className="text-[10.5px] text-[var(--text-muted)]">
+                    <div className="text-xs text-[var(--text-muted)]">
                       Backup/restore Spend (.json) or import/export Excel &amp; CSV. Subcategory skipped.
                     </div>
                   </div>
                 </div>
               </div>
               {importError && (
-                <div className="text-[11px] font-semibold text-[var(--fg-rose)] bg-rose-500/10 border border-rose-500/30 rounded-xl px-2.5 py-1.5">
+                <div className="text-xs font-semibold text-[var(--fg-rose)] bg-rose-500/10 border border-rose-500/30 rounded-xl px-2.5 py-1.5">
                   {importError}
                 </div>
               )}
@@ -1991,7 +2761,7 @@ export function WebExpensesPanel({
                 <button
                   type="button"
                   onClick={handleBackupSpendJson}
-                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-header)] hover:bg-amber-500/15 border border-amber-500/35 text-[var(--fg-amber)] text-[11px] font-bold cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-header)] hover:bg-amber-500/15 border border-amber-500/35 text-[var(--fg-amber)] text-xs font-bold cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Backup Spend (.json)</span>
@@ -1999,7 +2769,7 @@ export function WebExpensesPanel({
                 <button
                   type="button"
                   onClick={() => spendRestoreInputRef.current?.click()}
-                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-header)] hover:bg-sky-500/15 border border-sky-500/35 text-[var(--fg-sky)] text-[11px] font-bold cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-header)] hover:bg-sky-500/15 border border-sky-500/35 text-[var(--fg-sky)] text-xs font-bold cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>Restore Spend (.json)</span>
@@ -2008,7 +2778,7 @@ export function WebExpensesPanel({
             </div>
 
             {/* Spend Settings Sub-tabs (Currency moved to Global Settings) */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/75 overflow-hidden">
+            <div className="rounded-2xl glass-card overflow-hidden">
               <div className="grid grid-cols-3 gap-1 p-2 border-b border-[var(--border-subtle)] bg-[var(--bg-header)]/70">
                 {[
                   { id: 'accounts', label: 'Accounts' },
@@ -2019,7 +2789,7 @@ export function WebExpensesPanel({
                     key={t.id}
                     type="button"
                     onClick={() => setSettingsTab(t.id)}
-                    className={`py-1.5 rounded-xl text-[11px] font-bold cursor-pointer ${
+                    className={`py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
                       settingsTab === t.id
                         ? 'bg-amber-500 text-[#1c1917]'
                         : 'bg-[var(--bg-hover)] text-[var(--text-secondary)]'
@@ -2061,7 +2831,7 @@ export function WebExpensesPanel({
                           <button
                             type="button"
                             onClick={resetAccountForm}
-                            className="text-[10.5px] font-semibold text-[var(--fg-rose)] cursor-pointer"
+                            className="text-xs font-semibold text-[var(--fg-rose)] cursor-pointer"
                           >
                             Cancel Edit
                           </button>
@@ -2071,13 +2841,13 @@ export function WebExpensesPanel({
                       {/* Step 1: Account Group (single clear selector — no duplicate Type grid!) */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <label className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                          <label className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
                             1. Account Group
                           </label>
                           <button
                             type="button"
                             onClick={() => setSettingsTab('groups')}
-                            className="text-[10.5px] font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
+                            className="text-xs font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
                           >
                             + Custom Group
                           </button>
@@ -2097,7 +2867,7 @@ export function WebExpensesPanel({
                                   borderColor: active ? g.color : undefined,
                                   backgroundColor: active ? `${g.color}22` : undefined,
                                 }}
-                                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-left text-[11px] font-semibold cursor-pointer transition ${
+                                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-left text-xs font-semibold cursor-pointer transition ${
                                   active
                                     ? 'text-[var(--text-primary)]'
                                     : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -2109,14 +2879,14 @@ export function WebExpensesPanel({
                             );
                           })}
                         </div>
-                        <p className="text-[10.5px] text-[var(--text-muted)]">
+                        <p className="text-xs text-[var(--text-muted)]">
                           {groupHints[selectedGroup?.id] || `Saved under "${selectedGroup?.name}" group.`}
                         </p>
                       </div>
 
                       {/* Step 2: Account Name */}
                       <div className="space-y-1">
-                        <label className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                        <label className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
                           2. Account Name
                         </label>
                         <input
@@ -2131,7 +2901,7 @@ export function WebExpensesPanel({
                       {/* Step 3: Opening Balance or EMI Details */}
                       {isEmiGroup ? (
                         <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
-                          <label className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--fg-rose)] block">
+                          <label className="text-xs font-bold uppercase tracking-wide text-[var(--fg-rose)] block">
                             3. Loan / EMI Details
                           </label>
                           <div className="grid grid-cols-2 gap-2">
@@ -2179,7 +2949,7 @@ export function WebExpensesPanel({
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div className="space-y-1">
-                              <label className="text-[10px] font-semibold text-[var(--text-muted)] block">
+                              <label className="text-xs font-semibold text-[var(--text-muted)] block">
                                 Start Month (Optional)
                               </label>
                               <input
@@ -2190,7 +2960,7 @@ export function WebExpensesPanel({
                               />
                             </div>
                             <div className="space-y-1">
-                              <label className="text-[10px] font-semibold text-[var(--text-muted)] block">
+                              <label className="text-xs font-semibold text-[var(--text-muted)] block">
                                 On Credit Card (Optional)
                               </label>
                               <select
@@ -2207,7 +2977,7 @@ export function WebExpensesPanel({
                               </select>
                             </div>
                           </div>
-                          <p className="text-[10px] text-[var(--text-muted)]">
+                          <p className="text-xs text-[var(--text-muted)]">
                             Short months auto-adjust due day (e.g. 31 → Feb 28/29, Apr 30).
                           </p>
                           <button
@@ -2221,7 +2991,7 @@ export function WebExpensesPanel({
                       ) : (
                         <div className="space-y-2.5">
                           <div className="space-y-1">
-                            <label className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                            <label className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
                               3. Opening Balance
                             </label>
                             <div className="flex gap-2">
@@ -2246,7 +3016,7 @@ export function WebExpensesPanel({
                           </div>
                           {isCardGroup && (
                             <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-                              <label className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--fg-amber)] block">
+                              <label className="text-xs font-bold uppercase tracking-wide text-[var(--fg-amber)] block">
                                 Billing &amp; Limit (Optional)
                               </label>
                               <div className="grid grid-cols-3 gap-2">
@@ -2280,7 +3050,7 @@ export function WebExpensesPanel({
                                   className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none"
                                 />
                               </div>
-                              <p className="text-[10px] text-[var(--text-muted)]">
+                              <p className="text-xs text-[var(--text-muted)]">
                                 Short months auto-adjust (e.g. 31 → Feb 28/29, Apr 30).
                               </p>
                               <button
@@ -2302,10 +3072,10 @@ export function WebExpensesPanel({
                         {nonEmptyAccountGroups.map(({ group, accounts, totalBalance: grpTotal }) => (
                           <div key={group.id} className="space-y-1.5">
                             <div className="flex items-center justify-between px-1">
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                              <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
                                 {group.icon} {group.name} ({accounts.length})
                               </span>
-                              <span className="text-[10px] font-bold text-[var(--text-secondary)] tabular-nums">
+                              <span className="text-xs font-bold text-[var(--text-secondary)] tabular-nums">
                                 {formatMoney(grpTotal, defaultCurrency)}
                               </span>
                             </div>
@@ -2322,7 +3092,7 @@ export function WebExpensesPanel({
                                       <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                                         {acc.name}
                                       </div>
-                                      <div className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                                      <div className="text-xs text-[var(--text-muted)] tabular-nums">
                                         {formatMoney(balances[acc.id] ?? 0, defaultCurrency)}
                                         {txCount > 0 ? ` · ${txCount} tx` : ''}
                                       </div>
@@ -2363,7 +3133,7 @@ export function WebExpensesPanel({
                           {editingGroupId ? 'Edit Custom Group' : 'Add Custom Group'}
                         </span>
                         {editingGroupId && (
-                          <button type="button" onClick={resetGroupForm} className="text-[10.5px] font-semibold text-[var(--fg-rose)] cursor-pointer">
+                          <button type="button" onClick={resetGroupForm} className="text-xs font-semibold text-[var(--fg-rose)] cursor-pointer">
                             Cancel
                           </button>
                         )}
@@ -2416,7 +3186,7 @@ export function WebExpensesPanel({
                             <span>{group.icon}</span>
                             <div className="min-w-0">
                               <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{group.name}</div>
-                              <div className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                              <div className="text-xs text-[var(--text-muted)] tabular-nums">
                                 {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'} · {formatMoney(grpTotal, defaultCurrency)}
                               </div>
                             </div>
@@ -2493,7 +3263,7 @@ export function WebExpensesPanel({
                         {allAvailableTags.map((tg) => (
                           <span
                             key={tg}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--bg-header)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)]"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--bg-header)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)]"
                           >
                             <span>#{tg}</span>
                             {moneyTags.some((x) => x.toLowerCase() === tg.toLowerCase()) && (
@@ -2512,24 +3282,38 @@ export function WebExpensesPanel({
           </div>
         )}
       </div>
+      </div>
 
-      {/* Single Floating + Button (Transactions, Stats & Accounts tabs) */}
+      {/* Mobile-only Floating + Button (adapts for Daily / Calendar / Note) */}
       {spendTab !== 'more' && (
         <button
           type="button"
-          onClick={() => openAddModal('expense')}
-          aria-label="Add transaction"
-          title="Add Expense, Income, or Transfer"
-          className="absolute right-4 md:right-6 bottom-[68px] z-30 w-13 h-13 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-[#1c1917] shadow-xl flex items-center justify-center transition cursor-pointer"
+          onClick={() => {
+            if (spendTab === 'transactions' && txViewMode === 'note') {
+              openAddNoteModal(activeCalDate);
+            } else if (spendTab === 'transactions' && txViewMode === 'calendar') {
+              openAddModal('expense', activeCalDate);
+            } else {
+              openAddModal('expense');
+            }
+          }}
+          aria-label={spendTab === 'transactions' && txViewMode === 'note' ? 'Add note' : 'Add transaction'}
+          title={
+            spendTab === 'transactions' && txViewMode === 'note'
+              ? 'Add Daily Note'
+              : 'Add Expense, Income, or Transfer'
+          }
+          style={{ backgroundColor: spendAccent.solidBg, color: spendAccent.onSolid }}
+          className="md:hidden absolute right-4 bottom-[calc(64px+max(0.45rem,env(safe-area-inset-bottom)))] z-30 w-13 h-13 rounded-2xl hover:brightness-110 active:scale-95 shadow-xl flex items-center justify-center transition cursor-pointer"
         >
           <Plus className="w-6 h-6 stroke-[2.5]" />
         </button>
       )}
 
-      {/* 4-Tab Bottom Navigation Bar (Transactions | Stats | Accounts | More) */}
+      {/* Mobile-only 4-Tab Bottom Navigation Bar (Transactions | Stats | Accounts | More) */}
       <nav
         aria-label="Spend navigation"
-        className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-header)]/95 backdrop-blur px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 z-20"
+        className="md:hidden shrink-0 border-t border-[var(--glass-border)] glass-header px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 z-20"
       >
         {[
           { id: 'transactions', label: 'Transactions', Icon: ReceiptText },
@@ -2543,14 +3327,22 @@ export function WebExpensesPanel({
               key={id}
               type="button"
               onClick={() => setSpendTab(id)}
+              style={
+                active
+                  ? {
+                      color: spendAccent.fg,
+                      backgroundColor: spendAccent.soft,
+                    }
+                  : undefined
+              }
               className={`flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl transition cursor-pointer ${
                 active
-                  ? 'text-[var(--fg-amber)] bg-amber-500/12'
+                  ? ''
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="text-[10px] font-bold leading-none truncate">{label}</span>
+              <span className="text-xs font-bold leading-none truncate">{label}</span>
             </button>
           );
         })}
@@ -2569,19 +3361,19 @@ export function WebExpensesPanel({
           <>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl bg-rose-500/12 p-2">
-                <div className="text-[10px] text-[var(--text-muted)] font-semibold">Expenses</div>
+                <div className="text-xs text-[var(--text-muted)] font-semibold">Expenses</div>
                 <div className="text-sm font-extrabold text-[var(--fg-rose)] tabular-nums">
                   {importPreview.plan.counts.expense}
                 </div>
               </div>
               <div className="rounded-xl bg-emerald-500/12 p-2">
-                <div className="text-[10px] text-[var(--text-muted)] font-semibold">Income</div>
+                <div className="text-xs text-[var(--text-muted)] font-semibold">Income</div>
                 <div className="text-sm font-extrabold text-[var(--fg-emerald)] tabular-nums">
                   {importPreview.plan.counts.income}
                 </div>
               </div>
               <div className="rounded-xl bg-sky-500/12 p-2">
-                <div className="text-[10px] text-[var(--text-muted)] font-semibold">Transfers</div>
+                <div className="text-xs text-[var(--text-muted)] font-semibold">Transfers</div>
                 <div className="text-sm font-extrabold text-[var(--fg-sky)] tabular-nums">
                   {importPreview.plan.counts.transfer}
                 </div>
@@ -2596,7 +3388,7 @@ export function WebExpensesPanel({
               {importPreview.plan.newAccounts.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
                   {importPreview.plan.newAccounts.map((a) => (
-                    <span key={a.id} className="px-2 py-0.5 rounded-full bg-[var(--bg-hover)] text-[10px] font-semibold">
+                    <span key={a.id} className="px-2 py-0.5 rounded-full bg-[var(--bg-hover)] text-xs font-semibold">
                       {a.icon} {a.name}
                     </span>
                   ))}
@@ -2617,7 +3409,7 @@ export function WebExpensesPanel({
                 </div>
               )}
               {importPreview.plan.ignoredSubcategoryCount > 0 && (
-                <div className="text-[10.5px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">
+                <div className="text-xs text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">
                   ℹ️ {importPreview.plan.ignoredSubcategoryCount} subcategory cell(s) ignored (Tags used instead).
                 </div>
               )}
@@ -2677,7 +3469,7 @@ export function WebExpensesPanel({
                     if (t === 'income') setTxCategory('salary');
                     if (t === 'expense') setTxCategory('food');
                   }}
-                  className={`py-1.5 rounded-xl text-[11px] font-bold capitalize cursor-pointer ${
+                  className={`py-1.5 rounded-xl text-xs font-bold capitalize cursor-pointer ${
                     txType === t
                       ? t === 'income'
                         ? 'bg-emerald-500 text-slate-950'
@@ -2711,18 +3503,18 @@ export function WebExpensesPanel({
                   keypadOpen ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-[var(--border-subtle)]'
                 }`}
               >
-                <span className="text-base font-bold text-[var(--text-muted)] shrink-0">{defaultCurrency}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  value={txAmount}
-                  onChange={(e) => setTxAmount(e.target.value)}
-                  placeholder="0"
-                  aria-label="Amount"
-                  className="flex-1 min-w-0 bg-transparent text-xl font-bold text-[var(--text-primary)] tabular-nums outline-none"
-                />
+                  <span className="text-base font-bold text-[var(--text-muted)] shrink-0">{defaultCurrency}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    value={txAmount}
+                    onChange={(e) => setTxAmount(e.target.value)}
+                    placeholder="0"
+                    aria-label="Amount"
+                    className="flex-1 min-w-0 bg-transparent text-2xl font-extrabold text-[var(--text-primary)] tabular-nums outline-none"
+                  />
                 <button
                   type="button"
                   onClick={() => setKeypadOpen((v) => !v)}
@@ -2740,7 +3532,7 @@ export function WebExpensesPanel({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <label className="text-[10px] font-semibold text-[var(--text-muted)]">Date</label>
+                <label className="text-xs font-semibold text-[var(--text-muted)]">Date</label>
                 <input
                   type="date"
                   value={txDate}
@@ -2752,7 +3544,7 @@ export function WebExpensesPanel({
                   <button
                     type="button"
                     onClick={() => setTxDate(todayDateKey())}
-                    className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-full border text-xs font-semibold cursor-pointer ${
                       txDate === todayDateKey()
                         ? 'bg-emerald-500/15 border-emerald-500/50 text-[var(--fg-emerald)]'
                         : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
@@ -2767,14 +3559,14 @@ export function WebExpensesPanel({
                       d.setDate(d.getDate() - 1);
                       setTxDate(todayDateKey(d));
                     }}
-                    className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[10px] font-semibold text-[var(--text-secondary)] cursor-pointer"
+                    className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer"
                   >
                     Yesterday
                   </button>
                 </div>
               </div>
               <div className="space-y-1.5">
-                <label className="text-[10px] font-semibold text-[var(--text-muted)]">Time</label>
+                <label className="text-xs font-semibold text-[var(--text-muted)]">Time</label>
                 <input
                   type="time"
                   value={txTime}
@@ -2786,7 +3578,7 @@ export function WebExpensesPanel({
                   <button
                     type="button"
                     onClick={() => setTxTime(nowTimeKey())}
-                    className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[10px] font-semibold text-[var(--text-secondary)] cursor-pointer"
+                    className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer"
                   >
                     Now
                   </button>
@@ -2798,7 +3590,7 @@ export function WebExpensesPanel({
             <div className="space-y-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-semibold text-[var(--text-muted)]">
+                  <label className="text-xs font-semibold text-[var(--text-muted)]">
                     {txType === 'income'
                       ? 'Account (Deposit To)'
                       : txType === 'transfer'
@@ -2814,7 +3606,7 @@ export function WebExpensesPanel({
                       setSettingsTab('accounts');
                       setSpendTab('more');
                     }}
-                    className="text-[10px] font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
                   >
                     + Add Account
                   </button>
@@ -2861,7 +3653,7 @@ export function WebExpensesPanel({
 
               {txType === 'transfer' && (
                 <div className="space-y-1">
-                  <label className="text-[10px] font-semibold text-[var(--text-muted)]">To Account</label>
+                  <label className="text-xs font-semibold text-[var(--text-muted)]">To Account</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -2903,7 +3695,7 @@ export function WebExpensesPanel({
               <div className="space-y-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-semibold text-[var(--text-muted)]">Category</label>
+                    <label className="text-xs font-semibold text-[var(--text-muted)]">Category</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -2912,7 +3704,7 @@ export function WebExpensesPanel({
                         setSettingsTab('categories');
                         setSpendTab('more');
                       }}
-                      className="text-[10px] font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[var(--fg-sky)] hover:underline cursor-pointer"
                     >
                       Manage
                     </button>
@@ -2946,101 +3738,138 @@ export function WebExpensesPanel({
                     ))}
                   </select>
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-semibold text-[var(--text-muted)]">
-                    Tags (optional)
-                  </label>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {normalizeMoneyTags([...allAvailableTags, ...txTags]).map((tag) => {
-                      const active = txTags.some((t) => t.toLowerCase() === tag.toLowerCase());
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() =>
-                            setTxTags((prev) =>
-                              prev.some((t) => t.toLowerCase() === tag.toLowerCase())
-                                ? prev.filter((t) => t.toLowerCase() !== tag.toLowerCase())
-                                : [...prev, tag].slice(0, 8)
-                            )
-                          }
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold cursor-pointer ${
-                            active
-                              ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)]'
-                              : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          <span>#{tag}</span>
-                          {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                        </button>
-                      );
-                    })}
-                    {txAddingTag ? (
-                      <input
-                        type="text"
-                        value={txNewTagDraft}
-                        onChange={(e) => setTxNewTagDraft(e.target.value)}
-                        onBlur={commitTxNewTag}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            commitTxNewTag();
-                          }
-                          if (e.key === 'Escape') {
-                            setTxNewTagDraft('');
-                            setTxAddingTag(false);
-                          }
-                        }}
-                        placeholder="Tag name"
-                        autoFocus
-                        className="w-24 px-2 py-0.5 rounded-full bg-[var(--bg-input-field)] border border-emerald-500 text-[10.5px] text-[var(--text-primary)] outline-none"
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setTxAddingTag(true)}
-                        className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full border border-dashed border-[var(--border-subtle)] text-[10.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>New tag</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
               </div>
             )}
 
-            <input
-              type="text"
-              value={txTitle}
-              onFocus={() => setKeypadOpen(false)}
-              onChange={(e) => setTxTitle(e.target.value)}
-              placeholder={txType === 'transfer' ? 'Title (e.g. ATM withdrawal)' : 'Title / Paid to (optional)'}
-              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
-            />
+            {txType === 'transfer' && (
+              <input
+                type="text"
+                value={txTitle}
+                onFocus={() => setKeypadOpen(false)}
+                onChange={(e) => setTxTitle(e.target.value)}
+                placeholder="Note (e.g. ATM withdrawal)"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+              />
+            )}
 
-            <input
-              type="text"
-              value={txNote}
-              onFocus={() => setKeypadOpen(false)}
-              onChange={(e) => setTxNote(e.target.value)}
-              placeholder="Note / remark (optional)"
-              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
-            />
+            <div className="space-y-1.5">
+              <div className="flex items-center flex-wrap gap-1.5">
+                {normalizeMoneyTags([...allAvailableTags, ...txTags]).map((tag) => {
+                  const active = txTags.some((t) => t.toLowerCase() === tag.toLowerCase());
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setTxTags((prev) =>
+                          prev.some((t) => t.toLowerCase() === tag.toLowerCase())
+                            ? prev.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+                            : [...prev, tag].slice(0, 8)
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)]'
+                          : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <span>#{tag}</span>
+                      {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    </button>
+                  );
+                })}
+                {txAddingTag ? (
+                  <input
+                    type="text"
+                    value={txNewTagDraft}
+                    onChange={(e) => setTxNewTagDraft(e.target.value)}
+                    onBlur={commitTxNewTag}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitTxNewTag();
+                      }
+                      if (e.key === 'Escape') {
+                        setTxNewTagDraft('');
+                        setTxAddingTag(false);
+                      }
+                    }}
+                    placeholder="Tag name"
+                    autoFocus
+                    className="w-24 px-2 py-0.5 rounded-full bg-[var(--bg-input-field)] border border-emerald-500 text-xs text-[var(--text-primary)] outline-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setTxAddingTag(true)}
+                    className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full border border-dashed border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Tag</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-            <button
-              type="submit"
-              className={`w-full py-2.5 rounded-xl text-xs font-bold cursor-pointer capitalize ${
-                txType === 'income'
-                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                  : txType === 'transfer'
-                    ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                    : 'bg-rose-500 hover:bg-rose-400 text-white'
-              }`}
-            >
-              {editingTxId ? `Update ${txType}` : `Save ${txType}`}
-            </button>
+            <div className="space-y-1">
+              <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] px-0.5">
+                Description
+              </label>
+              <textarea
+                rows={4}
+                value={txNote}
+                onFocus={() => setKeypadOpen(false)}
+                onChange={(e) => setTxNote(e.target.value)}
+                placeholder="Add description, details, or multiple lines..."
+                className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs leading-relaxed text-[var(--text-primary)] outline-none focus:border-emerald-500 resize-y"
+              />
+            </div>
+
+            {txContinueNotice && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-[var(--fg-emerald)] flex items-center justify-between gap-2">
+                <span>✓ {txContinueNotice}</span>
+                <button type="button" onClick={() => setTxContinueNotice('')} className="cursor-pointer">
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            {editingTxId ? (
+              <button
+                type="submit"
+                className={`w-full py-2.5 rounded-xl text-xs font-bold cursor-pointer capitalize ${
+                  txType === 'income'
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    : txType === 'transfer'
+                      ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                      : 'bg-rose-500 hover:bg-rose-400 text-white'
+                }`}
+              >
+                Update {txType}
+              </button>
+            ) : (
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-bold cursor-pointer capitalize ${
+                    txType === 'income'
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                      : txType === 'transfer'
+                        ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                        : 'bg-rose-500 hover:bg-rose-400 text-white'
+                  }`}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => submitTx(true)}
+                  className="px-5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-xs font-bold text-[var(--text-primary)] cursor-pointer shrink-0"
+                >
+                  Continue
+                </button>
+              </div>
+            )}
           </div>
 
           {keypadOpen && (
@@ -3069,7 +3898,7 @@ export function WebExpensesPanel({
       >
         <form onSubmit={handleConfirmPayEmi} className="space-y-3">
           <div>
-            <label className="text-[10.5px] font-semibold text-[var(--text-muted)] block mb-1">
+            <label className="text-xs font-semibold text-[var(--text-muted)] block mb-1">
               EMI Amount ({defaultCurrency})
             </label>
             <input
@@ -3081,7 +3910,7 @@ export function WebExpensesPanel({
             />
           </div>
           <div>
-            <label className="text-[10.5px] font-semibold text-[var(--text-muted)] block mb-1">
+            <label className="text-xs font-semibold text-[var(--text-muted)] block mb-1">
               Pay From Account
             </label>
             <select
@@ -3098,7 +3927,7 @@ export function WebExpensesPanel({
             </select>
           </div>
           <div>
-            <label className="text-[10.5px] font-semibold text-[var(--text-muted)] block mb-1">Date</label>
+            <label className="text-xs font-semibold text-[var(--text-muted)] block mb-1">Date</label>
             <input
               type="date"
               value={payEmiDate}
@@ -3111,7 +3940,7 @@ export function WebExpensesPanel({
               <div className="text-xs font-semibold text-[var(--text-primary)]">
                 Count in monthly expenses
               </div>
-              <div className="text-[10px] text-[var(--text-muted)]">
+              <div className="text-xs text-[var(--text-muted)]">
                 {payEmiCountExpense
                   ? 'Logs as EMI expense and reduces loan due'
                   : 'Logs as transfer (excludes from expense total)'}
@@ -3149,23 +3978,47 @@ export function WebExpensesPanel({
         bodyClassName="p-4 space-y-3"
       >
         <input
+          ref={scanCameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={handlePickScanFile}
+        />
+        <input
           ref={scanFileInputRef}
           type="file"
           accept="image/*"
           className="hidden"
           onChange={handlePickScanFile}
         />
-        <button
-          type="button"
-          onClick={() => scanFileInputRef.current?.click()}
-          disabled={scanningOcr}
-          className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[var(--fg-amber)] text-xs font-bold cursor-pointer"
-        >
-          <ReceiptText className="w-4 h-4" />
-          <span>{scanningOcr ? 'Scanning screenshot…' : 'Upload Payment Screenshot'}</span>
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => scanCameraInputRef.current?.click()}
+            disabled={scanningOcr}
+            style={{
+              backgroundColor: spendAccent.soft,
+              borderColor: spendAccent.border,
+              color: spendAccent.fg,
+            }}
+            className="flex flex-col items-center justify-center gap-1.5 py-3.5 px-2 rounded-xl border hover:brightness-110 text-xs font-bold cursor-pointer transition"
+          >
+            <Camera className="w-5 h-5" />
+            <span>{scanningOcr ? 'Scanning…' : 'Scan Bill / Camera'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => scanFileInputRef.current?.click()}
+            disabled={scanningOcr}
+            className="flex flex-col items-center justify-center gap-1.5 py-3.5 px-2 rounded-xl bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-bold cursor-pointer transition"
+          >
+            <ReceiptText className="w-5 h-5" />
+            <span>Upload Screenshot</span>
+          </button>
+        </div>
         <div className="space-y-1.5">
-          <label className="text-[10.5px] font-semibold text-[var(--text-muted)]">
+          <label className="text-xs font-semibold text-[var(--text-muted)]">
             Or paste UPI / Bank SMS text
           </label>
           <textarea
@@ -3297,7 +4150,7 @@ export function WebExpensesPanel({
                   . Choose what to do with them so no data is lost:
                 </p>
                 <div className="space-y-1.5">
-                  <label className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
                     Move transactions to
                   </label>
                   <select
@@ -3354,6 +4207,122 @@ export function WebExpensesPanel({
         danger
         onCancel={() => setDeleteGroupTarget(null)}
         onConfirm={confirmDeleteGroup}
+      />
+
+      {/* Dated Note Editor Modal */}
+      <ResponsiveModal
+        open={noteModalOpen}
+        title={editingNoteId ? 'Edit Note' : 'New Daily Note'}
+        onClose={() => setNoteModalOpen(false)}
+      >
+        <div className="space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <input
+              type="date"
+              value={noteDate}
+              onChange={(e) => setNoteDate(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] outline-none"
+            />
+            <div className="flex items-center gap-2">
+              {SPEND_NOTE_COLOR_IDS.map((cid) => {
+                const c = SPEND_NOTE_COLOR_MAP[cid];
+                const active = noteColor === cid;
+                return (
+                  <button
+                    key={cid}
+                    type="button"
+                    onClick={() => setNoteColor(cid)}
+                    style={{ backgroundColor: c.dot }}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer ${
+                      active ? 'ring-2 ring-white ring-offset-1 ring-offset-[var(--bg-modal)]' : ''
+                    }`}
+                    aria-label={`Color ${c.label}`}
+                  >
+                    {active && <Check className="w-3 h-3 text-slate-950 stroke-[3]" />}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setNotePinned((v) => !v)}
+                style={
+                  notePinned
+                    ? {
+                        backgroundColor: spendAccent.soft,
+                        borderColor: spendAccent.border,
+                        color: spendAccent.fg,
+                      }
+                    : undefined
+                }
+                className={`p-1.5 rounded-lg border cursor-pointer ${
+                  notePinned
+                    ? ''
+                    : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                }`}
+                aria-label={notePinned ? 'Unpin note' : 'Pin note'}
+              >
+                <Pin className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={noteTitle}
+            onChange={(e) => setNoteTitle(e.target.value)}
+            placeholder="Title"
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm font-bold text-[var(--text-primary)] outline-none focus:border-amber-500"
+          />
+
+          <textarea
+            value={noteBody}
+            onChange={(e) => setNoteBody(e.target.value)}
+            rows={6}
+            placeholder="Write a note, reminder, bill breakdown, or daily memo..."
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] outline-none focus:border-amber-500 resize-y"
+          />
+
+          <div className="flex items-center gap-2 pt-1">
+            {editingNoteId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const found = normalizedNotes.find((n) => n.id === editingNoteId);
+                  if (found) setConfirmDeleteNote(found);
+                }}
+                className="px-3 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-bold text-[var(--fg-rose)] cursor-pointer"
+              >
+                Delete
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setNoteModalOpen(false)}
+              className="px-4 py-2.5 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveDailyNote}
+              disabled={!noteTitle.trim() && !noteBody.trim()}
+              style={{ backgroundColor: spendAccent.solidBg, color: spendAccent.onSolid }}
+              className="flex-1 py-2.5 rounded-xl hover:brightness-110 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+            >
+              {editingNoteId ? 'Save Changes' : 'Save Note'}
+            </button>
+          </div>
+        </div>
+      </ResponsiveModal>
+
+      <ThemedConfirmModal
+        open={Boolean(confirmDeleteNote)}
+        title="Delete this note?"
+        message="This dated note will be permanently removed from Spend."
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDeleteNote(null)}
+        onConfirm={handleConfirmDeleteNote}
       />
 
     </div>

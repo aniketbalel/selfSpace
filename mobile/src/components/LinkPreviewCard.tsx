@@ -98,16 +98,15 @@ export function LinkPreviewCard({
   return (
     <View
       style={{
-        backgroundColor: isLight ? '#F8FBF8' : '#131A16',
-        borderColor: palette.borderSubtle,
+        backgroundColor: palette.glassBg,
+        borderColor: palette.glassBorder,
         borderWidth: 1,
       }}
-      className={`rounded-2xl overflow-hidden ${compact ? 'mt-1.5' : ''}`}
+      className={`rounded-2xl overflow-hidden ${compact ? 'mt-2' : ''}`}
     >
       {/* Thumbnail + clickable preview */}
       <Pressable
         onPress={() => Linking.openURL(url).catch(() => {})}
-        style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
       >
         {preview.thumbnailUrl && !imgFailed ? (
           <View className="relative">
@@ -146,7 +145,7 @@ export function LinkPreviewCard({
               }}
               className="px-2 py-0.5 rounded-full"
             >
-              <Text className="text-white text-[10px] font-bold">{preview.label}</Text>
+              <Text className="text-white text-xs font-bold">{preview.label}</Text>
             </View>
           </View>
         ) : (
@@ -172,10 +171,10 @@ export function LinkPreviewCard({
                 )}
               </View>
               <View className="flex-1 min-w-0">
-                <Text style={{ color: palette.textPrimary }} className="text-[12px] font-bold" numberOfLines={1}>
+                <Text style={{ color: palette.textPrimary }} className="text-xs font-bold" numberOfLines={1}>
                   {preview.label}
                 </Text>
-                <Text style={{ color: palette.textMuted }} className="text-[10px]" numberOfLines={1}>
+                <Text style={{ color: palette.textMuted }} className="text-xs" numberOfLines={1}>
                   {preview.domain || 'Web link'}
                 </Text>
               </View>
@@ -188,7 +187,7 @@ export function LinkPreviewCard({
           {preview.title ? (
             <Text
               style={{ color: palette.textPrimary }}
-              className="text-[13px] font-semibold leading-4"
+              className="text-sm font-semibold leading-4"
               numberOfLines={2}
             >
               {preview.title}
@@ -196,7 +195,7 @@ export function LinkPreviewCard({
           ) : null}
           <Text
             style={{ color: preview.title ? palette.textMuted : palette.fgEmerald }}
-            className="text-[11px] mt-0.5"
+            className="text-xs mt-0.5"
             numberOfLines={1}
           >
             {preview.domain || url.replace(/^https?:\/\//i, '')}
@@ -206,7 +205,7 @@ export function LinkPreviewCard({
 
       {noteText ? (
         <View className="px-3 pb-2">
-          <Text style={{ color: palette.textPrimary }} className="text-[12px] leading-4">
+          <Text style={{ color: palette.textPrimary }} className="text-xs leading-4">
             {noteText}
           </Text>
         </View>
@@ -234,7 +233,7 @@ export function LinkPreviewCard({
                   <Tag size={10} color={activeTag ? activeTag.color : palette.textMuted} />
                   <Text
                     style={{ color: activeTag ? activeTag.color : palette.textSecondary }}
-                    className="text-[10px] font-semibold"
+                    className="text-xs font-semibold"
                   >
                     {activeTag ? activeTag.label : 'Tag'}
                   </Text>
@@ -257,7 +256,7 @@ export function LinkPreviewCard({
                     borderColor: palette.accent,
                     borderWidth: 1,
                   }}
-                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold min-w-[68px]"
+                  className="px-2 py-0.5 rounded-full text-xs font-semibold min-w-[68px]"
                 />
               ) : onChangeMeta ? (
                 <Pressable
@@ -276,13 +275,13 @@ export function LinkPreviewCard({
                 >
                   <Text
                     style={{ color: meta?.price ? palette.fgEmerald : palette.textMuted }}
-                    className="text-[10px] font-semibold"
+                    className="text-xs font-semibold"
                   >
                     {meta?.price || '+ Price'}
                   </Text>
                 </Pressable>
               ) : meta?.price ? (
-                <Text style={{ color: palette.fgEmerald }} className="text-[10px] font-bold">
+                <Text style={{ color: palette.fgEmerald }} className="text-xs font-bold">
                   {meta.price}
                 </Text>
               ) : null}
@@ -293,7 +292,7 @@ export function LinkPreviewCard({
                 <Pressable onPress={onOpenProject} hitSlop={6} className="px-1.5 py-1 rounded-full">
                   <Text
                     style={{ color: palette.textMuted }}
-                    className="text-[10px] font-semibold"
+                    className="text-xs font-semibold"
                     numberOfLines={1}
                   >
                     {projectName} ›
@@ -331,7 +330,7 @@ export function LinkPreviewCard({
                     >
                       <Text
                         style={{ color: selected ? '#0E1511' : t.color }}
-                        className="text-[10px] font-bold"
+                        className="text-xs font-bold"
                       >
                         {t.label}
                       </Text>

@@ -994,6 +994,28 @@ test('25. Notes rename, movable hubTabOrder, startup defaultHubTab, and app_pref
   const parsedAuto = parseAppPrefsRow(rowAuto);
   assert.deepEqual(parsedAuto.hubTabOrder, ['saves', 'spend', 'chats']);
   assert.equal(parsedAuto.defaultHubTab, 'auto');
+
+  // Customizable hub section colors (Saves defaults to purple!)
+  const {
+    DEFAULT_HUB_TAB_COLORS,
+    getHubTabAccent,
+    normalizeHubTabColors,
+  } = await import('../src/lib/superFeatures.js');
+  assert.deepEqual(DEFAULT_HUB_TAB_COLORS, { chats: 'emerald', saves: 'purple', spend: 'amber' });
+  assert.deepEqual(normalizeHubTabColors({ saves: 'invalid', chats: 'rose' }), {
+    chats: 'rose',
+    saves: 'purple',
+    spend: 'amber',
+  });
+  assert.equal(getHubTabAccent('saves', undefined, false).id, 'purple');
+  assert.equal(getHubTabAccent('saves', { saves: 'teal' }, false).id, 'teal');
+
+  const rowColors = serializeAppPrefsRow({
+    theme: 'dark',
+    hubTabColors: { chats: 'sky', saves: 'purple', spend: 'rose' },
+  });
+  const parsedColors = parseAppPrefsRow(rowColors);
+  assert.deepEqual(parsedColors.hubTabColors, { chats: 'sky', saves: 'purple', spend: 'rose' });
 });
 
 test('26. Money Manager Excel importer, Spend stats, CSV export, and direct PhonePe/GPay text shares', async () => {
@@ -1362,4 +1384,103 @@ test('28. Separate Notes/Saves/Spend JSON backups, validation, legacy compat, an
   assert.equal(isWeeklyBackupDue(new Date(nowMs - 7 * 86400000).toISOString(), nowMs), true);
   assert.equal(isWeeklyBackupDue(new Date(nowMs - 10 * 86400000).toISOString(), nowMs), true);
   assert.match(formatBackupStatusText(new Date(nowMs - 2 * 86400000).toISOString(), true, nowMs), /Next in 5d/);
+});
+
+test('29. Spend calendar weeks, day headers, compact amounts, daily notes sync & backup', async () => {
+  const {
+    buildMonthCalendarWeeks,
+    formatCompactCalendarAmount,
+    formatDayHeaderParts,
+    normalizeSpendDailyNotes,
+  } = await import('../src/lib/superFeatures.js');
+  const { buildScopedBackup } = await import('../src/lib/backup.js');
+
+  // Jan 2027 starts on Friday (index 5) and has 31 days -> 6 weeks (42 cells)
+  const weeks = buildMonthCalendarWeeks('2027-01', '2027-01-02');
+  assert.equal(weeks.length, 6);
+  assert.ok(weeks.every((w) => w.length === 7));
+  assert.equal(weeks[0][0].inMonth, false);
+  assert.equal(weeks[0][0].day, 27); // Sun 27 Dec 2026
+  assert.equal(weeks[0][5].dateKey, '2027-01-01');
+  assert.equal(weeks[0][5].inMonth, true);
+  assert.equal(weeks[0][6].dateKey, '2027-01-02');
+  assert.equal(weeks[0][6].isToday, true);
+  assert.equal(weeks[0][6].isSaturday, true);
+  assert.equal(weeks[1][0].isSunday, true);
+
+  // Day header formatting
+  const sat = formatDayHeaderParts('2027-01-02');
+  assert.equal(sat.dayStr, '02');
+  assert.equal(sat.weekday, 'Sat');
+  assert.equal(sat.monthYear, '01.2027');
+  assert.equal(sat.isSaturday, true);
+  assert.equal(sat.isSunday, false);
+
+  const sun = formatDayHeaderParts('2027-01-03');
+  assert.equal(sun.isSunday, true);
+
+  // Compact calendar amounts
+  assert.equal(formatCompactCalendarAmount(0), '');
+  assert.equal(formatCompactCalendarAmount(8987), '8,987');
+  assert.equal(formatCompactCalendarAmount(38031), '38k');
+  assert.equal(formatCompactCalendarAmount(150000), '1.5L');
+
+  // Daily notes normalization, dedupe, pin + date sort
+  const notes = normalizeSpendDailyNotes([
+    { id: 'n1', date: '2027-01-01', title: 'Salary Day', body: 'Received bonus', color: 'emerald', pinned: false },
+    { id: 'n2', date: '2027-01-02', title: '', body: 'Paid CC bills', color: 'sky', pinned: false },
+    { id: 'n3', date: '2027-01-02', title: 'Pinned memo', body: 'Check slice', color: 'amber', pinned: true },
+    { id: 'n3', date: '2027-01-02', title: 'Duplicate', body: 'Should skip' },
+    { id: 'bad_date', date: 'not-a-date', title: 'Bad', body: 'Skip' },
+    { id: 'empty', date: '2027-01-02', title: '   ', body: '   ' },
+  ]);
+  assert.equal(notes.length, 3);
+  assert.equal(notes[0].id, 'n3'); // newest date + pinned first
+  assert.equal(notes[1].id, 'n2');
+  assert.equal(notes[2].id, 'n1');
+
+  // Round-trip through app_prefs
+  const row = serializeAppPrefsRow({ theme: 'dark', spendDailyNotes: notes });
+  const parsed = parseAppPrefsRow(row);
+  assert.equal(parsed.spendDailyNotes.length, 3);
+  assert.equal(parsed.spendDailyNotes[0].title, 'Pinned memo');
+
+  // Included in Spend scoped backup
+  const spendBak = buildScopedBackup('spend', { spendDailyNotes: notes });
+  assert.equal(spendBak.data.spend.spendDailyNotes.length, 3);
+  assert.equal(spendBak.data.spend.spendDailyNotes[0].id, 'n3');
+});
+
+test('30. Printed bill/invoice OCR extracts Grand Total, store title, and itemized Description breakdown', async () => {
+  const { normalizeExpenses, parsePaymentReceipt } = await import('../src/lib/superFeatures.js');
+
+  const billText = [
+    'Spice Garden Restaurant',
+    'TAX INVOICE',
+    'Bill No: 1042',
+    'Date: 02/01/2027 12:35 pm',
+    'Paneer Butter Masala 240.00',
+    '2 x Butter Naan 90.00',
+    'Subtotal 330.00',
+    'CGST 2.5% 8.25',
+    'SGST 2.5% 8.25',
+    'Grand Total 346.50',
+  ].join('\n');
+
+  const parsed = parsePaymentReceipt(billText, { defaultCurrency: '₹' });
+  assert.equal(parsed.isPaymentReceipt, true);
+  assert.equal(parsed.type, 'expense');
+  assert.equal(parsed.amount, 346.5);
+  assert.equal(parsed.title, 'Spice Garden Restaurant');
+  assert.ok(parsed.breakdown && parsed.breakdown.includes('Paneer Butter Masala'));
+  assert.ok(parsed.breakdown.includes('Butter Naan'));
+  assert.ok(parsed.breakdown.includes('Grand Total'));
+
+  // Long multi-paragraph description persists up to 2000 chars
+  const longDesc = `${parsed.breakdown}\n\n${'Extra detail line. '.repeat(25)}`.trim();
+  assert.ok(longDesc.length > 200);
+  const norm = normalizeExpenses([
+    { id: 'tx_bill', type: 'expense', amount: 346.5, category: 'food', note: longDesc },
+  ]);
+  assert.equal(norm[0].note, longDesc);
 });

@@ -87,6 +87,12 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
   const autoSavedTxIdRef = useRef<string | null>(null);
   autoSavedTxIdRef.current = autoSavedTxId;
   const userPickedCategoryRef = useRef(false);
+  const pendingSuggestedCatRef = useRef<{
+    label: string;
+    emoji: string;
+    color: string;
+    kind: 'expense' | 'income';
+  } | null>(null);
   const expensesRef = useRef(expenses);
   expensesRef.current = expenses;
   const moneyTagsRef = useRef(moneyTags);
@@ -147,7 +153,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     if (!parsed.isPaymentReceipt) return;
     let resolvedCategory = parsed.category || (parsed.type === 'income' ? 'income_other' : 'other');
     if (parsed.suggestedCategory) {
-      const exists = customMoneyCategories.find(
+      const exists = customCatsRef.current.find(
         (c) =>
           c &&
           c.kind === parsed.suggestedCategory!.kind &&
@@ -155,18 +161,13 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
       );
       if (exists) {
         resolvedCategory = exists.id;
+        pendingSuggestedCatRef.current = null;
       } else {
-        const newCat = {
-          id: `auto_${parsed.suggestedCategory.kind}_${parsed.suggestedCategory.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-          label: parsed.suggestedCategory.label,
-          emoji: parsed.suggestedCategory.emoji,
-          color: parsed.suggestedCategory.color,
-          kind: parsed.suggestedCategory.kind,
-        };
-        resolvedCategory = newCat.id;
-        await saveCustomMoneyCategories([...customMoneyCategories, newCat]);
-        toast(`Created category: ${newCat.emoji} ${newCat.label}`);
+        // Do NOT save category or transaction until user explicitly taps Save!
+        pendingSuggestedCatRef.current = parsed.suggestedCategory;
       }
+    } else {
+      pendingSuggestedCatRef.current = null;
     }
     const nextCategory = userPickedCategoryRef.current ? undefined : resolvedCategory;
     setTxDraft((prev) => ({
@@ -179,25 +180,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
       date: parsed.date || todayDateKey(),
       time: parsed.time || nowTimeKey(),
     }));
-    const nextDraft: AboutMoneyDraft = {
-      type: parsed.type === 'income' ? 'income' : 'expense',
-      amount: parsed.amount > 0 ? String(parsed.amount) : '',
-      title: parsed.title || '',
-      category: nextCategory ?? 'other',
-      tags: [],
-      note: '',
-      accountId: parsed.matchedAccountId || moneyAccounts.find((a) => a?.type !== 'emi')?.id || '',
-      date: parsed.date || todayDateKey(),
-      time: parsed.time || nowTimeKey(),
-    };
     setDestMode('spend');
-    if (parsed.amount > 0 && !autoSavedTxIdRef.current) {
-      const txId = uuid();
-      autoSavedTxIdRef.current = txId;
-      setAutoSavedTxId(txId);
-      const entry = buildTxEntry(txId, nextDraft);
-      await saveExpenses([entry, ...expensesRef.current]);
-    }
   }
 
   useEffect(() => {
@@ -211,6 +194,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     setAutoSavedTxId(null);
     autoSavedTxIdRef.current = null;
     userPickedCategoryRef.current = false;
+    pendingSuggestedCatRef.current = null;
     setTxDraft({
       type: 'expense',
       amount: '',
@@ -297,6 +281,7 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     setAutoSavedTxId(null);
     autoSavedTxIdRef.current = null;
     userPickedCategoryRef.current = false;
+    pendingSuggestedCatRef.current = null;
     clearPendingShare();
   }
 
@@ -314,19 +299,44 @@ export function ShareTargetModal({ onOpenProject }: ShareTargetModalProps) {
     }
     setSaving(true);
     try {
+      let finalDraft = txDraft;
+      if (
+        !userPickedCategoryRef.current &&
+        pendingSuggestedCatRef.current &&
+        (txDraft.category === 'other' || txDraft.category === 'income_other')
+      ) {
+        const sc = pendingSuggestedCatRef.current;
+        const exists = customCatsRef.current.find(
+          (c) => c.kind === sc.kind && c.label.trim().toLowerCase() === sc.label.toLowerCase()
+        );
+        if (exists) {
+          finalDraft = { ...txDraft, category: exists.id };
+        } else {
+          const newCat = {
+            id: `auto_${sc.kind}_${sc.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            label: sc.label,
+            emoji: sc.emoji,
+            color: sc.color,
+            kind: sc.kind,
+          };
+          await saveCustomMoneyCategories([...customCatsRef.current, newCat]);
+          finalDraft = { ...txDraft, category: newCat.id };
+        }
+      }
       const targetId = autoSavedTxIdRef.current || uuid();
-      const updated = buildTxEntry(targetId, txDraft);
+      const updated = buildTxEntry(targetId, finalDraft);
       const exists = expensesRef.current.some((e) => e.id === targetId);
       const nextExpenses = exists
         ? expensesRef.current.map((e) => (e.id === targetId ? updated : e))
         : [updated, ...expensesRef.current];
       await saveExpenses(nextExpenses);
-      if (txDraft.tags.length > 0) {
-        const merged = normalizeMoneyTags([...moneyTagsRef.current, ...txDraft.tags]);
+      if (finalDraft.tags.length > 0) {
+        const merged = normalizeMoneyTags([...moneyTagsRef.current, ...finalDraft.tags]);
         if (merged.length !== moneyTagsRef.current.length) {
           await saveMoneyTags(merged);
         }
       }
+      pendingSuggestedCatRef.current = null;
       toast(`Saved ${formatMoney(amt, defaultCurrency)} to Spend`);
       await handleDismiss();
     } catch (err: any) {

@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,7 +40,7 @@ export function ThemedBottomSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 justify-end"
       >
         <Pressable
@@ -55,10 +56,14 @@ export function ThemedBottomSheet({
         />
         <View
           style={{
-            backgroundColor: palette.bgModal,
-            borderColor: palette.borderSubtle,
+            backgroundColor: palette.glassElevated,
+            borderColor: palette.glassBorder,
             borderTopWidth: 1,
-            paddingBottom: Math.max(insets.bottom, 14),
+            borderLeftWidth: 1,
+            borderRightWidth: 1,
+            paddingBottom: Math.max(insets.bottom, 16),
+            maxWidth: 560,
+            alignSelf: 'center',
           }}
           className={`rounded-t-3xl ${maxHeightClass} w-full overflow-hidden`}
         >
@@ -86,7 +91,7 @@ export function ThemedBottomSheet({
                 {subtitle ? (
                   <Text
                     style={{ color: palette.textMuted }}
-                    className="text-[11px] mt-0.5"
+                    className="text-xs mt-0.5"
                     numberOfLines={1}
                   >
                     {subtitle}
@@ -161,6 +166,9 @@ export function ThemedActionSheet({
             borderColor: palette.borderSubtle,
             borderTopWidth: 1,
             paddingBottom: Math.max(insets.bottom, 14),
+            width: '100%',
+            maxWidth: 520,
+            alignSelf: 'center',
           }}
           className="rounded-t-3xl max-h-[82%] px-3 pt-2.5"
         >
@@ -222,25 +230,22 @@ export function ThemedActionSheet({
                       : palette.textSecondary;
 
                 return (
-                  <Pressable
+                  <TouchableOpacity
                     key={action.key || `${action.label}-${idx}`}
+                    activeOpacity={0.75}
                     disabled={action.disabled}
                     onPress={() => {
                       onClose();
                       action.onPress();
                     }}
-                    style={({ pressed }) => ({
-                      backgroundColor: pressed
-                        ? action.danger
-                          ? dangerBg
-                          : palette.bgHover
-                        : action.danger
-                          ? isLight
-                            ? 'rgba(220,38,38,0.03)'
-                            : 'rgba(251,113,133,0.05)'
-                          : 'transparent',
+                    style={{
+                      backgroundColor: action.danger
+                        ? isLight
+                          ? 'rgba(220,38,38,0.05)'
+                          : 'rgba(251,113,133,0.08)'
+                        : 'transparent',
                       opacity: action.disabled ? 0.5 : 1,
-                    })}
+                    }}
                     className="flex-row items-center gap-3.5 px-3 py-3 rounded-2xl"
                   >
                     {Icon ? (
@@ -275,25 +280,26 @@ export function ThemedActionSheet({
                         </Text>
                       ) : null}
                     </View>
-                  </Pressable>
+                  </TouchableOpacity>
                 );
               })}
             </View>
           </ScrollView>
 
-          <Pressable
+          <TouchableOpacity
+            activeOpacity={0.78}
             onPress={onClose}
-            style={({ pressed }) => ({
-              backgroundColor: pressed ? palette.bgActive : palette.bgHover,
+            style={{
+              backgroundColor: palette.bgHover,
               borderColor: palette.borderSubtle,
               borderWidth: 1,
-            })}
+            }}
             className="mt-1 py-3 rounded-2xl items-center justify-center"
           >
             <Text style={{ color: palette.textSecondary }} className="text-[14px] font-semibold">
               {cancelLabel}
             </Text>
-          </Pressable>
+          </TouchableOpacity>
         </View>
       </View>
     </Modal>
@@ -370,34 +376,36 @@ export function ThemedConfirmModal({
             {message}
           </Text>
           <View className="flex-row items-center gap-2.5">
-            <Pressable
+            <TouchableOpacity
+              activeOpacity={0.78}
               disabled={busy}
               onPress={onCancel}
-              style={({ pressed }) => ({
-                backgroundColor: pressed ? palette.bgActive : palette.bgHover,
+              style={{
+                backgroundColor: palette.bgHover,
                 borderColor: palette.borderSubtle,
                 borderWidth: 1,
-              })}
+              }}
               className="flex-1 py-3 rounded-2xl items-center justify-center"
             >
               <Text style={{ color: palette.textSecondary }} className="text-[13px] font-semibold">
                 {cancelLabel}
               </Text>
-            </Pressable>
-            <Pressable
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.82}
               disabled={busy}
               onPress={onConfirm}
-              style={({ pressed }) => ({
+              style={{
                 backgroundColor: confirmBg,
-                opacity: busy ? 0.65 : pressed ? 0.88 : 1,
-              })}
+                opacity: busy ? 0.65 : 1,
+              }}
               className="flex-1 py-3 rounded-2xl flex-row items-center justify-center gap-2"
             >
               {busy ? <ActivityIndicator size="small" color={confirmTextColor} /> : null}
               <Text style={{ color: confirmTextColor }} className="text-[13px] font-bold">
                 {confirmLabel}
               </Text>
-            </Pressable>
+            </TouchableOpacity>
           </View>
         </View>
       </View>

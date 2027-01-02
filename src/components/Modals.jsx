@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Bell,
   Bookmark,
+  Check,
   CheckSquare,
   Cloud,
   Download,
@@ -36,10 +37,15 @@ import {
 } from '../lib/constants.js';
 import {
   CURRENCIES,
+  DEFAULT_HUB_TAB_COLORS,
+  HUB_ACCENT_COLOR_IDS,
+  HUB_ACCENT_PALETTES,
   HUB_TAB_IDS,
   HUB_TABS_META,
+  getHubTabAccent,
   moveHubTabInOrder,
   normalizeDefaultHubTab,
+  normalizeHubTabColors,
   normalizeHubTabOrder,
 } from '../lib/superFeatures.js';
 import {
@@ -58,6 +64,7 @@ import {
 } from '../lib/reminders.js';
 import { DICTATION_LANGS } from '../lib/transliterate.js';
 import { formatBackupStatusText, readBackupPrefs, saveBackupPrefs } from '../lib/backup.js';
+import { APP_LOGO_PRESETS, useAppIcon } from '../lib/appIcon.js';
 import { ResponsiveModal, ThemedConfirmModal } from './MobileSheet.jsx';
 
 export function CategoryModal({ category, showInAll = true, onSave, onDelete, onClose }) {
@@ -682,7 +689,7 @@ export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, on
     <ResponsiveModal
       open
       onClose={onClose}
-      title="Search SelfSpace"
+      title="Search Notes"
       maxWidthClass="md:max-w-xl"
       maxHeightClass="max-h-[90dvh] md:max-h-[78vh]"
       bodyClassName="p-0 flex flex-col min-h-0"
@@ -694,7 +701,7 @@ export function GlobalSearchModal({ projects = [], onSearch, onJumpToProject, on
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search projects, tasks, voice notes, or stickers..."
+            placeholder="Search Notes projects, tasks & voice notes..."
             autoFocus
             className="flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none"
           />
@@ -806,6 +813,7 @@ export function SettingsModal({
   authRecord,
   theme,
   hubTabOrder = ['chats', 'saves', 'spend'],
+  hubTabColors = DEFAULT_HUB_TAB_COLORS,
   defaultHubTab = 'auto',
   onSaveHubNavPrefs,
   defaultCurrency = '₹',
@@ -845,6 +853,8 @@ export function SettingsModal({
   const [backupIsError, setBackupIsError] = useState(false);
   const [importing, setImporting] = useState(false);
   const [backupPrefs, setBackupPrefs] = useState(() => readBackupPrefs());
+  const [appIconId, setAppIconId] = useAppIcon();
+  const [iconNote, setIconNote] = useState('');
   const importRef = useRef(null);
 
   useEffect(() => {
@@ -1055,15 +1065,21 @@ export function SettingsModal({
           )}
         </div>
 
-        {/* Navigation Order & Startup Tab */}
+        {/* Navigation Order, Section Colors & Startup Tab */}
         {(() => {
           const orderedTabs = normalizeHubTabOrder(hubTabOrder);
+          const normColors = normalizeHubTabColors(hubTabColors);
           const normDefault = normalizeDefaultHubTab(defaultHubTab);
           const isDefaultOrder = orderedTabs.every((id, i) => id === HUB_TAB_IDS[i]);
+          const isDefaultColors =
+            normColors.chats === DEFAULT_HUB_TAB_COLORS.chats &&
+            normColors.saves === DEFAULT_HUB_TAB_COLORS.saves &&
+            normColors.spend === DEFAULT_HUB_TAB_COLORS.spend;
+          const isLightTheme = theme === 'light';
           const iconMap = {
-            chats: { Icon: NotebookPen, color: 'text-[var(--fg-emerald)]' },
-            saves: { Icon: Bookmark, color: 'text-[var(--fg-sky)]' },
-            spend: { Icon: Wallet, color: 'text-[var(--fg-amber)]' },
+            chats: NotebookPen,
+            saves: Bookmark,
+            spend: Wallet,
           };
           return (
             <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-hover)]/50 space-y-2.5">
@@ -1071,17 +1087,21 @@ export function SettingsModal({
                 <div>
                   <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
                     <ArrowLeftRight className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
-                    <span>Navigation &amp; Startup Tab</span>
+                    <span>Navigation, Colors &amp; Startup Tab</span>
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    Reorder top tabs and pick which screen opens first
+                    Reorder tabs, customize Notes / Saves / Spend colors &amp; startup view
                   </div>
                 </div>
-                {(!isDefaultOrder || normDefault !== 'auto') && (
+                {(!isDefaultOrder || !isDefaultColors || normDefault !== 'auto') && (
                   <button
                     type="button"
                     onClick={() =>
-                      onSaveHubNavPrefs?.({ hubTabOrder: [...HUB_TAB_IDS], defaultHubTab: 'auto' })
+                      onSaveHubNavPrefs?.({
+                        hubTabOrder: [...HUB_TAB_IDS],
+                        hubTabColors: { ...DEFAULT_HUB_TAB_COLORS },
+                        defaultHubTab: 'auto',
+                      })
                     }
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-active)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                   >
@@ -1091,56 +1111,94 @@ export function SettingsModal({
                 )}
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {orderedTabs.map((id, idx) => {
                   const meta = HUB_TABS_META[id];
-                  const { Icon, color } = iconMap[id];
+                  const Icon = iconMap[id];
+                  const accent = getHubTabAccent(id, normColors, isLightTheme);
                   return (
                     <div
                       key={id}
-                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)]"
+                      className="px-2.5 py-2 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] space-y-2"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-[11px] font-bold text-[var(--text-muted)] w-4 tabular-nums">
-                          {idx + 1}.
-                        </span>
-                        <Icon className={`w-4 h-4 shrink-0 ${color}`} />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[var(--text-primary)] truncate">
-                            {meta.label}
-                          </div>
-                          <div className="text-[10.5px] text-[var(--text-muted)] truncate">
-                            {meta.shortDesc}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[11px] font-bold text-[var(--text-muted)] w-4 tabular-nums">
+                            {idx + 1}.
+                          </span>
+                          <Icon style={{ color: accent.fg }} className="w-4 h-4 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                              {meta.label}
+                            </div>
+                            <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                              {meta.shortDesc}
+                            </div>
                           </div>
                         </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              onSaveHubNavPrefs?.({
+                                hubTabOrder: moveHubTabInOrder(orderedTabs, id, -1),
+                              })
+                            }
+                            aria-label={`Move ${meta.label} up`}
+                            className="p-1.5 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === orderedTabs.length - 1}
+                            onClick={() =>
+                              onSaveHubNavPrefs?.({
+                                hubTabOrder: moveHubTabInOrder(orderedTabs, id, 1),
+                              })
+                            }
+                            aria-label={`Move ${meta.label} down`}
+                            className="p-1.5 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() =>
-                            onSaveHubNavPrefs?.({
-                              hubTabOrder: moveHubTabInOrder(orderedTabs, id, -1),
-                            })
-                          }
-                          aria-label={`Move ${meta.label} up`}
-                          className="p-1.5 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === orderedTabs.length - 1}
-                          onClick={() =>
-                            onSaveHubNavPrefs?.({
-                              hubTabOrder: moveHubTabInOrder(orderedTabs, id, 1),
-                            })
-                          }
-                          aria-label={`Move ${meta.label} down`}
-                          className="p-1.5 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
+
+                      <div className="flex items-center justify-between pl-6 gap-2">
+                        <span className="text-[10.5px] font-semibold text-[var(--text-muted)]">
+                          Color: <span style={{ color: accent.fg }}>{accent.label}</span>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {HUB_ACCENT_COLOR_IDS.map((cid) => {
+                            const sw = HUB_ACCENT_PALETTES[cid];
+                            const selected = normColors[id] === cid;
+                            return (
+                              <button
+                                key={cid}
+                                type="button"
+                                onClick={() =>
+                                  onSaveHubNavPrefs?.({
+                                    hubTabColors: { ...normColors, [id]: cid },
+                                  })
+                                }
+                                aria-label={`Set ${meta.label} color to ${sw.label}`}
+                                style={{
+                                  backgroundColor: isLightTheme ? sw.solidLight : sw.hex,
+                                  color: isLightTheme ? sw.onSolidLight : sw.onSolid,
+                                }}
+                                className={`w-5 h-5 rounded-full flex items-center justify-center cursor-pointer transition ${
+                                  selected
+                                    ? 'ring-2 ring-[var(--text-primary)] ring-offset-1 ring-offset-[var(--bg-sidebar)] scale-105'
+                                    : 'opacity-85 hover:opacity-100'
+                                }`}
+                              >
+                                {selected && <Check className="w-3 h-3 stroke-[3]" />}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1683,6 +1741,59 @@ export function SettingsModal({
                 </div>
               ))}
             </div>
+          )}
+        </div>
+
+        {/* App Logo & Favicon (This Device Only) */}
+        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+          <div>
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              App Logo &amp; Favicon (This Device Only)
+            </div>
+            <div className="text-[10.5px] text-[var(--text-muted)]">
+              Changes your header logo &amp; browser tab icon here. Not synced to cloud.
+            </div>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            {APP_LOGO_PRESETS.map((preset) => {
+              const active = appIconId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setAppIconId(preset.id);
+                    setIconNote(`Logo updated to ${preset.label} on this device.`);
+                  }}
+                  aria-pressed={active}
+                  className={`relative flex flex-col items-center gap-1.5 p-2 rounded-xl border transition cursor-pointer ${
+                    active
+                      ? 'bg-emerald-500/15 border-emerald-500 text-[var(--fg-emerald)]'
+                      : 'bg-[var(--bg-input-field)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <span className="relative">
+                    <img
+                      src={preset.src}
+                      alt={preset.label}
+                      className="w-11 h-11 rounded-xl border border-white/10 object-cover"
+                    />
+                    {active && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-emerald-950 flex items-center justify-center shadow">
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] font-bold leading-none">{preset.label}</span>
+                  <span className="text-[9.5px] text-[var(--text-muted)] leading-tight text-center">
+                    {preset.desc}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {iconNote && (
+            <div className="text-[10.5px] text-[var(--fg-emerald)] font-medium">{iconNote}</div>
           )}
         </div>
 

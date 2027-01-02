@@ -860,7 +860,7 @@ export default function ChatComposer({
   };
 
   return (
-    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 sm:px-3 pt-2 pb-[max(0.7rem,env(safe-area-inset-bottom))] space-y-2">
+    <div className="border-t border-[var(--glass-border)] glass-header px-3 sm:px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2 relative z-20">
       {/* Beginner Dictation Tip */}
       {speechSupported && !dictating && showDictationHint && (
         <div className="flex items-start justify-between gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
@@ -1409,10 +1409,10 @@ export default function ChatComposer({
               attachmentFile
                 ? 'Add a caption (optional)...'
                 : isFolder
-                  ? `Save a link, reel, or note to ${projectName || 'folder'}…`
-                  : `Add a task to ${projectName || 'project'}...`
+                  ? 'Save a link, reel, or note…'
+                  : 'Add a task…'
             }
-            className="flex-1 min-w-0 min-h-[40px] resize-none rounded-2xl px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-emerald-500 leading-relaxed"
+            className="flex-1 min-w-0 min-h-[40px] resize-none rounded-2xl px-4 py-2 bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-emerald-500 leading-normal"
           />
 
           {speechSupported && (

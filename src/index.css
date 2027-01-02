@@ -30,6 +30,15 @@
   --surface-elevated: rgba(14, 21, 17, 0.36);
   --surface-hover: rgba(255, 255, 255, 0.07);
   --chat-pattern: radial-gradient(rgba(78, 222, 163, 0.05) 1px, transparent 1px);
+  /* Layered Glass & Ambient Light Tokens */
+  --ambient-color: #10b981;
+  --glass-header: rgba(14, 21, 17, 0.72);
+  --glass-bg: rgba(24, 33, 28, 0.68);
+  --glass-bg-elevated: rgba(26, 35, 30, 0.84);
+  --glass-bg-bubble: rgba(24, 33, 28, 0.74);
+  --glass-border: rgba(221, 228, 221, 0.12);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --glass-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
 }
 
 [data-theme="light"] {
@@ -60,6 +69,15 @@
   --surface-elevated: rgba(22, 29, 25, 0.06);
   --surface-hover: rgba(22, 29, 25, 0.07);
   --chat-pattern: radial-gradient(rgba(22, 29, 25, 0.06) 1px, transparent 1px);
+  /* Layered Glass & Ambient Light Tokens */
+  --ambient-color: #059669;
+  --glass-header: rgba(244, 251, 244, 0.78);
+  --glass-bg: rgba(255, 255, 255, 0.76);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.9);
+  --glass-bg-bubble: rgba(255, 255, 255, 0.84);
+  --glass-border: rgba(22, 29, 25, 0.1);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 10px 28px -14px rgba(15, 23, 20, 0.22), 0 2px 8px -2px rgba(15, 23, 20, 0.08);
 }
 
 html,
@@ -75,9 +93,91 @@ body,
 }
 
 .chat-wallpaper {
-  background-color: var(--bg-chat);
+  background-color: transparent;
   background-image: var(--chat-pattern);
   background-size: 20px 20px;
+}
+
+/* ==================== AMBIENT LIGHT & LAYERED GLASS ==================== */
+.ambient-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(66% 50% at 10% -6%, color-mix(in srgb, var(--ambient-color) 26%, transparent), transparent 72%),
+    radial-gradient(52% 44% at 92% 4%, color-mix(in srgb, var(--ambient-color) 17%, transparent), transparent 70%),
+    radial-gradient(54% 46% at 18% 102%, color-mix(in srgb, var(--ambient-color) 10%, transparent), transparent 72%);
+  transition: background 420ms ease;
+}
+
+[data-theme="light"] .ambient-canvas {
+  background:
+    radial-gradient(66% 50% at 10% -6%, color-mix(in srgb, var(--ambient-color) 18%, transparent), transparent 72%),
+    radial-gradient(52% 44% at 92% 4%, color-mix(in srgb, var(--ambient-color) 12%, transparent), transparent 70%),
+    radial-gradient(54% 46% at 18% 102%, color-mix(in srgb, var(--ambient-color) 7%, transparent), transparent 72%);
+}
+
+.glass-header {
+  background-color: var(--glass-header);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+
+.glass-card {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+
+.glass-elevated {
+  background-color: var(--glass-bg-elevated);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 24px 60px -16px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="light"] .glass-elevated {
+  box-shadow: var(--glass-highlight), 0 20px 48px -18px rgba(15, 23, 20, 0.25);
+}
+
+.glass-bubble {
+  background-color: var(--glass-bg-bubble);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+}
+
+/* ==================== STRICT 4-STEP TYPE SCALE (12 / 14 / 16 / 24px) ==================== */
+.type-display {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-title {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.type-body {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.type-caption {
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* Hide scrollbars inside horizontal pill/tag bars while keeping touch scroll */

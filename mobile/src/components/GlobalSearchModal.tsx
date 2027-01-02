@@ -23,28 +23,40 @@ interface GlobalSearchModalProps {
 
 export function GlobalSearchModal({ visible, onClose, onOpenProject }: GlobalSearchModalProps) {
   const insets = useSafeAreaInsets();
-  const { palette, isLight, projects, allMessages } = useTaskChat();
+  const { palette, isLight, projects, allMessages, folderProjectIds } = useTaskChat();
   const [query, setQuery] = useState('');
+
+  const folderSet = useMemo(
+    () => new Set(Array.isArray(folderProjectIds) ? folderProjectIds : []),
+    [folderProjectIds]
+  );
+
+  // Scoped strictly to Notes (never returns Saves folders or Spend items!)
+  const noteProjects = useMemo(
+    () => projects.filter((p) => !folderSet.has(p.id)),
+    [projects, folderSet]
+  );
 
   const matchingProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return projects.filter((p) => !p.is_archived).slice(0, 8);
-    return projects.filter(
+    if (!q) return noteProjects.filter((p) => !p.is_archived).slice(0, 8);
+    return noteProjects.filter(
       (p) =>
         !p.is_archived &&
         (p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q))
     );
-  }, [projects, query]);
+  }, [noteProjects, query]);
 
   const matchingMessages = useMemo(() => {
     if (!query.trim()) return [];
-    return computeSmartViewMessages('search', projects, allMessages, query.trim()).slice(0, 30);
-  }, [projects, allMessages, query]);
+    const noteMsgs = allMessages.filter((m) => !folderSet.has(m.project_id));
+    return computeSmartViewMessages('search', noteProjects, noteMsgs, query.trim()).slice(0, 30);
+  }, [noteProjects, allMessages, folderSet, query]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, backgroundColor: palette.bgApp }}
       >
         <View

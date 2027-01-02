@@ -327,8 +327,8 @@ export function ChatComposer({
   return (
     <View
       style={{
-        backgroundColor: palette.bgInput,
-        borderTopColor: palette.borderSubtle,
+        backgroundColor: palette.glassHeader,
+        borderTopColor: palette.glassBorder,
         borderTopWidth: 1,
         paddingBottom: keyboardVisible ? 4 : Math.max(insets.bottom, 6),
       }}
@@ -654,11 +654,7 @@ export function ChatComposer({
             value={text}
             onChangeText={setText}
             placeholder={
-              isFolder
-                ? `Save a link, reel, or note to ${projectName || 'folder'}…`
-                : projectName
-                  ? `Add a task to ${projectName}…`
-                  : 'Write a task… (Enter for new line)'
+              isFolder ? 'Save a link, reel, or note…' : 'Add a task…'
             }
             placeholderTextColor={palette.textMuted}
             multiline

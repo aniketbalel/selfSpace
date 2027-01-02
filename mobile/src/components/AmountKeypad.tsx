@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Calculator, Check, Delete } from 'lucide-react-native';
 import type { ThemePalette } from '../lib/constants';
 import { evaluateCalcExpression } from '../lib/superFeatures';
@@ -36,6 +36,11 @@ interface AmountKeypadProps {
   onDone: () => void;
 }
 
+/**
+ * Responsive Amount Keypad + Calculator.
+ * Uses TouchableOpacity with static StyleSheet objects (no Pressable style-function)
+ * so NativeWind v4 + React Native 0.88 Fabric never drops key backgrounds or flex sizing.
+ */
 export function AmountKeypad({
   value,
   currency,
@@ -44,10 +49,12 @@ export function AmountKeypad({
   onChange,
   onDone,
 }: AmountKeypadProps) {
+  const { height } = useWindowDimensions();
   const [mode, setMode] = useState<'numpad' | 'calc'>('numpad');
   const [expr, setExpr] = useState(() => String(value || ''));
 
   const liveCalcResult = useMemo(() => evaluateCalcExpression(expr), [expr]);
+  const keyH = Math.max(42, Math.min(54, Math.round(height * 0.056)));
 
   function handleNumKey(tok: string) {
     const next = appendToken(String(value || ''), tok);
@@ -104,74 +111,82 @@ export function AmountKeypad({
       ['7', '8', '9', '×'],
       ['4', '5', '6', '-'],
       ['1', '2', '3', '+'],
-      ['00', '0', '.', '='],
+      ['.', '0', '00', '='],
     ];
     return (
       <View
-        style={{
-          backgroundColor: palette.bgHeader,
-          borderColor: palette.borderSubtle,
-          borderWidth: 1,
-        }}
-        className="rounded-2xl p-2.5 gap-2"
+        style={[
+          styles.container,
+          {
+            backgroundColor: palette.bgHeader,
+            borderColor: palette.borderSubtle,
+            padding: 10,
+            gap: 8,
+          },
+        ]}
       >
         <View
-          style={{
-            backgroundColor: palette.bgInputField,
-            borderColor: palette.borderSubtle,
-            borderWidth: 1,
-          }}
-          className="rounded-xl px-3 py-2 items-end"
+          style={[
+            styles.calcDisplay,
+            {
+              backgroundColor: palette.bgInputField,
+              borderColor: palette.borderSubtle,
+            },
+          ]}
         >
           <Text
-            style={{ color: palette.textMuted, fontFamily: 'monospace' }}
-            className="text-[11px]"
+            style={{ color: palette.textMuted, fontFamily: 'monospace', fontSize: 12 }}
             numberOfLines={1}
           >
             {expr || '0'}
           </Text>
           <Text
-            style={{ color: palette.fgEmerald, fontVariant: ['tabular-nums'] }}
-            className="text-lg font-bold"
+            style={{
+              color: palette.fgEmerald,
+              fontVariant: ['tabular-nums'],
+              fontSize: 20,
+              fontWeight: '700',
+            }}
           >
             {liveCalcResult !== null ? `= ${currency}${liveCalcResult}` : `${currency}0`}
           </Text>
         </View>
 
-        <View className="gap-1.5">
+        <View style={{ gap: 6 }}>
           {rows.map((row, ri) => (
-            <View key={ri} className="flex-row gap-1.5">
+            <View key={ri} style={styles.row}>
               {row.map((key) => {
                 const isOp = '÷×-+%'.includes(key);
                 const isEq = key === '=';
                 const isAc = key === 'AC';
                 return (
-                  <Pressable
+                  <TouchableOpacity
                     key={key}
+                    activeOpacity={0.72}
                     onPress={() => handleCalcKey(key)}
-                    style={({ pressed }) => ({
-                      flex: 1,
-                      height: 42,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity: pressed ? 0.78 : 1,
-                      backgroundColor: isEq
-                        ? '#10B981'
-                        : isAc
-                          ? 'rgba(244,63,94,0.18)'
-                          : isOp
-                            ? 'rgba(56,189,248,0.18)'
-                            : keyBg,
-                      borderColor: isEq || isAc || isOp ? 'transparent' : palette.borderSubtle,
-                      borderWidth: 1,
-                    })}
+                    style={[
+                      styles.key,
+                      {
+                        flex: 1,
+                        height: Math.max(40, keyH - 2),
+                        backgroundColor: isEq
+                          ? '#10B981'
+                          : isAc
+                            ? 'rgba(244,63,94,0.2)'
+                            : isOp
+                              ? 'rgba(56,189,248,0.2)'
+                              : keyBg,
+                        borderColor: isEq || isAc || isOp ? 'transparent' : palette.borderSubtle,
+                      },
+                    ]}
                   >
                     {key === 'BS' ? (
-                      <Delete size={16} color={palette.textPrimary} />
+                      <Delete size={17} color={palette.textPrimary} />
                     ) : (
                       <Text
                         style={{
+                          fontSize: 16,
+                          fontWeight: '700',
                           color: isEq
                             ? '#003824'
                             : isAc
@@ -180,20 +195,20 @@ export function AmountKeypad({
                                 ? palette.fgSky
                                 : palette.textPrimary,
                         }}
-                        className="text-[15px] font-bold"
                       >
                         {key === '-' ? '−' : key}
                       </Text>
                     )}
-                  </Pressable>
+                  </TouchableOpacity>
                 );
               })}
             </View>
           ))}
         </View>
 
-        <View className="flex-row gap-1.5 pt-0.5">
-          <Pressable
+        <View style={styles.row}>
+          <TouchableOpacity
+            activeOpacity={0.75}
             onPress={() => {
               if (expr.trim() === '') {
                 onChange('');
@@ -203,29 +218,37 @@ export function AmountKeypad({
               }
               setMode('numpad');
             }}
-            style={{
-              flex: 1,
-              height: 38,
-              backgroundColor: palette.bgHover,
-              borderColor: palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="rounded-xl items-center justify-center"
+            style={[
+              styles.key,
+              {
+                flex: 1,
+                height: 40,
+                backgroundColor: palette.bgHover,
+                borderColor: palette.borderSubtle,
+              },
+            ]}
           >
-            <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
+            <Text style={{ color: palette.textSecondary, fontSize: 12, fontWeight: '600' }}>
               Back to Keypad
             </Text>
-          </Pressable>
-          <Pressable
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.8}
             onPress={commitCalcAndDone}
-            style={{ flex: 1, height: 38, backgroundColor: '#10B981' }}
-            className="rounded-xl flex-row items-center justify-center gap-1"
+            style={[
+              styles.key,
+              styles.rowCenter,
+              {
+                flex: 1,
+                height: 40,
+                backgroundColor: '#10B981',
+                borderColor: 'transparent',
+              },
+            ]}
           >
-            <Check size={14} color="#003824" strokeWidth={2.5} />
-            <Text style={{ color: '#003824' }} className="text-xs font-bold">
-              Done
-            </Text>
-          </Pressable>
+            <Check size={15} color="#003824" strokeWidth={2.5} />
+            <Text style={{ color: '#003824', fontSize: 13, fontWeight: '700' }}>Done</Text>
+          </TouchableOpacity>
         </View>
       </View>
     );
@@ -233,120 +256,166 @@ export function AmountKeypad({
 
   return (
     <View
-      style={{
-        backgroundColor: palette.bgHeader,
-        borderColor: palette.borderSubtle,
-        borderWidth: 1,
-      }}
-      className="rounded-2xl p-2 flex-row gap-1.5"
+      style={[
+        styles.container,
+        styles.numpadOuter,
+        {
+          backgroundColor: palette.bgHeader,
+          borderColor: palette.borderSubtle,
+        },
+      ]}
     >
       {/* Left 3x4 Numeric Grid */}
-      <View style={{ flex: 3 }} className="gap-1.5">
+      <View style={styles.leftGrid}>
         {[
           ['1', '2', '3'],
           ['4', '5', '6'],
           ['7', '8', '9'],
-          ['0', '.', '00'],
+          ['.', '0', '00'],
         ].map((row, ri) => (
-          <View key={ri} className="flex-row gap-1.5">
+          <View key={ri} style={styles.row}>
             {row.map((k) => (
-              <Pressable
+              <TouchableOpacity
                 key={k}
+                activeOpacity={0.7}
                 onPress={() => handleNumKey(k)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  height: 42,
-                  borderRadius: 12,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: pressed ? palette.bgHover : keyBg,
-                  borderColor: palette.borderSubtle,
-                  borderWidth: 1,
-                })}
+                style={[
+                  styles.key,
+                  {
+                    flex: 1,
+                    height: keyH,
+                    backgroundColor: keyBg,
+                    borderColor: palette.borderSubtle,
+                  },
+                ]}
               >
                 <Text
-                  style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }}
-                  className="text-[16px] font-bold"
+                  style={{
+                    color: palette.textPrimary,
+                    fontVariant: ['tabular-nums'],
+                    fontSize: 18,
+                    fontWeight: '700',
+                  }}
                 >
                   {k}
                 </Text>
-              </Pressable>
+              </TouchableOpacity>
             ))}
           </View>
         ))}
       </View>
 
-      {/* Right Action Column: Backspace, Minus, Done, Calc under Done */}
-      <View style={{ flex: 1 }} className="gap-1.5">
-        <Pressable
+      {/* Right Action Column: Backspace, Minus, Done, Calc */}
+      <View style={styles.rightCol}>
+        <TouchableOpacity
+          activeOpacity={0.72}
           onPress={handleNumBackspace}
-          style={({ pressed }) => ({
-            height: 42,
-            borderRadius: 12,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: palette.bgHover,
-            opacity: pressed ? 0.75 : 1,
-          })}
+          style={[
+            styles.key,
+            {
+              height: keyH,
+              backgroundColor: palette.bgHover,
+              borderColor: palette.borderSubtle,
+            },
+          ]}
           accessibilityLabel="Backspace"
         >
-          <Delete size={17} color={palette.textPrimary} />
-        </Pressable>
-        <Pressable
+          <Delete size={19} color={palette.textPrimary} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.72}
           onPress={() => openCalc('-')}
-          style={({ pressed }) => ({
-            height: 42,
-            borderRadius: 12,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: 'rgba(56,189,248,0.18)',
-            opacity: pressed ? 0.75 : 1,
-          })}
+          style={[
+            styles.key,
+            {
+              height: keyH,
+              backgroundColor: 'rgba(56,189,248,0.2)',
+              borderColor: 'rgba(56,189,248,0.3)',
+            },
+          ]}
           accessibilityLabel="Subtract in calculator"
         >
-          <Text style={{ color: palette.fgSky }} className="text-lg font-bold">
-            −
-          </Text>
-        </Pressable>
-        <Pressable
+          <Text style={{ color: palette.fgSky, fontSize: 20, fontWeight: '700' }}>−</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.82}
           onPress={onDone}
-          style={({ pressed }) => ({
-            height: 42,
-            borderRadius: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 2,
-            backgroundColor: '#10B981',
-            opacity: pressed ? 0.85 : 1,
-          })}
+          style={[
+            styles.key,
+            styles.rowCenter,
+            {
+              height: keyH,
+              backgroundColor: '#10B981',
+              borderColor: 'transparent',
+            },
+          ]}
           accessibilityLabel="Done"
         >
-          <Check size={13} color="#003824" strokeWidth={2.5} />
-          <Text style={{ color: '#003824' }} className="text-[11px] font-bold">
-            Done
-          </Text>
-        </Pressable>
-        <Pressable
+          <Check size={14} color="#003824" strokeWidth={2.75} />
+          <Text style={{ color: '#003824', fontSize: 12, fontWeight: '700' }}>Done</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.75}
           onPress={() => openCalc('')}
-          style={({ pressed }) => ({
-            height: 42,
-            borderRadius: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 3,
-            backgroundColor: 'rgba(245,158,11,0.18)',
-            opacity: pressed ? 0.75 : 1,
-          })}
+          style={[
+            styles.key,
+            styles.rowCenter,
+            {
+              height: keyH,
+              backgroundColor: 'rgba(245,158,11,0.2)',
+              borderColor: 'rgba(245,158,11,0.35)',
+            },
+          ]}
           accessibilityLabel="Open calculator"
         >
-          <Calculator size={13} color="#F59E0B" />
-          <Text style={{ color: '#F59E0B' }} className="text-[11px] font-bold">
-            Calc
-          </Text>
-        </Pressable>
+          <Calculator size={14} color="#F59E0B" />
+          <Text style={{ color: '#F59E0B', fontSize: 12, fontWeight: '700' }}>Calc</Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  numpadOuter: {
+    flexDirection: 'row',
+    padding: 8,
+    gap: 6,
+  },
+  leftGrid: {
+    flex: 3,
+    gap: 6,
+  },
+  rightCol: {
+    flex: 1,
+    gap: 6,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  key: {
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowCenter: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  calcDisplay: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: 'flex-end',
+  },
+});

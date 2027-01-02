@@ -4,7 +4,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import type { CurrencySymbol, ExpenseEntry, LinkMeta, MoneyAccount, MoneyAccountGroup, MoneyCategory } from './superFeatures';
+import type {
+  CurrencySymbol,
+  ExpenseEntry,
+  LinkMeta,
+  MoneyAccount,
+  MoneyAccountGroup,
+  MoneyCategory,
+  SpendDailyNote,
+} from './superFeatures';
 import type { Category, Message, Project } from './types';
 
 export const BACKUP_APP_NAME = 'SelfSpace';
@@ -33,6 +41,7 @@ export interface BackupWorkspaceState {
   customMoneyCategories: MoneyCategory[];
   moneySubcategories: Record<string, string[]>;
   moneyTags: string[];
+  spendDailyNotes?: SpendDailyNote[];
   defaultCurrency: CurrencySymbol;
 }
 
@@ -103,6 +112,7 @@ export function buildScopedBackup(scope: BackupScope, state: BackupWorkspaceStat
       customMoneyCategories: Array.isArray(state.customMoneyCategories) ? state.customMoneyCategories : [],
       moneySubcategories: state.moneySubcategories || {},
       moneyTags: Array.isArray(state.moneyTags) ? state.moneyTags : [],
+      spendDailyNotes: Array.isArray(state.spendDailyNotes) ? state.spendDailyNotes : [],
       defaultCurrency: state.defaultCurrency || '₹',
     };
     counts.transactions = data.spend.expenses.length;

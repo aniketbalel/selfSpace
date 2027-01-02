@@ -48,6 +48,8 @@ import {
 import { CategoryModal } from '../src/components/CategoryModal';
 import { CloudSyncModal } from '../src/components/CloudSyncModal';
 import { ExpensesPanel } from '../src/components/ExpensesPanel';
+import { AmbientBackdrop } from '../src/components/AmbientBackdrop';
+import { FloatingActionButton } from '../src/components/FloatingActionButton';
 import { GlobalSearchModal } from '../src/components/GlobalSearchModal';
 import { LinksBoardPanel } from '../src/components/LinksBoardPanel';
 import { ProjectModal } from '../src/components/ProjectModal';
@@ -61,6 +63,7 @@ import { formatDurationMs, formatTime } from '../src/lib/constants';
 import { computeSmartViewMessages } from '../src/lib/helpers';
 import {
   HUB_TABS_META,
+  getHubTabAccent,
   moveHubTabInOrder,
   normalizeDefaultHubTab,
   normalizeHubTabOrder,
@@ -95,9 +98,11 @@ export default function HomeScreen() {
     customMoneyCategories,
     moneySubcategories,
     moneyTags,
+    spendDailyNotes,
     defaultCurrency,
     prefs,
     hubTabOrder,
+    hubTabColors,
     defaultHubTab,
     saveHubNavPrefs,
     sendMessage,
@@ -109,6 +114,7 @@ export default function HomeScreen() {
     saveCustomMoneyCategories,
     saveMoneySubcategories,
     saveMoneyTags,
+    saveSpendDailyNotes,
     saveDefaultCurrency,
     refreshWorkspace,
     lockAppNow,
@@ -172,6 +178,8 @@ export default function HomeScreen() {
   const [catDropdownOpen, setCatDropdownOpen] = useState(false);
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const [savesSearchOpen, setSavesSearchOpen] = useState(false);
+  const [spendSearchOpen, setSpendSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
@@ -267,7 +275,7 @@ export default function HomeScreen() {
     const last = p.last_message;
     if (!last) {
       return (
-        <Text style={{ color: palette.textMuted }} className="text-[13px]" numberOfLines={1}>
+        <Text style={{ color: palette.textMuted }} className="text-sm" numberOfLines={1}>
           {p.description || 'No tasks yet — tap to start'}
         </Text>
       );
@@ -279,7 +287,7 @@ export default function HomeScreen() {
           <Mic size={13} color={palette.fgEmerald} />
           <Text
             style={{ color: palette.textSecondary }}
-            className="text-[13px] flex-1"
+            className="text-sm flex-1"
             numberOfLines={1}
           >
             {last.content ? `${dur} · ${last.content}` : `Voice note · ${dur}`}
@@ -294,7 +302,7 @@ export default function HomeScreen() {
           <Link2 size={13} color={palette.fgEmerald} />
           <Text
             style={{ color: palette.textSecondary }}
-            className="text-[13px] flex-1"
+            className="text-sm flex-1"
             numberOfLines={1}
           >
             {last.content.replace(/^https?:\/\//i, '')}
@@ -305,7 +313,7 @@ export default function HomeScreen() {
     return (
       <Text
         style={{ color: palette.textSecondary }}
-        className="text-[13px] flex-1"
+        className="text-sm flex-1"
         numberOfLines={1}
       >
         {last.type === 'file'
@@ -365,14 +373,14 @@ export default function HomeScreen() {
       <Pressable
         onPress={() => router.push(`/chat/${p.id}` as any)}
         onLongPress={() => showProjectActions(p)}
-        style={({ pressed }) => ({
-          backgroundColor: pressed ? palette.bgHover : cardBg,
-          borderColor: cardBorder,
+        style={{
+          backgroundColor: palette.glassBg,
+          borderColor: cardBorder !== palette.borderSubtle ? cardBorder : palette.glassBorder,
           borderWidth: 1,
-        })}
-        className="mx-3 mb-1.5 rounded-2xl px-2.5 py-2"
+        }}
+        className="mx-4 mb-2 rounded-2xl p-4"
       >
-        <View className="flex-row items-center gap-2.5">
+        <View className="flex-row items-center gap-3">
           <View
             style={{
               backgroundColor:
@@ -382,30 +390,30 @@ export default function HomeScreen() {
                     : '#3B2806'
                   : `${p.color || '#10B981'}26`,
             }}
-            className="w-9 h-9 rounded-full items-center justify-center shrink-0"
+            className="w-10 h-10 rounded-full items-center justify-center shrink-0"
           >
             <Text className="text-base">{p.icon || '📁'}</Text>
           </View>
 
           <View className="flex-1 min-w-0">
-            <View className="flex-row items-center justify-between gap-1.5">
+            <View className="flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-1 flex-1 min-w-0">
-                {p.is_pinned ? <Pin size={11} color={palette.fgEmerald} /> : null}
-                {isFolder ? <Bookmark size={11} color={palette.fgSky} /> : null}
-                {hiddenProjSet.has(p.id) ? <EyeOff size={11} color={palette.textMuted} /> : null}
+                {p.is_pinned ? <Pin size={12} color={palette.fgEmerald} /> : null}
+                {isFolder ? <Bookmark size={12} color={palette.fgSky} /> : null}
+                {hiddenProjSet.has(p.id) ? <EyeOff size={12} color={palette.textMuted} /> : null}
                 <Text
                   style={{ color: palette.textPrimary }}
-                  className="text-[14px] font-semibold flex-shrink"
+                  className="text-base font-bold flex-shrink"
                   numberOfLines={1}
                 >
                   {p.name}
                 </Text>
               </View>
-              <View className="flex-row items-center gap-1.5 shrink-0">
+              <View className="flex-row items-center gap-2 shrink-0">
                 {p.last_message?.created_at ? (
                   <Text
                     style={{ color: timeColor, fontVariant: ['tabular-nums'] }}
-                    className="text-[11px] font-medium"
+                    className="text-xs font-medium"
                   >
                     {formatTime(p.last_message.created_at)}
                   </Text>
@@ -423,19 +431,19 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            <View className="flex-row items-center justify-between gap-2 mt-0.5">
+            <View className="flex-row items-center justify-between gap-2 mt-1">
               {renderSubtitle(p)}
               {isFolder ? (
                 savedCount > 0 ? (
                   <View
                     style={{
-                      backgroundColor: isLight ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.18)',
+                      backgroundColor: isLight ? 'rgba(126,34,206,0.14)' : 'rgba(168,85,247,0.2)',
                     }}
                     className="px-2 py-0.5 rounded-full items-center justify-center shrink-0"
                   >
                     <Text
-                      style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] font-semibold"
+                      style={{ color: isLight ? '#7E22CE' : '#C084FC', fontVariant: ['tabular-nums'] }}
+                      className="text-xs font-bold"
                     >
                       {savedCount} saved
                     </Text>
@@ -446,14 +454,14 @@ export default function HomeScreen() {
                   style={{
                     backgroundColor: due > 0 ? '#F59E0B' : '#10B981',
                   }}
-                  className="min-w-[22px] h-[22px] px-1.5 rounded-full items-center justify-center shrink-0"
+                  className="min-w-[24px] h-[24px] px-2 rounded-full items-center justify-center shrink-0"
                 >
                   <Text
                     style={{
                       color: due > 0 ? '#161D19' : '#00422B',
                       fontVariant: ['tabular-nums'],
                     }}
-                    className="text-[11px] font-bold"
+                    className="text-xs font-extrabold"
                   >
                     {pending}
                   </Text>
@@ -462,7 +470,7 @@ export default function HomeScreen() {
             </View>
 
             {!isFolder && total > 0 ? (
-              <View className="flex-row items-center gap-2.5 mt-2.5">
+              <View className="flex-row items-center gap-2 mt-2">
                 <View
                   style={{ backgroundColor: isLight ? '#DDE4DD' : '#2F3632' }}
                   className="flex-1 h-1.5 rounded-full overflow-hidden"
@@ -481,7 +489,7 @@ export default function HomeScreen() {
                     color: isAllDone ? palette.fgEmerald : palette.textSecondary,
                     fontVariant: ['tabular-nums'],
                   }}
-                  className="text-[11px] font-semibold"
+                  className="text-xs font-semibold"
                 >
                   {done}/{total}
                 </Text>
@@ -496,32 +504,35 @@ export default function HomeScreen() {
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
-      style={{ flex: 1, backgroundColor: palette.bgHeader }}
+      style={{ flex: 1, backgroundColor: palette.bgApp }}
     >
-      {/* Compact Sticky Header */}
+      <AmbientBackdrop color={getHubTabAccent(hubMode, hubTabColors, isLight).dot} isLight={isLight} />
+      {/* Compact Sticky Glass Header */}
       <View
         style={{
-          backgroundColor: palette.bgHeader,
-          borderBottomColor: palette.borderSubtle,
+          backgroundColor: palette.glassHeader,
+          borderBottomColor: palette.glassBorder,
           borderBottomWidth: 1,
         }}
-        className="px-3.5 pt-2 pb-1.5 gap-1.5"
+        className="px-4 pt-2 pb-2 gap-2"
       >
-        {/* Single-Row Brand + Sync Icon + Utility Buttons (collapses on scroll down) */}
-        {!headerCollapsed ? (
+        {/* Single-Row Brand + Expanding Glass Capsule + Utility Buttons */}
         <View className="flex-row items-center justify-between gap-2">
           <Pressable
             onPress={() => setCloudOpen(true)}
-            className="flex-row items-center gap-2 flex-shrink"
+            className="flex-row items-center gap-1.5 shrink"
             accessibilityLabel={statusLabel}
           >
-            <TaskChatLogo size={28} />
-            <Text
-              style={{ color: palette.textPrimary }}
-              className="text-[17px] font-bold leading-5 tracking-tight"
-            >
-              SelfSpace
-            </Text>
+            <TaskChatLogo size={26} />
+            {!authRecord?.password_hash ? (
+              <Text
+                style={{ color: palette.textPrimary }}
+                className="text-sm font-bold leading-5 tracking-tight"
+                numberOfLines={1}
+              >
+                SelfSpace
+              </Text>
+            ) : null}
             <View
               style={{
                 backgroundColor: isCloud
@@ -534,17 +545,17 @@ export default function HomeScreen() {
             >
               {isCloud ? (
                 online ? (
-                  <Cloud size={13} color={palette.fgEmerald} />
+                  <Cloud size={12} color={palette.fgEmerald} />
                 ) : (
-                  <CloudOff size={13} color="#F59E0B" />
+                  <CloudOff size={12} color="#F59E0B" />
                 )
               ) : (
-                <HardDrive size={13} color={palette.fgSky} />
+                <HardDrive size={12} color={palette.fgSky} />
               )}
               {pendingOutboxCount > 0 ? (
                 <Text
                   style={{ color: '#F59E0B', fontVariant: ['tabular-nums'] }}
-                  className="text-[10px] font-bold"
+                  className="text-xs font-bold"
                 >
                   {pendingOutboxCount}
                 </Text>
@@ -552,34 +563,107 @@ export default function HomeScreen() {
             </View>
           </Pressable>
 
-          <View className="flex-row items-center gap-1">
-            {hubMode === 'chats' ? (
-              <Pressable
-                onPress={() => {
+          <View className="flex-row items-center gap-1 shrink-0">
+            {/* Expanding Glass Capsule App Switcher (active = Icon + Label, inactive = Icon) */}
+            <View
+              style={{
+                backgroundColor: palette.glassBg,
+                borderColor: palette.glassBorder,
+                borderWidth: 1,
+              }}
+              className="flex-row items-center gap-1 p-1 rounded-full"
+            >
+              {orderedTabIds.map((id) => {
+                const tabAccent = getHubTabAccent(id, hubTabColors, isLight);
+                const meta = {
+                  chats: { label: HUB_TABS_META.chats.label, Icon: NotebookPen },
+                  saves: { label: HUB_TABS_META.saves.label, Icon: Bookmark },
+                  spend: { label: HUB_TABS_META.spend.label, Icon: Wallet },
+                }[id];
+                const { label, Icon } = meta;
+                const active = hubMode === id;
+                return (
+                  <Pressable
+                    key={id}
+                    onLongPress={() => {
+                      dismissNavTip();
+                      setNavEditMode(true);
+                    }}
+                    delayLongPress={380}
+                    onPress={() => {
+                      if (navEditMode) return;
+                      userSwitchedHubRef.current = true;
+                      setHubMode(id);
+                      setHeaderCollapsed(false);
+                      lastScrollYRef.current = 0;
+                    }}
+                    accessibilityLabel={`Switch to ${label}`}
+                    style={{
+                      backgroundColor: active ? tabAccent.soft : 'transparent',
+                      borderColor: active ? tabAccent.border : 'transparent',
+                      borderWidth: active ? 1 : 0,
+                    }}
+                    className={
+                      active
+                        ? 'flex-row items-center gap-1 px-2.5 py-1 rounded-full'
+                        : 'w-7 h-7 rounded-full items-center justify-center'
+                    }
+                  >
+                    <Icon size={14} color={tabAccent.fg} />
+                    {active ? (
+                      <Text
+                        style={{ color: tabAccent.fg }}
+                        className="text-xs font-bold"
+                        numberOfLines={1}
+                      >
+                        {label}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={() => {
+                if (hubMode === 'saves') {
+                  setSavesSearchOpen((v) => !v);
+                } else if (hubMode === 'spend') {
+                  setSpendSearchOpen((v) => !v);
+                } else {
                   setSearchExpanded((v) => {
                     if (v) setFilterQuery('');
                     return !v;
                   });
-                }}
-                style={{
-                  backgroundColor: searchExpanded
-                    ? isLight
-                      ? '#B7EBCE'
-                      : '#21523C'
+                }
+              }}
+              style={{
+                backgroundColor:
+                  (hubMode === 'chats' && searchExpanded) ||
+                  (hubMode === 'saves' && savesSearchOpen) ||
+                  (hubMode === 'spend' && spendSearchOpen)
+                    ? getHubTabAccent(hubMode, hubTabColors, isLight).soft
                     : isLight
                       ? '#E3EAE3'
                       : '#242C27',
-                }}
-                className="w-8 h-8 rounded-full items-center justify-center"
-                accessibilityLabel="Search projects"
-              >
-                {searchExpanded ? (
-                  <X size={16} color={isLight ? '#006C49' : '#4EDEA3'} />
-                ) : (
-                  <Search size={16} color={palette.textSecondary} />
-                )}
-              </Pressable>
-            ) : null}
+              }}
+              className="w-8 h-8 rounded-full items-center justify-center"
+              accessibilityLabel={
+                hubMode === 'saves'
+                  ? 'Search saves'
+                  : hubMode === 'spend'
+                    ? 'Search spend'
+                    : 'Search notes'
+              }
+            >
+              {(hubMode === 'chats' && searchExpanded) ||
+              (hubMode === 'saves' && savesSearchOpen) ||
+              (hubMode === 'spend' && spendSearchOpen) ? (
+                <X size={16} color={getHubTabAccent(hubMode, hubTabColors, isLight).fg} />
+              ) : (
+                <Search size={16} color={palette.textSecondary} />
+              )}
+            </Pressable>
 
             {authRecord?.password_hash ? (
               <Pressable
@@ -602,63 +686,52 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         </View>
-        ) : null}
 
-        {/* Sleek Movable 3-Pill Navigation Bar */}
-        <View className="flex-row items-center gap-1.5">
-          {headerCollapsed ? (
-            <Pressable
-              onPress={() => setHeaderCollapsed(false)}
-              style={{ backgroundColor: isLight ? '#E3EAE3' : '#242C27' }}
-              className="w-7 h-7 rounded-lg items-center justify-center"
-              accessibilityLabel="Show SelfSpace header"
-            >
-              <ChevronDown size={14} color={palette.textSecondary} />
-            </Pressable>
-          ) : null}
+        {/* Inline Reorder & Startup Picker Panel (shown only when editing order) */}
+        {navEditMode ? (
           <View
             style={{
-              backgroundColor: isLight ? '#E3EAE3' : '#161D19',
-              flex: 1,
+              backgroundColor: palette.glassBg,
+              borderColor: 'rgba(16,185,129,0.45)',
+              borderWidth: 1,
             }}
-            className="flex-row p-0.5 rounded-xl gap-0.5"
+            className="rounded-2xl p-4 gap-3"
           >
-            {orderedTabIds.map((id, idx) => {
-              const meta = {
-                chats: {
-                  label: HUB_TABS_META.chats.label,
-                  Icon: NotebookPen,
-                  color: palette.fgEmerald,
-                  tint: isLight ? 'rgba(16,185,129,0.14)' : 'rgba(16,185,129,0.16)',
-                },
-                saves: {
-                  label: HUB_TABS_META.saves.label,
-                  Icon: Bookmark,
-                  color: palette.fgSky,
-                  tint: isLight ? 'rgba(2,132,199,0.14)' : 'rgba(56,189,248,0.16)',
-                },
-                spend: {
-                  label: HUB_TABS_META.spend.label,
-                  Icon: Wallet,
-                  color: isLight ? '#B45309' : '#FBBF24',
-                  tint: isLight ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.18)',
-                },
-              }[id];
-              const { label, Icon, color, tint } = meta;
-              const active = hubMode === id;
-              const isStartup = effectiveStartupTab === id;
-              return (
-                <View
-                  key={id}
-                  style={{
-                    backgroundColor: active ? tint : 'transparent',
-                    borderColor: active ? color : 'transparent',
-                    borderWidth: active ? 1 : 0,
-                    flex: 1,
-                  }}
-                  className="flex-row items-center rounded-[10px]"
-                >
-                  {navEditMode ? (
+            <View className="flex-row items-center justify-between gap-2">
+              <Text style={{ color: palette.textSecondary }} className="text-xs font-medium flex-1">
+                Reorder apps &amp; pick which opens first
+              </Text>
+              <Pressable
+                onPress={() => setNavEditMode(false)}
+                style={{ backgroundColor: palette.accent }}
+                className="px-3 py-1 rounded-lg"
+              >
+                <Text style={{ color: palette.accentFg }} className="text-xs font-bold">
+                  Done
+                </Text>
+              </Pressable>
+            </View>
+            <View className="flex-row gap-1.5">
+              {orderedTabIds.map((id, idx) => {
+                const tabAccent = getHubTabAccent(id, hubTabColors, isLight);
+                const meta = {
+                  chats: { label: HUB_TABS_META.chats.label, Icon: NotebookPen },
+                  saves: { label: HUB_TABS_META.saves.label, Icon: Bookmark },
+                  spend: { label: HUB_TABS_META.spend.label, Icon: Wallet },
+                }[id];
+                const { label, Icon } = meta;
+                const isStartup = effectiveStartupTab === id;
+                return (
+                  <View
+                    key={id}
+                    style={{
+                      flex: 1,
+                      backgroundColor: tabAccent.soft,
+                      borderColor: tabAccent.border,
+                      borderWidth: 1,
+                    }}
+                    className="flex-row items-center justify-between rounded-xl px-1 py-1.5"
+                  >
                     <Pressable
                       disabled={idx === 0}
                       onPress={() =>
@@ -667,48 +740,25 @@ export default function HomeScreen() {
                       hitSlop={4}
                       accessibilityLabel={`Move ${label} left`}
                       style={{ opacity: idx === 0 ? 0.25 : 1 }}
-                      className="pl-1 pr-0.5 py-1.5"
                     >
-                      <ChevronLeft size={13} color={palette.textPrimary} />
+                      <ChevronLeft size={13} color={tabAccent.fg} />
                     </Pressable>
-                  ) : null}
-                  <Pressable
-                    onLongPress={() => {
-                      dismissNavTip();
-                      setNavEditMode(true);
-                    }}
-                    delayLongPress={380}
-                    onPress={() => {
-                      if (navEditMode) return;
-                      userSwitchedHubRef.current = true;
-                      setHubMode(id);
-                      setHeaderCollapsed(false);
-                      lastScrollYRef.current = 0;
-                    }}
-                    className="flex-1 flex-row items-center justify-center gap-1 py-1.5"
-                  >
-                    <Icon size={13} color={active ? color : palette.textMuted} />
-                    <Text
-                      style={{
-                        color: active ? color : palette.textSecondary,
-                      }}
-                      className="text-[11px] font-bold"
-                      numberOfLines={1}
-                    >
-                      {label}
-                    </Text>
-                    {navEditMode && isStartup ? (
-                      <View
-                        style={{
-                          width: 5,
-                          height: 5,
-                          borderRadius: 99,
-                          backgroundColor: color,
-                        }}
-                      />
-                    ) : null}
-                  </Pressable>
-                  {navEditMode ? (
+                    <View className="flex-row items-center gap-1 flex-shrink">
+                      <Icon size={12} color={tabAccent.fg} />
+                      <Text style={{ color: tabAccent.fg }} className="text-xs font-bold" numberOfLines={1}>
+                        {label}
+                      </Text>
+                      {isStartup ? (
+                        <View
+                          style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: 99,
+                            backgroundColor: tabAccent.dot,
+                          }}
+                        />
+                      ) : null}
+                    </View>
                     <Pressable
                       disabled={idx === orderedTabIds.length - 1}
                       onPress={() =>
@@ -717,64 +767,15 @@ export default function HomeScreen() {
                       hitSlop={4}
                       accessibilityLabel={`Move ${label} right`}
                       style={{ opacity: idx === orderedTabIds.length - 1 ? 0.25 : 1 }}
-                      className="pr-1 pl-0.5 py-1.5"
                     >
-                      <ChevronRight size={13} color={palette.textPrimary} />
+                      <ChevronRight size={13} color={tabAccent.fg} />
                     </Pressable>
-                  ) : null}
-                </View>
-              );
-            })}
-          </View>
-          <Pressable
-            onPress={() => {
-              setNavEditMode((v) => !v);
-              if (showNavTip) dismissNavTip();
-            }}
-            accessibilityLabel="Customize navigation order"
-            style={{
-              backgroundColor: navEditMode
-                ? isLight
-                  ? 'rgba(16,185,129,0.2)'
-                  : 'rgba(16,185,129,0.22)'
-                : isLight
-                  ? '#E3EAE3'
-                  : '#242C27',
-              borderColor: navEditMode ? palette.fgEmerald : palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="w-7 h-7 rounded-lg items-center justify-center"
-          >
-            <ArrowLeftRight size={13} color={navEditMode ? palette.fgEmerald : palette.textSecondary} />
-          </Pressable>
-        </View>
-
-        {/* Inline Reorder & Startup Picker Panel */}
-        {navEditMode ? (
-          <View
-            style={{
-              backgroundColor: palette.bgApp,
-              borderColor: 'rgba(16,185,129,0.45)',
-              borderWidth: 1,
-            }}
-            className="rounded-xl p-2.5 gap-2"
-          >
-            <View className="flex-row items-center justify-between gap-2">
-              <Text style={{ color: palette.textSecondary }} className="text-[11px] font-medium flex-1">
-                Tap ‹ › above (or long-press tabs) to reorder
-              </Text>
-              <Pressable
-                onPress={() => setNavEditMode(false)}
-                style={{ backgroundColor: palette.accent }}
-                className="px-2.5 py-1 rounded-lg"
-              >
-                <Text style={{ color: palette.accentFg }} className="text-[11px] font-bold">
-                  Done
-                </Text>
-              </Pressable>
+                  </View>
+                );
+              })}
             </View>
-            <View className="flex-row items-center flex-wrap gap-1.5">
-              <Text style={{ color: palette.textMuted }} className="text-[10px] font-bold uppercase">
+            <View className="flex-row items-center flex-wrap gap-2">
+              <Text style={{ color: palette.textMuted }} className="text-xs font-bold uppercase">
                 Opens first:
               </Text>
               {(
@@ -803,7 +804,7 @@ export default function HomeScreen() {
                   >
                     <Text
                       style={{ color: selected ? palette.fgEmerald : palette.textSecondary }}
-                      className="text-[11px] font-semibold"
+                      className="text-xs font-semibold"
                     >
                       {opt.label}
                     </Text>
@@ -822,12 +823,12 @@ export default function HomeScreen() {
               borderColor: 'rgba(16,185,129,0.4)',
               borderWidth: 1,
             }}
-            className="rounded-2xl p-3 gap-2"
+            className="rounded-2xl p-4 gap-2"
           >
             <View className="flex-row items-center justify-between gap-2">
-              <View className="flex-row items-center gap-1.5 flex-1">
+              <View className="flex-row items-center gap-2 flex-1">
                 <Sparkles size={14} color={palette.fgEmerald} />
-                <Text style={{ color: palette.fgEmerald }} className="text-[12px] font-bold">
+                <Text style={{ color: palette.fgEmerald }} className="text-sm font-bold">
                   Customize Top Tabs &amp; Startup View
                 </Text>
               </View>
@@ -835,19 +836,19 @@ export default function HomeScreen() {
                 <X size={14} color={palette.textSecondary} />
               </Pressable>
             </View>
-            <Text style={{ color: palette.textSecondary }} className="text-[11px] leading-4">
-              Use Spend or Notes more? Long-press any tab above or tap ⇄ to move Spend, Notes, and Saves in any order. Your 1st tab opens automatically when SelfSpace starts.
+            <Text style={{ color: palette.textSecondary }} className="text-xs leading-4">
+              Tap the capsule left of Search to switch apps. Long-press any tab or open ⋮ → Reorder Tabs &amp; Startup to customize order.
             </Text>
-            <View className="flex-row items-center flex-wrap gap-1.5">
+            <View className="flex-row items-center flex-wrap gap-2">
               <Pressable
                 onPress={() => {
                   dismissNavTip();
                   setNavEditMode(true);
                 }}
                 style={{ backgroundColor: palette.accent }}
-                className="px-2.5 py-1.5 rounded-lg"
+                className="px-3 py-1.5 rounded-lg"
               >
-                <Text style={{ color: palette.accentFg }} className="text-[11px] font-bold">
+                <Text style={{ color: palette.accentFg }} className="text-xs font-bold">
                   Try Reordering
                 </Text>
               </Pressable>
@@ -863,9 +864,9 @@ export default function HomeScreen() {
                   borderColor: 'rgba(245,158,11,0.55)',
                   borderWidth: 1,
                 }}
-                className="px-2.5 py-1.5 rounded-lg"
+                className="px-3 py-1.5 rounded-lg"
               >
-                <Text style={{ color: isLight ? '#B45309' : '#FBBF24' }} className="text-[11px] font-bold">
+                <Text style={{ color: isLight ? '#B45309' : '#FBBF24' }} className="text-xs font-bold">
                   Put Spend First
                 </Text>
               </Pressable>
@@ -876,9 +877,9 @@ export default function HomeScreen() {
                   borderColor: palette.borderSubtle,
                   borderWidth: 1,
                 }}
-                className="px-2.5 py-1.5 rounded-lg"
+                className="px-3 py-1.5 rounded-lg"
               >
-                <Text style={{ color: palette.textSecondary }} className="text-[11px] font-semibold">
+                <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
                   Got it
                 </Text>
               </Pressable>
@@ -919,7 +920,7 @@ export default function HomeScreen() {
             >
               <Text
                 style={{ color: isLight ? '#00422B' : '#9ED2B5' }}
-                className="text-[11px] font-semibold"
+                className="text-xs font-semibold"
               >
                 All tasks
               </Text>
@@ -958,7 +959,7 @@ export default function HomeScreen() {
                           : '#91C4A8'
                         : palette.textSecondary,
                   }}
-                  className="text-[12px] font-semibold"
+                  className="text-xs font-semibold"
                 >
                   All
                 </Text>
@@ -972,7 +973,7 @@ export default function HomeScreen() {
                         : palette.textMuted,
                     fontVariant: ['tabular-nums'],
                   }}
-                  className="text-[12px] font-semibold"
+                  className="text-xs font-semibold"
                 >
                   {visibleInAllCount}
                 </Text>
@@ -1014,7 +1015,7 @@ export default function HomeScreen() {
                             : '#91C4A8'
                           : palette.textSecondary,
                       }}
-                      className="text-[12px] font-semibold"
+                      className="text-xs font-semibold"
                     >
                       {c.name}
                     </Text>
@@ -1028,7 +1029,7 @@ export default function HomeScreen() {
                           : palette.textMuted,
                         fontVariant: ['tabular-nums'],
                       }}
-                      className="text-[12px] font-semibold"
+                      className="text-xs font-semibold"
                     >
                       {count}
                     </Text>
@@ -1064,7 +1065,7 @@ export default function HomeScreen() {
                             : '#91C4A8'
                           : palette.textSecondary,
                     }}
-                    className="text-[12px] font-semibold"
+                    className="text-xs font-semibold"
                   >
                     General
                   </Text>
@@ -1078,7 +1079,7 @@ export default function HomeScreen() {
                           : palette.textMuted,
                       fontVariant: ['tabular-nums'],
                     }}
-                    className="text-[12px] font-semibold"
+                    className="text-xs font-semibold"
                   >
                     {generalChatCount}
                   </Text>
@@ -1100,7 +1101,7 @@ export default function HomeScreen() {
                 className="flex-row items-center gap-1 px-3 py-1.5 rounded-full"
               >
                 <FolderPlus size={13} color={palette.fgEmerald} />
-                <Text style={{ color: palette.fgEmerald }} className="text-[12px] font-semibold">
+                <Text style={{ color: palette.fgEmerald }} className="text-xs font-semibold">
                   Category
                 </Text>
               </Pressable>
@@ -1134,6 +1135,9 @@ export default function HomeScreen() {
           linkMeta={linkMeta}
           palette={palette}
           isLight={isLight}
+          accent={getHubTabAccent('saves', hubTabColors, isLight)}
+          searchOpen={savesSearchOpen}
+          onCloseSearch={() => setSavesSearchOpen(false)}
           bottomInset={insets.bottom}
           onUpdateLinkMeta={(msgId, next) => setLinkMetaForMessage(msgId, next)}
           onAddFolder={() => {
@@ -1169,11 +1173,15 @@ export default function HomeScreen() {
           customMoneyCategories={customMoneyCategories}
           moneySubcategories={moneySubcategories}
           moneyTags={moneyTags}
+          spendDailyNotes={spendDailyNotes}
           defaultCurrency={defaultCurrency}
           messages={allMessages}
           projects={projects}
           palette={palette}
           isLight={isLight}
+          accent={getHubTabAccent('spend', hubTabColors, isLight)}
+          searchOpen={spendSearchOpen}
+          onCloseSearch={() => setSpendSearchOpen(false)}
           bottomInset={insets.bottom}
           settingsOpen={spendSettingsOpen}
           onCloseSettings={() => setSpendSettingsOpen(false)}
@@ -1184,25 +1192,26 @@ export default function HomeScreen() {
           onSaveCustomCategories={saveCustomMoneyCategories}
           onSaveSubcategories={saveMoneySubcategories}
           onSaveMoneyTags={saveMoneyTags}
+          onSaveSpendDailyNotes={saveSpendDailyNotes}
           onSaveDefaultCurrency={saveDefaultCurrency}
           onScroll={handleListScroll}
           onToast={toast}
         />
       ) : (
-      <View style={{ flex: 1, backgroundColor: palette.bgApp }}>
+      <View style={{ flex: 1, backgroundColor: 'transparent' }}>
         {/* Manage Categories Dropdown */}
         {catDropdownOpen ? (
           <View
             style={{
-              backgroundColor: palette.bgModal,
-              borderColor: palette.borderSubtle,
+              backgroundColor: palette.glassElevated,
+              borderColor: palette.glassBorder,
               borderWidth: 1,
             }}
             className="mx-4 mt-2.5 p-2.5 rounded-2xl gap-1"
           >
             <Text
               style={{ color: palette.textMuted }}
-              className="text-[10px] font-bold uppercase px-2 mb-1"
+              className="text-xs font-bold uppercase px-2 mb-1"
             >
               Manage Categories (tap to edit)
             </Text>
@@ -1226,7 +1235,7 @@ export default function HomeScreen() {
                   </View>
                   <View className="flex-row items-center gap-1.5">
                     {hidden ? (
-                      <Text style={{ color: '#F59E0B' }} className="text-[10px] font-semibold">
+                      <Text style={{ color: '#F59E0B' }} className="text-xs font-semibold">
                         Hidden from All
                       </Text>
                     ) : null}
@@ -1238,45 +1247,115 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* Smart Views Summary Strip */}
-        <View className="flex-row items-center justify-between px-4 pt-3 pb-2">
-          <Text style={{ color: palette.textSecondary }} className="text-[12px] font-medium">
-            {activeProjects.length} active {activeProjects.length === 1 ? 'thread' : 'threads'}
-          </Text>
-
-          <Pressable
-            onPress={() => setSmartMenuOpen((v) => !v)}
-            style={{
-              backgroundColor: smartMenuOpen
-                ? isLight
-                  ? '#B7EBCE'
-                  : '#21523C'
-                : isLight
-                  ? '#E3EAE3'
-                  : '#242C27',
-              borderColor: smartMenuOpen ? palette.fgEmerald : palette.borderSubtle,
-              borderWidth: 1,
-            }}
-            className="flex-row items-center gap-1.5 px-3 py-1 rounded-full"
-          >
-            <Sparkles size={13} color="#F59E0B" />
-            <Text style={{ color: palette.textPrimary }} className="text-[12px] font-semibold">
-              Smart Views
-            </Text>
-            {totalSmart > 0 ? (
-              <Text
-                style={{ color: '#F59E0B', fontVariant: ['tabular-nums'] }}
-                className="text-[12px] font-bold"
-              >
-                {totalSmart}
+        {/* Notes Numbers-First Hero KPI Strip (matches Spend hierarchy) */}
+        <View className="px-4 pt-3 pb-2 gap-2">
+          <View className="flex-row gap-2">
+            <Pressable
+              onPress={() => openSmart('pending')}
+              style={{
+                flex: 1,
+                backgroundColor: isLight ? 'rgba(245,158,11,0.12)' : 'rgba(245,158,11,0.12)',
+                borderColor: 'rgba(245,158,11,0.28)',
+                borderWidth: 1,
+              }}
+              className="rounded-2xl p-2 items-center"
+            >
+              <Text style={{ color: isLight ? '#B45309' : '#FDE68A' }} className="text-xs font-semibold uppercase" numberOfLines={1}>
+                Pending
               </Text>
-            ) : null}
-            <ChevronDown
-              size={14}
-              color={palette.textSecondary}
-              style={{ transform: [{ rotate: smartMenuOpen ? '180deg' : '0deg' }] }}
-            />
-          </Pressable>
+              <Text
+                style={{ color: isLight ? '#B45309' : '#FDE68A', fontVariant: ['tabular-nums'] }}
+                className="text-2xl font-extrabold mt-0.5"
+              >
+                {smartCounts.pending}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => openSmart('reminders')}
+              style={{
+                flex: 1,
+                backgroundColor: isLight ? 'rgba(14,165,233,0.1)' : 'rgba(14,165,233,0.12)',
+                borderColor: 'rgba(14,165,233,0.28)',
+                borderWidth: 1,
+              }}
+              className="rounded-2xl p-2 items-center"
+            >
+              <Text style={{ color: palette.fgSky }} className="text-xs font-semibold uppercase" numberOfLines={1}>
+                Remind
+              </Text>
+              <Text
+                style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
+                className="text-2xl font-extrabold mt-0.5"
+              >
+                {smartCounts.reminders}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedCat('all')}
+              style={{
+                flex: 1,
+                backgroundColor: getHubTabAccent('chats', hubTabColors, isLight).soft,
+                borderColor: getHubTabAccent('chats', hubTabColors, isLight).border,
+                borderWidth: 1,
+              }}
+              className="rounded-2xl p-2 items-center"
+            >
+              <Text
+                style={{ color: getHubTabAccent('chats', hubTabColors, isLight).fg }}
+                className="text-xs font-semibold uppercase"
+                numberOfLines={1}
+              >
+                Threads
+              </Text>
+              <Text
+                style={{
+                  color: getHubTabAccent('chats', hubTabColors, isLight).fg,
+                  fontVariant: ['tabular-nums'],
+                }}
+                className="text-2xl font-extrabold mt-0.5"
+              >
+                {activeProjects.length}
+              </Text>
+            </Pressable>
+          </View>
+          <View className="flex-row gap-2">
+            <Pressable
+              onPress={() => openSmart('starred')}
+              style={{
+                flex: 1,
+                backgroundColor: palette.glassBg,
+                borderColor: palette.glassBorder,
+                borderWidth: 1,
+              }}
+              className="flex-row items-center justify-center gap-1.5 py-1.5 px-3 rounded-full"
+            >
+              <Star size={13} color="#EAB308" />
+              <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
+                Starred
+              </Text>
+              <Text style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
+                {smartCounts.starred}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => openSmart('voice')}
+              style={{
+                flex: 1,
+                backgroundColor: palette.glassBg,
+                borderColor: palette.glassBorder,
+                borderWidth: 1,
+              }}
+              className="flex-row items-center justify-center gap-1.5 py-1.5 px-3 rounded-full"
+            >
+              <Mic size={13} color={palette.fgEmerald} />
+              <Text style={{ color: palette.textSecondary }} className="text-xs font-semibold">
+                Voice
+              </Text>
+              <Text style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }} className="text-xs font-bold">
+                {smartCounts.voice}
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* Smart Views 2x2 Dropdown */}
@@ -1389,31 +1468,14 @@ export default function HomeScreen() {
           }
         />
 
-        {/* WhatsApp-Style Floating Action Button */}
-        <Pressable
+        {/* WhatsApp-Style Floating Action Button (Fabric-safe) */}
+        <FloatingActionButton
           onPress={() => setFabMenuOpen(true)}
           accessibilityLabel="New project or folder"
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 18,
-            bottom: Math.max(insets.bottom, 16) + 14,
-            width: 56,
-            height: 56,
-            borderRadius: 16,
-            backgroundColor: isLight ? '#006C49' : '#10B981',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transform: [{ scale: pressed ? 0.94 : 1 }],
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.32,
-            shadowRadius: 8,
-            elevation: 7,
-            zIndex: 30,
-          })}
-        >
-          <Plus size={26} color={isLight ? '#FFFFFF' : '#003824'} strokeWidth={2.5} />
-        </Pressable>
+          backgroundColor={getHubTabAccent('chats', hubTabColors, isLight).solidBg}
+          iconColor={getHubTabAccent('chats', hubTabColors, isLight).onSolid}
+          bottom={Math.max(insets.bottom, 16) + 14}
+        />
       </View>
       )}
 
@@ -1451,7 +1513,7 @@ export default function HomeScreen() {
                     label: 'Add Folder',
                     subtitle: 'Save reels, shopping links & notes for later',
                     icon: FolderPlus,
-                    iconColor: palette.fgSky,
+                    iconColor: getHubTabAccent('saves', hubTabColors, isLight).fg,
                     onPress: () => {
                       setEditingProj(null);
                       setProjDefaultFolder(true);

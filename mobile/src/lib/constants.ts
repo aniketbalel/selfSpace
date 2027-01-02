@@ -1,5 +1,20 @@
 import type { Sticker, TaskStatus, ThemeMode } from './types';
 
+export const TYPE_SCALE = {
+  display: 24,
+  title: 16,
+  body: 14,
+  caption: 12,
+} as const;
+
+export const SPACE_GRID = {
+  xs: 4,
+  sm: 8,
+  md: 16,
+  lg: 24,
+  xl: 32,
+} as const;
+
 export interface ThemePalette {
   mode: ThemeMode;
   bgApp: string;
@@ -28,6 +43,11 @@ export interface ThemePalette {
   fgViolet: string;
   surfaceElevated: string;
   surfaceHover: string;
+  glassHeader: string;
+  glassBg: string;
+  glassElevated: string;
+  glassBorder: string;
+  glassHighlight: string;
 }
 
 export const DARK_THEME: ThemePalette = {
@@ -58,6 +78,11 @@ export const DARK_THEME: ThemePalette = {
   fgViolet: '#c4b5fd',
   surfaceElevated: 'rgba(14, 21, 17, 0.36)',
   surfaceHover: 'rgba(255, 255, 255, 0.07)',
+  glassHeader: 'rgba(14, 21, 17, 0.78)',
+  glassBg: 'rgba(24, 33, 28, 0.74)',
+  glassElevated: 'rgba(26, 35, 30, 0.92)',
+  glassBorder: 'rgba(221, 228, 221, 0.14)',
+  glassHighlight: 'rgba(255, 255, 255, 0.08)',
 };
 
 export const LIGHT_THEME: ThemePalette = {
@@ -88,6 +113,11 @@ export const LIGHT_THEME: ThemePalette = {
   fgViolet: '#6d28d9',
   surfaceElevated: 'rgba(22, 29, 25, 0.06)',
   surfaceHover: 'rgba(22, 29, 25, 0.07)',
+  glassHeader: 'rgba(244, 251, 244, 0.84)',
+  glassBg: 'rgba(255, 255, 255, 0.82)',
+  glassElevated: 'rgba(255, 255, 255, 0.95)',
+  glassBorder: 'rgba(22, 29, 25, 0.1)',
+  glassHighlight: 'rgba(255, 255, 255, 0.9)',
 };
 
 export function getThemePalette(mode: ThemeMode): ThemePalette {

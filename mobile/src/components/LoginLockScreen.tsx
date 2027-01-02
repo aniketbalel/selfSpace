@@ -97,7 +97,7 @@ export function LoginLockScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bgApp }}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
         <ScrollView
@@ -233,10 +233,10 @@ export function LoginLockScreen() {
               onPress={handleUnlock}
               disabled={busy}
               accessibilityState={{ disabled: busy, busy }}
-              style={({ pressed }) => ({
+              style={{
                 backgroundColor: palette.accent,
-                opacity: busy ? 0.72 : pressed ? 0.88 : 1,
-              })}
+                opacity: busy ? 0.72 : 1,
+              }}
               className="mt-4 py-3.5 rounded-xl items-center justify-center flex-row gap-2"
             >
               {busy ? (

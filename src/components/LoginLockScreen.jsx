@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Cloud, CloudOff, Eye, EyeOff, HelpCircle, Lock, ShieldCheck, Unlock, User } from 'lucide-react';
 import { ThemedConfirmModal } from './MobileSheet.jsx';
 import WhatIsTaskChat from './WhatIsTaskChat.jsx';
+import { getAppLogoSrc, useAppIcon } from '../lib/appIcon.js';
 
 export default function LoginLockScreen({
   authRecord,
@@ -18,6 +19,7 @@ export default function LoginLockScreen({
   const [showHint, setShowHint] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [appIconId] = useAppIcon();
   const [shaking, setShaking] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const passwordInputRef = useRef(null);
@@ -62,9 +64,9 @@ export default function LoginLockScreen({
         >
         <div className="text-center space-y-2">
           <img
-            src="/icon.svg?v=2"
+            src={getAppLogoSrc(appIconId)}
             alt="SelfSpace"
-            className="w-14 h-14 rounded-2xl shadow-md mx-auto"
+            className="w-14 h-14 rounded-2xl shadow-md mx-auto object-cover"
           />
           <h1 className="text-lg font-bold text-[var(--text-primary)]">SelfSpace Locked</h1>
           <p className="text-xs text-[var(--text-secondary)]">

@@ -217,8 +217,22 @@ export interface WallpaperPrefs {
   }>;
   moneySubcategories?: Record<string, string[]>;
   moneyTags?: string[];
+  spendDailyNotes?: Array<{
+    id: string;
+    date: string;
+    title: string;
+    body: string;
+    color?: 'default' | 'emerald' | 'sky' | 'amber' | 'rose';
+    pinned?: boolean;
+    updatedAt: string;
+  }>;
   defaultCurrency?: '₹' | '$' | '€';
   hubTabOrder?: Array<'chats' | 'saves' | 'spend'>;
+  hubTabColors?: {
+    chats: 'emerald' | 'purple' | 'sky' | 'amber' | 'rose' | 'teal';
+    saves: 'emerald' | 'purple' | 'sky' | 'amber' | 'rose' | 'teal';
+    spend: 'emerald' | 'purple' | 'sky' | 'amber' | 'rose' | 'teal';
+  };
   defaultHubTab?: 'auto' | 'chats' | 'saves' | 'spend';
   updatedAt: string;
 }

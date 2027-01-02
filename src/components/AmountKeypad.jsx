@@ -89,7 +89,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
       ['7', '8', '9', '×'],
       ['4', '5', '6', '-'],
       ['1', '2', '3', '+'],
-      ['00', '0', '.', '='],
+      ['.', '0', '00', '='],
     ];
     return (
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-header)] p-2.5 space-y-2 select-none">
@@ -172,7 +172,7 @@ export default function AmountKeypad({ value, currency = '₹', onChange, onDone
       <div className="grid grid-cols-4 gap-1.5">
         {/* Left 3x4 numeric pad */}
         <div className="col-span-3 grid grid-cols-3 gap-1.5">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '.', '00'].map((k) => (
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '00'].map((k) => (
             <button
               key={k}
               type="button"

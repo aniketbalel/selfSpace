@@ -96,10 +96,10 @@ export default function MessageCard({
 
   const bubbleBg =
     message.status === 'done'
-      ? 'bg-[var(--bg-bubble-done)]'
+      ? 'bg-[var(--bg-bubble-done)]/85 backdrop-blur-md'
       : message.status === 'due' || overdue || remindDue
-        ? 'bg-[var(--bg-bubble-due)]'
-        : 'bg-[var(--bg-bubble)]';
+        ? 'bg-[var(--bg-bubble-due)]/88 backdrop-blur-md'
+        : 'glass-bubble';
 
   const handleQuickDone = () => {
     if (isQueuedOffline) return;
@@ -202,14 +202,14 @@ export default function MessageCard({
     >
       {/* Main Chat / Voice Card Bubble */}
       <div
-        className={`relative max-w-full sm:max-w-[78%] lg:max-w-[68%] xl:max-w-[62%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 border border-[var(--border-subtle)] shadow-sm ${bubbleBg}`}
+        className={`relative max-w-full sm:max-w-[78%] lg:max-w-[68%] xl:max-w-[62%] rounded-2xl rounded-tl-sm px-4 py-3 border border-[var(--glass-border)] shadow-sm ${bubbleBg}`}
       >
         {/* Optional Project Origin Chip (Smart Views & Search) */}
         {showProjectBadge && message.project_name && (
           <button
             type="button"
             onClick={() => onJumpToProject?.(message.project_id, message.id)}
-            className="mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer"
+            className="mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer"
           >
             <span>{message.project_icon || '📁'}</span>
             <span>{message.project_name}</span>
@@ -224,7 +224,7 @@ export default function MessageCard({
             onClick={() => onJumpToMessage?.(message.reply_to.id)}
             className="w-full text-left mb-2 px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border-l-3 border-emerald-500 text-xs hover:bg-[var(--surface-hover)] transition cursor-pointer"
           >
-            <div className="font-semibold text-[var(--fg-emerald)] text-[11px]">
+            <div className="font-semibold text-[var(--fg-emerald)] text-xs">
               {message.reply_to.type === 'voice'
                 ? `Voice note (${formatDurationMs(message.reply_to.duration_ms)})`
                 : 'Replying to task'}
@@ -268,7 +268,7 @@ export default function MessageCard({
                     onError={() => setImgFailed(true)}
                     className="w-full max-h-72 object-cover transition-transform duration-200 group-hover/img:scale-[1.02]"
                   />
-                  <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/65 backdrop-blur-sm text-white text-[10px] font-medium opacity-0 group-hover/img:opacity-100 transition">
+                  <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/65 backdrop-blur-sm text-white text-xs font-medium opacity-0 group-hover/img:opacity-100 transition">
                     <ZoomIn className="w-3 h-3" />
                     Preview
                   </span>
@@ -384,7 +384,7 @@ export default function MessageCard({
           <>
             {message.content ? (
               <p
-                className={`text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
+                className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${
                   message.type === 'voice' ? 'mt-1.5' : ''
                 } ${!isFolder && isDone ? 'line-through opacity-75' : ''}`}
               >
@@ -398,7 +398,7 @@ export default function MessageCard({
                     setDraftContent('');
                     setEditing(true);
                   }}
-                  className="mt-1 inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-emerald-400 cursor-pointer"
+                  className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-emerald-400 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   Add text note
@@ -483,7 +483,7 @@ export default function MessageCard({
         )}
 
         {/* Footer Metadata + Hover/Mobile Actions Trigger */}
-        <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-[var(--text-secondary)]">
+        <div className="mt-2 flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5 flex-wrap">
             {message.remind_at && (
               <span
@@ -526,7 +526,7 @@ export default function MessageCard({
             {message.__pending ? (
               <span
                 title={message.__pendingLabel || 'Saving...'}
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--fg-amber)]"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--fg-amber)]"
               >
                 <Clock className="w-3 h-3 animate-spin" />
                 <span>{message.__pendingLabel || 'Saving...'}</span>
@@ -534,13 +534,13 @@ export default function MessageCard({
             ) : message.__queuedOffline ? (
               <span
                 title="Saved temporarily offline — will auto-sync to Cloud when internet returns"
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--fg-sky)]"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--fg-sky)]"
               >
                 <Clock className="w-3 h-3" />
                 <span>Offline · Auto-sync</span>
               </span>
             ) : message.__failed ? (
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[var(--fg-rose)]">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--fg-rose)]">
                 <AlertCircle className="w-3 h-3" />
                 <span>Failed</span>
                 {onRetrySend && (
@@ -721,7 +721,7 @@ export default function MessageCard({
                             ensureNativeNotificationPermission().catch(() => {});
                           }
                         }}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium cursor-pointer ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-xs font-medium cursor-pointer ${
                           active
                             ? 'bg-amber-500/25 border-amber-500/50 text-[var(--fg-amber)] font-semibold'
                             : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'

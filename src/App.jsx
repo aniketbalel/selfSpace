@@ -84,10 +84,13 @@ import {
   subscribeNativeShare,
 } from './lib/shareTarget.js';
 import {
+  getHubTabAccent,
   normalizeDefaultHubTab,
+  normalizeHubTabColors,
   normalizeHubTabOrder,
   resolveStartupHubTab,
 } from './lib/superFeatures.js';
+import { applyWebFavicon, getStoredAppIcon } from './lib/appIcon.js';
 
 const CloudSyncModal = lazy(() => import('./components/CloudSyncModal.jsx'));
 const ShareTargetModal = lazy(() => import('./components/ShareTargetModal.jsx'));
@@ -225,6 +228,10 @@ export default function App() {
       revokeBlobUrl(u);
     }
     outboxObjectUrlsRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    applyWebFavicon(getStoredAppIcon());
   }, []);
 
   useEffect(() => {
@@ -848,6 +855,17 @@ export default function App() {
     [handleSaveWallpaperPrefs]
   );
 
+  const handleSaveSpendDailyNotes = useCallback(
+    (nextNotes) => {
+      handleSaveWallpaperPrefs({
+        ...wallpaperPrefsRef.current,
+        spendDailyNotes: nextNotes,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    },
+    [handleSaveWallpaperPrefs]
+  );
+
   const handleSaveDefaultCurrency = useCallback(
     (nextCur) => {
       handleSaveWallpaperPrefs({
@@ -870,6 +888,7 @@ export default function App() {
       handleSaveWallpaperPrefs({
         ...cur,
         ...(patch?.hubTabOrder ? { hubTabOrder: normalizeHubTabOrder(patch.hubTabOrder) } : {}),
+        ...(patch?.hubTabColors ? { hubTabColors: normalizeHubTabColors(patch.hubTabColors) } : {}),
         ...(patch?.defaultHubTab ? { defaultHubTab: normalizeDefaultHubTab(patch.defaultHubTab) } : {}),
         updatedAt: new Date().toISOString(),
       }).catch(() => {});
@@ -2326,6 +2345,7 @@ export default function App() {
       customMoneyCategories: wp.customMoneyCategories || [],
       moneySubcategories: wp.moneySubcategories || {},
       moneyTags: wp.moneyTags || [],
+      spendDailyNotes: wp.spendDailyNotes || [],
       defaultCurrency: wp.defaultCurrency || '₹',
       customStickers: stickers.filter((s) => !s.is_builtin),
     };
@@ -2393,6 +2413,7 @@ export default function App() {
             ? sp.moneySubcategories
             : wp.moneySubcategories,
         moneyTags: Array.isArray(sp.moneyTags) ? sp.moneyTags : wp.moneyTags,
+        spendDailyNotes: Array.isArray(sp.spendDailyNotes) ? sp.spendDailyNotes : wp.spendDailyNotes,
         defaultCurrency: sp.defaultCurrency || wp.defaultCurrency || '₹',
       });
     }
@@ -2515,8 +2536,14 @@ export default function App() {
     );
   }
 
+  const activeHubAccent = getHubTabAccent(hubMode, wallpaperPrefs.hubTabColors, theme === 'light');
+
   return (
-    <div className="h-[var(--vvh,100dvh)] w-full flex flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div
+      style={{ '--ambient-color': activeHubAccent.dot }}
+      className="relative h-[var(--vvh,100dvh)] w-full flex flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]"
+    >
+      <div className="ambient-canvas" aria-hidden="true" />
       {splashVisible && <LaunchSplash exiting={splashExiting} stillLoading={false} />}
       <ReminderBanner
         reminders={dueReminders}
@@ -2526,7 +2553,7 @@ export default function App() {
         onDismiss={handleDismissReminder}
       />
 
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
         <div
           className={`${mobileShowChat && hubMode === 'chats' ? 'hidden md:flex' : 'flex'} ${
             hubMode === 'chats' ? 'w-full md:w-auto' : 'w-full'
@@ -2536,6 +2563,7 @@ export default function App() {
             hubMode={hubMode}
             onChangeHubMode={handleChangeHubMode}
             hubTabOrder={wallpaperPrefs.hubTabOrder}
+            hubTabColors={wallpaperPrefs.hubTabColors}
             defaultHubTab={wallpaperPrefs.defaultHubTab}
             onSaveHubNavPrefs={handleSaveHubNavPrefs}
             isCloudConnected={isCloudConnected}
@@ -2553,6 +2581,7 @@ export default function App() {
             customMoneyCategories={wallpaperPrefs.customMoneyCategories || []}
             moneySubcategories={wallpaperPrefs.moneySubcategories || {}}
             moneyTags={wallpaperPrefs.moneyTags || []}
+            spendDailyNotes={wallpaperPrefs.spendDailyNotes || []}
             defaultCurrency={wallpaperPrefs.defaultCurrency || '₹'}
             onUpdateLinkMeta={handleUpdateLinkMeta}
             onSaveExpenses={handleSaveExpenses}
@@ -2561,6 +2590,7 @@ export default function App() {
             onSaveCustomMoneyCategories={handleSaveCustomMoneyCategories}
             onSaveMoneySubcategories={handleSaveMoneySubcategories}
             onSaveMoneyTags={handleSaveMoneyTags}
+            onSaveSpendDailyNotes={handleSaveSpendDailyNotes}
             onSaveDefaultCurrency={handleSaveDefaultCurrency}
             onQuickSaveToFolder={async (folderId, text) => {
               const saved = await manager.getStore().createMessage(folderId, {
@@ -2751,14 +2781,21 @@ export default function App() {
         />
       )}
 
-      {showSearchModal && (
-        <GlobalSearchModal
-          projects={activeProjects}
-          onSearch={(q) => manager.getStore().getSmartMessages('search', q)}
-          onJumpToProject={(projectId, msgId) => handleSelectProject(projectId, msgId)}
-          onClose={() => setShowSearchModal(false)}
-        />
-      )}
+      {showSearchModal && (() => {
+        const folderSet = new Set(wallpaperPrefs.folderProjectIds || []);
+        const noteOnlyProjects = activeProjects.filter((p) => !folderSet.has(p.id));
+        return (
+          <GlobalSearchModal
+            projects={noteOnlyProjects}
+            onSearch={async (q) => {
+              const rows = await manager.getStore().getSmartMessages('search', q);
+              return (rows || []).filter((m) => !folderSet.has(m.project_id));
+            }}
+            onJumpToProject={(projectId, msgId) => handleSelectProject(projectId, msgId)}
+            onClose={() => setShowSearchModal(false)}
+          />
+        );
+      })()}
 
       {cloudModal.open && (
         <Suspense fallback={null}>
@@ -2783,6 +2820,7 @@ export default function App() {
           authRecord={authRecord}
           theme={theme}
           hubTabOrder={wallpaperPrefs.hubTabOrder}
+          hubTabColors={wallpaperPrefs.hubTabColors}
           defaultHubTab={wallpaperPrefs.defaultHubTab}
           onSaveHubNavPrefs={handleSaveHubNavPrefs}
           defaultCurrency={wallpaperPrefs.defaultCurrency || '₹'}

@@ -243,13 +243,13 @@ export default function ChatPane({
     : FILTER_CHIPS;
 
   return (
-    <section className="flex-1 h-full flex flex-col min-w-0 relative bg-[var(--bg-chat)]">
+    <section className="flex-1 h-full flex flex-col min-w-0 relative bg-transparent">
       <header
         style={{
           borderTop: `3px solid ${accentColor}`,
           borderBottomColor: `${accentColor}44`,
         }}
-        className="px-3 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--bg-header)] border-b flex items-center justify-between gap-2"
+        className="px-3 sm:px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 glass-header border-b flex items-center justify-between gap-2 relative z-20"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
@@ -287,20 +287,20 @@ export default function ChatPane({
                   {project.name}
                 </h2>
                 {projectCategory && (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--surface-elevated)] text-[11px] text-[var(--text-secondary)]">
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--surface-elevated)] text-xs text-[var(--text-secondary)]">
                     <span>{projectCategory.icon}</span>
                     <span>{projectCategory.name}</span>
                   </span>
                 )}
                 {isFolder ? (
-                  <span className="shrink-0 px-2 py-0.5 rounded-md bg-sky-500/15 text-[var(--fg-sky)] text-[11px] font-semibold tabular-nums">
+                  <span className="shrink-0 px-2 py-0.5 rounded-md bg-purple-500/15 text-[var(--fg-violet)] text-xs font-semibold tabular-nums">
                     {savedCount} Saved
                   </span>
                 ) : (
                   project.total_tasks > 0 && (
                     <span
                       style={{ backgroundColor: `${accentColor}24`, color: accentColor }}
-                      className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums"
+                      className="shrink-0 px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums"
                     >
                       {project.done_count}/{project.total_tasks} Done
                     </span>
@@ -501,7 +501,7 @@ export default function ChatPane({
       )}
 
       {/* Filter Chips & Optional In-Chat Search */}
-      <div className="px-3 py-2 bg-[var(--bg-header)]/65 border-b border-[var(--border-subtle)] space-y-2">
+      <div className="px-4 py-2 glass-header border-b border-[var(--glass-border)] space-y-2 relative z-10">
         {showSearchBar && (
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border border-[var(--border-subtle)]">
             <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
@@ -600,7 +600,7 @@ export default function ChatPane({
       )}
 
       {/* WhatsApp-Style Chat Stream */}
-      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-chat)]">
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent">
         <ChatWallpaperLayer prefs={wallpaperPrefs} theme={theme} />
         <div
           ref={scrollContainerRef}
@@ -647,7 +647,7 @@ export default function ChatPane({
               <div key={msg.id} className="space-y-3">
                 {showDivider && (
                   <div className="flex justify-center my-2">
-                    <span className="px-3 py-1 rounded-md text-[11px] font-medium bg-[var(--bg-header)]/95 border border-[var(--border-subtle)] text-[var(--text-secondary)] shadow-xs">
+                    <span className="px-3 py-1 rounded-full text-xs font-medium glass-card text-[var(--text-secondary)]">
                       {formatDateDivider(msg.created_at)}
                     </span>
                   </div>

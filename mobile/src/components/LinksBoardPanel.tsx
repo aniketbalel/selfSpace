@@ -20,7 +20,9 @@ import {
   MoreHorizontal,
   Plus,
   RotateCcw,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react-native';
 import type { ThemePalette } from '../lib/constants';
 import { isImageAttachment } from '../lib/helpers';
@@ -30,12 +32,15 @@ import {
   classifyUrl,
   extractFirstUrl,
   getCachedLinkPreviewSync,
+  getHubTabAccent,
   warmLinkPreviewCache,
+  type HubAccentResolved,
   type LinkMeta,
 } from '../lib/superFeatures';
 import type { Message, Project } from '../lib/types';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { ThemedConfirmModal } from './ThemedSheet';
+import { FloatingActionButton } from './FloatingActionButton';
 
 function formatShortLinkLabel(rawUrl: string, domain: string): string {
   const cached = getCachedLinkPreviewSync(rawUrl);
@@ -68,6 +73,9 @@ interface LinksBoardPanelProps {
   linkMeta: Record<string, LinkMeta>;
   palette: ThemePalette;
   isLight: boolean;
+  accent?: HubAccentResolved;
+  searchOpen?: boolean;
+  onCloseSearch?: () => void;
   bottomInset: number;
   onUpdateLinkMeta: (messageId: string, meta: LinkMeta) => void;
   onAddFolder: () => void;
@@ -86,6 +94,9 @@ export function LinksBoardPanel({
   linkMeta,
   palette,
   isLight,
+  accent: accentProp,
+  searchOpen = false,
+  onCloseSearch,
   bottomInset,
   onUpdateLinkMeta,
   onAddFolder,
@@ -96,9 +107,11 @@ export function LinksBoardPanel({
   onOpenProject,
   onScroll,
 }: LinksBoardPanelProps) {
+  const savesAccent = accentProp || getHubTabAccent('saves', undefined, isLight);
   // null = Folder overview, '__all__' = All Saved items, <folderId> = inside that folder
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>('all');
+  const [savesQuery, setSavesQuery] = useState('');
   const [quickInput, setQuickInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -199,17 +212,35 @@ export function LinksBoardPanel({
     return map;
   }, [folders, messages]);
 
+  const normalizedQuery = savesQuery.trim().toLowerCase();
+
   const filtered = useMemo(() => {
-    if (filter === 'all') return savedItems;
-    if (filter === 'notes') return savedItems.filter((x) => !x.url);
-    if (filter === 'shopping') {
-      return savedItems.filter((x) => x.site === 'amazon' || x.site === 'flipkart' || x.site === 'shopping');
+    let list = savedItems;
+    if (filter === 'notes') list = list.filter((x) => !x.url);
+    else if (filter === 'shopping') {
+      list = list.filter((x) => x.site === 'amazon' || x.site === 'flipkart' || x.site === 'shopping');
+    } else if (filter === 'youtube' || filter === 'instagram') {
+      list = list.filter((x) => x.site === filter);
+    } else if (filter !== 'all') {
+      list = list.filter((x) => x.tag === filter);
     }
-    if (filter === 'youtube' || filter === 'instagram') {
-      return savedItems.filter((x) => x.site === filter);
+    if (normalizedQuery) {
+      list = list.filter((x) => {
+        const hay = `${x.msg.content || ''} ${x.url || ''} ${x.folderName || ''} ${x.msg.attachment_name || ''} ${x.tag || ''}`.toLowerCase();
+        return hay.includes(normalizedQuery);
+      });
     }
-    return savedItems.filter((x) => x.tag === filter);
-  }, [savedItems, filter]);
+    return list;
+  }, [savedItems, filter, normalizedQuery]);
+
+  const filteredFolders = useMemo(() => {
+    if (!normalizedQuery) return folders;
+    return folders.filter((f) => {
+      if ((f.name || '').toLowerCase().includes(normalizedQuery)) return true;
+      const items = folderItemsMap.get(f.id) || [];
+      return items.some((m) => String(m.content || '').toLowerCase().includes(normalizedQuery));
+    });
+  }, [folders, folderItemsMap, normalizedQuery]);
 
   async function handleQuickSaveSubmit() {
     const text = quickInput.trim();
@@ -235,7 +266,7 @@ export function LinksBoardPanel({
   // ---- Folder Overview with Live Content Previews ----
   if (!activeFolderId) {
     return (
-      <View style={{ flex: 1, backgroundColor: palette.bgApp }} key={`saves-overview-${cacheWarmTick}`}>
+      <View style={{ flex: 1, backgroundColor: 'transparent' }} key={`saves-overview-${cacheWarmTick}`}>
         <ScrollView
           onScroll={onScroll}
           scrollEventThrottle={16}
@@ -243,32 +274,126 @@ export function LinksBoardPanel({
             paddingHorizontal: 16,
             paddingTop: 12,
             paddingBottom: Math.max(bottomInset, 16) + 84,
-            gap: 12,
+            gap: 16,
           }}
         >
+          {/* Scoped Saves-only Search bar */}
+          {searchOpen || savesQuery ? (
+            <View
+              style={{
+                backgroundColor: palette.bgInputField,
+                borderColor: savesAccent.border,
+                borderWidth: 1,
+                borderRadius: 12,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <Search size={14} color={savesAccent.fg} />
+              <TextInput
+                value={savesQuery}
+                onChangeText={setSavesQuery}
+                placeholder="Search Saves folders & links…"
+                placeholderTextColor={palette.textMuted}
+                autoFocus={searchOpen}
+                style={{ color: palette.textPrimary, flex: 1, fontSize: 12.5, paddingVertical: 2 }}
+              />
+              <Pressable
+                onPress={() => {
+                  setSavesQuery('');
+                  onCloseSearch?.();
+                }}
+                hitSlop={8}
+              >
+                <X size={14} color={palette.textMuted} />
+              </Pressable>
+            </View>
+          ) : null}
+
           {/* Header strip */}
           <View className="flex-row items-center justify-between gap-2">
             <View className="flex-1 min-w-0">
-              <Text style={{ color: palette.textPrimary }} className="text-[16px] font-bold">
+              <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
                 Saved Folders
-              </Text>
-              <Text style={{ color: palette.textMuted }} className="text-[11px]" numberOfLines={1}>
-                {folders.length} {folders.length === 1 ? 'folder' : 'folders'} · {allSavedStats.links} links · {allSavedStats.notes} notes
               </Text>
             </View>
             <Pressable
               onPress={onAddFolder}
-              style={{ backgroundColor: isLight ? '#0284C7' : '#38BDF8' }}
+              style={{ backgroundColor: savesAccent.solidBg }}
               className="flex-row items-center gap-1.5 px-3 py-2 rounded-full"
             >
-              <FolderPlus size={14} color={isLight ? '#fff' : '#082F49'} strokeWidth={2.5} />
+              <FolderPlus size={14} color={savesAccent.onSolid} strokeWidth={2.5} />
               <Text
-                style={{ color: isLight ? '#fff' : '#082F49' }}
-                className="text-[12px] font-bold"
+                style={{ color: savesAccent.onSolid }}
+                className="text-xs font-bold"
               >
                 Add Folder
               </Text>
             </Pressable>
+          </View>
+
+          {/* Saves Numbers-First Hero KPI Strip (matches Spend & Notes!) */}
+          <View className="flex-row gap-2">
+            <View
+              style={{
+                flex: 1,
+                backgroundColor: savesAccent.soft,
+                borderColor: savesAccent.border,
+                borderWidth: 1,
+              }}
+              className="rounded-2xl p-2 items-center"
+            >
+              <Text style={{ color: savesAccent.fg }} className="text-xs font-semibold uppercase" numberOfLines={1}>
+                Folders
+              </Text>
+              <Text
+                style={{ color: savesAccent.fg, fontVariant: ['tabular-nums'] }}
+                className="text-2xl font-extrabold mt-0.5"
+              >
+                {folders.length}
+              </Text>
+            </View>
+            <View
+              style={{
+                flex: 1,
+                backgroundColor: isLight ? 'rgba(14,165,233,0.1)' : 'rgba(14,165,233,0.12)',
+                borderColor: 'rgba(14,165,233,0.28)',
+                borderWidth: 1,
+              }}
+              className="rounded-2xl p-2 items-center"
+            >
+              <Text style={{ color: palette.fgSky }} className="text-xs font-semibold uppercase" numberOfLines={1}>
+                Links
+              </Text>
+              <Text
+                style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
+                className="text-2xl font-extrabold mt-0.5"
+              >
+                {allSavedStats.links}
+              </Text>
+            </View>
+            <View
+              style={{
+                flex: 1,
+                backgroundColor: palette.glassBg,
+                borderColor: palette.glassBorder,
+                borderWidth: 1,
+              }}
+              className="rounded-2xl p-2 items-center"
+            >
+              <Text style={{ color: palette.textMuted }} className="text-xs font-semibold uppercase" numberOfLines={1}>
+                Notes
+              </Text>
+              <Text
+                style={{ color: palette.textPrimary, fontVariant: ['tabular-nums'] }}
+                className="text-2xl font-extrabold mt-0.5"
+              >
+                {allSavedStats.notes}
+              </Text>
+            </View>
           </View>
 
           {/* All Saved Banner */}
@@ -277,37 +402,37 @@ export function LinksBoardPanel({
               setFilter('all');
               setActiveFolderId('__all__');
             }}
-            style={({ pressed }) => ({
-              backgroundColor: pressed ? palette.bgHover : isLight ? '#FFFFFF' : '#1A211D',
-              borderColor: palette.borderSubtle,
+            style={{
+              backgroundColor: palette.glassBg,
+              borderColor: palette.glassBorder,
               borderWidth: 1,
-            })}
-            className="rounded-2xl p-3.5 flex-row items-center justify-between"
+            }}
+            className="rounded-2xl p-4 flex-row items-center justify-between"
           >
             <View className="flex-row items-center gap-3 flex-1 min-w-0">
               <View
-                style={{ backgroundColor: isLight ? 'rgba(2,132,199,0.14)' : 'rgba(56,189,248,0.18)' }}
+                style={{ backgroundColor: savesAccent.soft }}
                 className="w-11 h-11 rounded-2xl items-center justify-center shrink-0"
               >
-                <Bookmark size={20} color={palette.fgSky} />
+                <Bookmark size={20} color={savesAccent.fg} />
               </View>
               <View className="flex-1 min-w-0">
-                <Text style={{ color: palette.textPrimary }} className="text-[15px] font-bold">
+                <Text style={{ color: palette.textPrimary }} className="text-base font-bold">
                   All Saved
                 </Text>
-                <Text style={{ color: palette.textMuted }} className="text-[11px]" numberOfLines={1}>
-                  {allSavedStats.links} links &amp; {allSavedStats.notes} notes across all folders
+                <Text style={{ color: palette.textMuted }} className="text-xs" numberOfLines={1}>
+                  {allSavedStats.links} {allSavedStats.links === 1 ? 'link' : 'links'} &amp; {allSavedStats.notes} {allSavedStats.notes === 1 ? 'note' : 'notes'} across all folders
                 </Text>
               </View>
             </View>
             <View className="flex-row items-center gap-1.5 shrink-0">
               <View
-                style={{ backgroundColor: isLight ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.18)' }}
+                style={{ backgroundColor: savesAccent.soft }}
                 className="px-2.5 py-1 rounded-full"
               >
                 <Text
-                  style={{ color: palette.fgSky, fontVariant: ['tabular-nums'] }}
-                  className="text-[12px] font-bold"
+                  style={{ color: savesAccent.fg, fontVariant: ['tabular-nums'] }}
+                  className="text-xs font-bold"
                 >
                   {allSavedStats.total}
                 </Text>
@@ -337,14 +462,14 @@ export function LinksBoardPanel({
             </View>
           ) : (
             <View className="gap-3">
-              {folders.map((folder) => {
+              {filteredFolders.map((folder) => {
                 const items = folderItemsMap.get(folder.id) || [];
                 const count = items.length || folder.message_count || folder.total_tasks || 0;
                 const linkCount = items.filter((m) => Boolean(extractFirstUrl(m.content || ''))).length;
                 const noteCount = Math.max(0, items.length - linkCount);
                 const previewItems = items.slice(0, 3);
                 const extraCount = Math.max(0, items.length - previewItems.length);
-                const accent = folder.color || '#0ea5e9';
+                const accent = folder.color || savesAccent.dot;
                 return (
                   <Pressable
                     key={folder.id}
@@ -353,16 +478,16 @@ export function LinksBoardPanel({
                       setActiveFolderId(folder.id);
                     }}
                     onLongPress={() => onEditFolder(folder)}
-                    style={({ pressed }) => ({
-                      backgroundColor: pressed ? palette.bgHover : isLight ? '#FFFFFF' : '#1A211D',
+                    style={{
+                      backgroundColor: palette.glassBg,
                       borderColor: `${accent}52`,
                       borderWidth: 1,
-                    })}
+                    }}
                     className="rounded-2xl overflow-hidden"
                   >
                     {/* Folder Header */}
-                    <View className="px-3.5 py-3 flex-row items-center justify-between gap-2.5">
-                      <View className="flex-row items-center gap-3 flex-1 min-w-0">
+                    <View className="p-4 flex-row items-center justify-between gap-2">
+                      <View className="flex-row items-center gap-2 flex-1 min-w-0">
                         <View
                           style={{ backgroundColor: `${accent}24` }}
                           className="w-11 h-11 rounded-2xl items-center justify-center shrink-0"
@@ -372,14 +497,14 @@ export function LinksBoardPanel({
                         <View className="flex-1 min-w-0">
                           <Text
                             style={{ color: palette.textPrimary }}
-                            className="text-[15px] font-bold"
+                            className="text-base font-bold"
                             numberOfLines={1}
                           >
                             {folder.name}
                           </Text>
                           <Text
                             style={{ color: palette.textMuted, fontVariant: ['tabular-nums'] }}
-                            className="text-[11px] mt-0.5"
+                            className="text-xs mt-0.5"
                             numberOfLines={1}
                           >
                             {count === 0
@@ -407,14 +532,14 @@ export function LinksBoardPanel({
                     {/* Preview of Items Inside Folder */}
                     <View
                       style={{
-                        borderTopColor: palette.borderSubtle,
+                        borderTopColor: palette.glassBorder,
                         borderTopWidth: 1,
-                        backgroundColor: isLight ? '#F4F8F4' : '#141B17',
+                        backgroundColor: palette.glassElevated,
                       }}
-                      className="px-3.5 py-2.5 gap-2"
+                      className="px-4 py-2 gap-2"
                     >
                       {previewItems.length === 0 ? (
-                        <Text style={{ color: palette.textMuted }} className="text-[11px] italic">
+                        <Text style={{ color: palette.textMuted }} className="text-xs italic">
                           Tap to save a link, reel, or note inside
                         </Text>
                       ) : (
@@ -448,7 +573,7 @@ export function LinksBoardPanel({
                                   <View className="flex-1 min-w-0">
                                     <Text
                                       style={{ color: palette.textPrimary }}
-                                      className="text-[12px] font-semibold"
+                                      className="text-xs font-semibold"
                                       numberOfLines={1}
                                     >
                                       {labelText}
@@ -456,7 +581,7 @@ export function LinksBoardPanel({
                                     <View className="flex-row items-center gap-1.5 mt-0.5 flex-wrap">
                                       <Text
                                         style={{ color: info.badgeColor }}
-                                        className="text-[10px] font-bold uppercase"
+                                        className="text-xs font-bold uppercase"
                                       >
                                         {info.label}
                                       </Text>
@@ -467,7 +592,7 @@ export function LinksBoardPanel({
                                         >
                                           <Text
                                             style={{ color: tagObj.color }}
-                                            className="text-[9px] font-bold"
+                                            className="text-xs font-bold"
                                           >
                                             {tagObj.label}
                                           </Text>
@@ -476,7 +601,7 @@ export function LinksBoardPanel({
                                       {meta?.price ? (
                                         <Text
                                           style={{ color: palette.textSecondary, fontVariant: ['tabular-nums'] }}
-                                          className="text-[10px] font-semibold"
+                                          className="text-xs font-semibold"
                                         >
                                           {meta.price}
                                         </Text>
@@ -509,12 +634,12 @@ export function LinksBoardPanel({
                                 <View className="flex-1 min-w-0">
                                   <Text
                                     style={{ color: palette.textPrimary }}
-                                    className="text-[12px] font-medium"
+                                    className="text-xs font-medium"
                                     numberOfLines={1}
                                   >
                                     {m.content || m.attachment_name || 'Saved photo'}
                                   </Text>
-                                  <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                                  <Text style={{ color: palette.textMuted }} className="text-xs">
                                     {isImg ? 'Saved photo' : m.type === 'file' ? 'Attachment' : 'Note'}
                                   </Text>
                                 </View>
@@ -522,7 +647,7 @@ export function LinksBoardPanel({
                             );
                           })}
                           {extraCount > 0 ? (
-                            <Text style={{ color: palette.fgSky }} className="text-[11px] font-semibold pt-0.5">
+                            <Text style={{ color: palette.fgSky }} className="text-xs font-semibold pt-0.5">
                               +{extraCount} more inside →
                             </Text>
                           ) : null}
@@ -586,7 +711,7 @@ export function LinksBoardPanel({
                           className="flex-row items-center gap-1 px-2.5 py-1 rounded-full"
                         >
                           <RotateCcw size={12} color={palette.fgSky} />
-                          <Text style={{ color: palette.fgSky }} className="text-[11px] font-bold">
+                          <Text style={{ color: palette.fgSky }} className="text-xs font-bold">
                             Restore
                           </Text>
                         </Pressable>
@@ -598,31 +723,14 @@ export function LinksBoardPanel({
           ) : null}
         </ScrollView>
 
-        {/* Sky-Blue Floating Action Button: New Save Folder */}
-        <Pressable
+        {/* Dynamic Accent Floating Action Button: New Save Folder (Fabric-safe) */}
+        <FloatingActionButton
           onPress={onAddFolder}
           accessibilityLabel="New save folder"
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 18,
-            bottom: Math.max(bottomInset, 16) + 14,
-            width: 56,
-            height: 56,
-            borderRadius: 16,
-            backgroundColor: '#0284c7',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transform: [{ scale: pressed ? 0.94 : 1 }],
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 8,
-            elevation: 7,
-            zIndex: 30,
-          })}
-        >
-          <Plus size={26} color="#FFFFFF" strokeWidth={2.5} />
-        </Pressable>
+          backgroundColor={savesAccent.solidBg}
+          iconColor={savesAccent.onSolid}
+          bottom={Math.max(bottomInset, 16) + 14}
+        />
       </View>
     );
   }
@@ -638,15 +746,15 @@ export function LinksBoardPanel({
   ];
 
   return (
-    <View style={{ flex: 1, backgroundColor: palette.bgApp }}>
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
       {/* Folder Sub-Header */}
       <View
         style={{
-          backgroundColor: palette.bgHeader,
-          borderBottomColor: palette.borderSubtle,
+          backgroundColor: palette.glassHeader,
+          borderBottomColor: palette.glassBorder,
           borderBottomWidth: 1,
         }}
-        className="px-3 pt-2 pb-2 gap-2"
+        className="px-4 pt-2 pb-2 gap-2"
       >
         <View className="flex-row items-center justify-between gap-2">
           <Pressable
@@ -657,7 +765,7 @@ export function LinksBoardPanel({
             <Text className="text-base">{activeFolder ? activeFolder.icon || '🔖' : '🗂️'}</Text>
             <Text
               style={{ color: palette.textPrimary }}
-              className="text-[15px] font-bold flex-1"
+              className="text-base font-bold flex-1"
               numberOfLines={1}
             >
               {activeFolder ? activeFolder.name : 'All Saved'}
@@ -705,20 +813,20 @@ export function LinksBoardPanel({
                 disabled={saving || !quickInput.trim()}
                 accessibilityLabel={saving ? 'Saving item' : 'Save item'}
                 style={{
-                  backgroundColor: isLight ? '#0284C7' : '#38BDF8',
+                  backgroundColor: savesAccent.solidBg,
                   opacity: saving || !quickInput.trim() ? 0.72 : 1,
                 }}
                 className="w-9 h-9 rounded-full items-center justify-center"
               >
                 {saving ? (
-                  <ActivityIndicator size="small" color={isLight ? '#fff' : '#082F49'} />
+                  <ActivityIndicator size="small" color={savesAccent.onSolid} />
                 ) : (
-                  <Plus size={15} color={isLight ? '#fff' : '#082F49'} strokeWidth={2.5} />
+                  <Plus size={15} color={savesAccent.onSolid} strokeWidth={2.5} />
                 )}
               </Pressable>
             </View>
             {saveError ? (
-              <Text style={{ color: palette.fgRose }} className="text-[11px] px-2">
+              <Text style={{ color: palette.fgRose }} className="text-xs px-2">
                 {saveError}
               </Text>
             ) : null}
@@ -736,20 +844,18 @@ export function LinksBoardPanel({
                   onPress={() => setFilter(c.id)}
                   style={{
                     backgroundColor: active
-                      ? isLight
-                        ? 'rgba(2,132,199,0.16)'
-                        : 'rgba(56,189,248,0.2)'
+                      ? savesAccent.soft
                       : isLight
                         ? '#E3EAE3'
                         : '#242C27',
-                    borderColor: active ? palette.fgSky : palette.borderSubtle,
+                    borderColor: active ? savesAccent.border : palette.borderSubtle,
                     borderWidth: 1,
                   }}
                   className="px-3 py-1 rounded-full"
                 >
                   <Text
-                    style={{ color: active ? palette.fgSky : palette.textSecondary }}
-                    className="text-[11px] font-semibold"
+                    style={{ color: active ? savesAccent.fg : palette.textSecondary }}
+                    className="text-xs font-semibold"
                   >
                     {c.label}
                   </Text>
@@ -808,8 +914,8 @@ export function LinksBoardPanel({
               <View
                 key={item.msg.id}
                 style={{
-                  backgroundColor: isLight ? '#FFFFFF' : '#1A211D',
-                  borderColor: palette.borderSubtle,
+                  backgroundColor: palette.glassBg,
+                  borderColor: palette.glassBorder,
                   borderWidth: 1,
                 }}
                 className="rounded-2xl overflow-hidden"
@@ -826,12 +932,12 @@ export function LinksBoardPanel({
                     {item.msg.content ? (
                       <Text
                         style={{ color: palette.textPrimary }}
-                        className="text-[13px] leading-5"
+                        className="text-sm leading-5"
                       >
                         {item.msg.content}
                       </Text>
                     ) : (
-                      <Text style={{ color: palette.textMuted }} className="text-[12px]">
+                      <Text style={{ color: palette.textMuted }} className="text-xs">
                         {item.msg.attachment_name || 'Saved photo'}
                       </Text>
                     )}
@@ -841,7 +947,7 @@ export function LinksBoardPanel({
                         hitSlop={6}
                         className="mt-1.5 self-start"
                       >
-                        <Text style={{ color: palette.fgSky }} className="text-[10px] font-semibold">
+                        <Text style={{ color: palette.fgSky }} className="text-xs font-semibold">
                           {item.folderName} ›
                         </Text>
                       </Pressable>

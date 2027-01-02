@@ -37,7 +37,7 @@ export function ResponsiveModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${maxWidthClass} ${maxHeightClass} flex flex-col rounded-t-3xl md:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-modal)] shadow-2xl overflow-hidden`}
+        className={`glass-elevated w-full ${maxWidthClass} ${maxHeightClass} flex flex-col rounded-t-3xl md:rounded-2xl border shadow-2xl overflow-hidden`}
       >
         {/* Mobile drag handle */}
         <div className="md:hidden flex justify-center pt-2.5 pb-1 shrink-0">
@@ -45,17 +45,17 @@ export function ResponsiveModal({
         </div>
 
         {(title || headerIcon || headerRight) && (
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="px-4 py-4 border-b border-[var(--glass-border)] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               {headerIcon && <div className="shrink-0">{headerIcon}</div>}
               <div className="min-w-0">
                 {title && (
-                  <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
+                  <h3 className="text-base font-bold text-[var(--text-primary)] truncate">
                     {title}
                   </h3>
                 )}
                 {subtitle && (
-                  <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                  <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                     {subtitle}
                   </p>
                 )}

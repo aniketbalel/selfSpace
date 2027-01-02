@@ -512,3 +512,30 @@ export async function recognizeReceiptText(uri: string): Promise<string> {
     return '';
   }
 }
+
+export async function getNativeAppIcon(): Promise<string | null> {
+  if (!NativeMod?.getAppIcon) return null;
+  try {
+    const id = await NativeMod.getAppIcon();
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setNativeAppIcon(
+  presetId: string
+): Promise<{ ok: boolean; reason?: string }> {
+  if (!NativeMod?.setAppIcon) {
+    return { ok: false, reason: 'unavailable' };
+  }
+  try {
+    const raw = await NativeMod.setAppIcon(presetId);
+    if (!raw || typeof raw !== 'string') return { ok: false, reason: 'empty' };
+    const parsed = JSON.parse(raw);
+    if (parsed?.ok) return { ok: true };
+    return { ok: false, reason: String(parsed?.reason || 'failed') };
+  } catch (err: any) {
+    return { ok: false, reason: String(err?.message || 'error') };
+  }
+}

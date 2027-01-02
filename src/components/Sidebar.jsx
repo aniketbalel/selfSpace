@@ -35,8 +35,11 @@ import {
   X,
 } from 'lucide-react';
 import { formatDurationMs, formatTime } from '../lib/constants.js';
+import { getAppLogoSrc, useAppIcon } from '../lib/appIcon.js';
 import {
+  DEFAULT_HUB_TAB_COLORS,
   HUB_TABS_META,
+  getHubTabAccent,
   moveHubTabInOrder,
   normalizeDefaultHubTab,
   normalizeHubTabOrder,
@@ -61,6 +64,7 @@ export default function Sidebar({
   hubMode: hubModeProp,
   onChangeHubMode,
   hubTabOrder = ['chats', 'saves', 'spend'],
+  hubTabColors = DEFAULT_HUB_TAB_COLORS,
   defaultHubTab = 'auto',
   onSaveHubNavPrefs,
   isCloudConnected = false,
@@ -78,6 +82,7 @@ export default function Sidebar({
   customMoneyCategories = [],
   moneySubcategories = {},
   moneyTags = [],
+  spendDailyNotes = [],
   defaultCurrency = '₹',
   onUpdateLinkMeta,
   onSaveExpenses,
@@ -86,6 +91,7 @@ export default function Sidebar({
   onSaveCustomMoneyCategories,
   onSaveMoneySubcategories,
   onSaveMoneyTags,
+  onSaveSpendDailyNotes,
   onSaveDefaultCurrency,
   onQuickSaveToFolder,
   onDeleteSavedMessage,
@@ -128,6 +134,8 @@ export default function Sidebar({
       // ignore
     }
   };
+  const [appIconId] = useAppIcon();
+  const appLogoSrc = getAppLogoSrc(appIconId);
   const [navEditMode, setNavEditMode] = useState(false);
   const [dragTabId, setDragTabId] = useState(null);
   const [dragOverTabId, setDragOverTabId] = useState(null);
@@ -142,42 +150,31 @@ export default function Sidebar({
   const orderedTabIds = useMemo(() => normalizeHubTabOrder(hubTabOrder), [hubTabOrder]);
   const normDefaultTab = normalizeDefaultHubTab(defaultHubTab);
   const effectiveStartupTab = resolveStartupHubTab(orderedTabIds, normDefaultTab);
+  const isLightMode =
+    typeof document !== 'undefined' && document.documentElement.classList.contains('theme-light');
   const HUB_TAB_STYLES = {
     chats: {
       label: HUB_TABS_META.chats.label,
       Icon: NotebookPen,
-      activeBorder: 'border-emerald-500/60',
-      activeBg: 'bg-emerald-500/18',
-      activeIcon: 'text-[var(--fg-emerald)]',
-      idleIcon: 'text-[var(--fg-emerald)]/70',
-      activeText: 'text-[var(--fg-emerald)]',
-      dotBg: 'bg-emerald-400',
+      accent: getHubTabAccent('chats', hubTabColors, isLightMode),
     },
     saves: {
       label: HUB_TABS_META.saves.label,
       Icon: Bookmark,
-      activeBorder: 'border-sky-500/60',
-      activeBg: 'bg-sky-500/18',
-      activeIcon: 'text-[var(--fg-sky)]',
-      idleIcon: 'text-[var(--fg-sky)]/70',
-      activeText: 'text-[var(--fg-sky)]',
-      dotBg: 'bg-sky-400',
+      accent: getHubTabAccent('saves', hubTabColors, isLightMode),
     },
     spend: {
       label: HUB_TABS_META.spend.label,
       Icon: Wallet,
-      activeBorder: 'border-amber-500/60',
-      activeBg: 'bg-amber-500/18',
-      activeIcon: 'text-[var(--fg-amber)]',
-      idleIcon: 'text-[var(--fg-amber)]/70',
-      activeText: 'text-[var(--fg-amber)]',
-      dotBg: 'bg-amber-400',
+      accent: getHubTabAccent('spend', hubTabColors, isLightMode),
     },
   };
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const lastScrollTopRef = useRef(0);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [spendSettingsOpen, setSpendSettingsOpen] = useState(false);
+  const [savesSearchOpen, setSavesSearchOpen] = useState(false);
+  const [spendSearchOpen, setSpendSearchOpen] = useState(false);
   const topMenuRef = useRef(null);
 
   const handlePaneScroll = (e) => {
@@ -460,18 +457,18 @@ export default function Sidebar({
                     : 'var(--border-subtle)',
             backgroundColor: isSelected ? `${accent}18` : undefined,
           }}
-          className={`flex items-start md:items-center gap-1 rounded-2xl border md:rounded-xl md:border-transparent md:border-b md:border-b-[var(--border-subtle)]/55 transition ${
+          className={`flex items-start md:items-center gap-1 rounded-2xl border transition ${
             isSelected
-              ? 'bg-[var(--bg-active)] md:bg-[var(--bg-active)]'
+              ? 'glass-card bg-[var(--bg-active)]'
               : isEmptyCard
-                ? 'bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] md:bg-transparent md:hover:bg-[var(--bg-hover)]/80'
-                : 'bg-[var(--bg-bubble)]/85 hover:bg-[var(--bg-hover)] md:bg-transparent md:hover:bg-[var(--bg-hover)]/80'
+                ? 'glass-card hover:bg-[var(--bg-hover)]/80'
+                : 'glass-card hover:bg-[var(--bg-hover)]/80'
           }`}
         >
           <button
             type="button"
             onClick={() => onSelectProject(project.id)}
-            className="flex-1 min-w-0 text-left flex items-center gap-2.5 px-2.5 py-2 cursor-pointer"
+            className="flex-1 min-w-0 text-left flex items-center gap-3 px-4 py-3 cursor-pointer"
           >
             <div
               style={{
@@ -484,7 +481,7 @@ export default function Sidebar({
                     ? 'rgba(245, 158, 11, 0.55)'
                     : `${accent}50`,
               }}
-              className="w-9 h-9 md:w-10 md:h-10 rounded-full border flex items-center justify-center text-base md:text-lg shrink-0 overflow-hidden"
+              className="w-10 h-10 rounded-full border flex items-center justify-center text-base shrink-0 overflow-hidden"
             >
               {!project.icon || project.icon === '📁' ? (
                 <img src="/icon.svg?v=2" alt={project.name} className="w-full h-full object-cover" />
@@ -494,8 +491,8 @@ export default function Sidebar({
             </div>
 
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="font-semibold text-[13.5px] text-[var(--text-primary)] truncate flex items-center gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-base text-[var(--text-primary)] truncate flex items-center gap-1">
                   {project.is_pinned && (
                     <Pin className="w-3 h-3 text-emerald-400 shrink-0 fill-current" />
                   )}
@@ -512,7 +509,7 @@ export default function Sidebar({
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
                   <span
-                    className={`text-[11px] shrink-0 tabular-nums ${
+                    className={`text-xs shrink-0 tabular-nums ${
                       project.due_count > 0
                         ? 'text-[var(--fg-amber)] font-semibold'
                         : project.is_pinned
@@ -543,8 +540,8 @@ export default function Sidebar({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 mt-0.5">
-                <span className="text-[12px] text-[var(--text-secondary)] truncate inline-flex items-center gap-1 min-w-0">
+              <div className="flex items-center justify-between gap-2 mt-1">
+                <span className="text-sm text-[var(--text-secondary)] truncate inline-flex items-center gap-1 min-w-0">
                   {project.last_message?.type === 'voice' ? (
                     <Mic className="w-3 h-3 text-[var(--fg-emerald)] shrink-0" />
                   ) : isLinkLast ? (
@@ -556,15 +553,15 @@ export default function Sidebar({
                 <div className="flex items-center gap-1 shrink-0">
                   {isFolder ? (
                     (project.message_count ?? project.total_tasks ?? 0) > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-[var(--fg-sky)] text-[10px] font-semibold tabular-nums">
+                      <span className="px-2 py-0.5 rounded-full bg-purple-500/15 text-[var(--fg-violet)] text-xs font-bold tabular-nums">
                         {project.message_count ?? project.total_tasks ?? 0} saved
                       </span>
                     )
                   ) : (
                     <>
                       {project.due_count > 0 && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 text-[var(--fg-rose)] text-[10px] font-bold tabular-nums">
-                          <AlarmClock className="w-2.5 h-2.5 shrink-0" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-[var(--fg-rose)] text-xs font-bold tabular-nums">
+                          <AlarmClock className="w-3 h-3 shrink-0" />
                           {project.due_count}
                         </span>
                       )}
@@ -574,7 +571,7 @@ export default function Sidebar({
                             backgroundColor: project.due_count > 0 ? '#f59e0b' : '#10b981',
                             color: project.due_count > 0 ? '#161d19' : '#00422b',
                           }}
-                          className="min-w-[20px] h-[20px] px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums"
+                          className="min-w-[24px] h-[24px] px-2 rounded-full text-xs font-extrabold flex items-center justify-center tabular-nums"
                         >
                           {project.pending_count}
                         </span>
@@ -592,7 +589,7 @@ export default function Sidebar({
                       className="h-full rounded-full transition-all"
                     />
                   </div>
-                  <span className="text-[10px] text-[var(--text-muted)] tabular-nums font-semibold">
+                  <span className="text-xs text-[var(--text-muted)] tabular-nums font-semibold">
                     {project.done_count}/{project.total_tasks}
                   </span>
                 </div>
@@ -677,22 +674,17 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`relative w-full shrink-0 h-full flex flex-col bg-[var(--bg-app)] md:bg-[var(--bg-sidebar)] select-none ${
+      className={`relative w-full shrink-0 h-full flex flex-col bg-transparent select-none ${
         hubMode === 'chats'
-          ? 'md:w-[320px] lg:w-[368px] xl:w-[400px] border-r border-[var(--border-subtle)]'
+          ? 'md:w-[360px] lg:w-[392px] xl:w-[420px] border-r border-[var(--glass-border)] glass-header'
           : 'md:w-full md:border-r-0'
       }`}
     >
-      {/* Safe-area top wrapper so collapsed 3-pill nav never clips under phone notch */}
-      <div className="bg-[var(--bg-header)] pt-[max(0.45rem,env(safe-area-inset-top))] shrink-0">
-      {/* Compact Collapsible Top App Bar (overflow-visible when expanded so dropdowns aren't clipped) */}
+      {/* Single-Row Sticky Glass Header with Expanding Glass Capsule left of Search */}
       <div
-        className={`relative z-30 px-3 bg-[var(--bg-header)] flex items-center justify-between gap-2 transition-all duration-200 ease-out ${
-          headerCollapsed
-            ? 'max-h-0 opacity-0 pb-0 overflow-hidden pointer-events-none'
-            : 'max-h-16 opacity-100 pb-1.5 overflow-visible'
-        }`}
+        className="relative z-40 glass-header border-b border-[var(--glass-border)] pt-[max(0.5rem,env(safe-area-inset-top))] shrink-0"
       >
+      <div className="relative z-30 px-3 sm:px-4 py-2 bg-transparent flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onOpenCloud}
@@ -702,14 +694,24 @@ export default function Sidebar({
               : 'Local mode — click to connect Cloud'
           }
           aria-label={isCloudConnected ? 'Cloud synced' : 'Local mode'}
-          className="flex items-center gap-2 min-w-0 min-h-[38px] pr-1.5 rounded-xl hover:bg-[var(--bg-hover)]/60 transition cursor-pointer"
+          className="flex items-center gap-2 min-w-0 min-h-[38px] pr-1 rounded-xl hover:bg-[var(--bg-hover)]/60 transition cursor-pointer shrink-0"
         >
           <img
-            src="/icon.svg?v=2"
+            src={appLogoSrc}
             alt="SelfSpace"
-            className="w-7 h-7 rounded-lg shadow-sm shrink-0"
+            className="w-7 h-7 rounded-lg shadow-sm shrink-0 object-cover"
           />
-          <h1 className="text-[16px] md:text-[15px] font-bold text-[var(--text-primary)] leading-none tracking-tight truncate">
+          <h1
+            className={`text-sm font-bold text-[var(--text-primary)] leading-none tracking-tight truncate ${
+              hubMode === 'chats'
+                ? hasPassword
+                  ? 'hidden xl:inline'
+                  : 'hidden min-[430px]:inline md:hidden xl:inline'
+                : hasPassword
+                  ? 'hidden sm:inline'
+                  : 'hidden min-[400px]:inline'
+            }`}
+          >
             SelfSpace
           </h1>
           <span
@@ -727,7 +729,109 @@ export default function Sidebar({
           </span>
         </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+          {/* Expanding Glass Capsule App Switcher (active = Icon + Label, inactive = compact Icon) */}
+          <div
+            role="tablist"
+            aria-label="Switch SelfSpace app"
+            className="inline-flex items-center gap-1 p-1 rounded-full glass-card shrink-0"
+          >
+            {orderedTabIds.map((id) => {
+              const cfg = HUB_TAB_STYLES[id];
+              const { label, Icon, accent } = cfg;
+              const active = hubMode === id;
+              const isDropTarget = dragOverTabId === id && dragTabId && dragTabId !== id;
+              return (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`Switch to ${label}`}
+                  title={active ? `${label} (drag or long-press to reorder)` : `Switch to ${label} (drag or long-press to reorder)`}
+                  type="button"
+                  draggable
+                  onDragStart={(e) => {
+                    setDragTabId(id);
+                    try {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', id);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverTabId !== id) setDragOverTabId(id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverTabId === id) setDragOverTabId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const fromId =
+                      dragTabId ||
+                      (() => {
+                        try {
+                          return e.dataTransfer.getData('text/plain');
+                        } catch {
+                          return '';
+                        }
+                      })();
+                    setDragTabId(null);
+                    setDragOverTabId(null);
+                    if (fromId && fromId !== id) {
+                      const next = reorderHubTabs(orderedTabIds, fromId, id);
+                      onSaveHubNavPrefs?.({ hubTabOrder: next });
+                      if (showNavTip) dismissNavTip();
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDragTabId(null);
+                    setDragOverTabId(null);
+                  }}
+                  onPointerDown={(e) => {
+                    if (e.pointerType !== 'touch') return;
+                    clearTabLongPress();
+                    longPressTimerRef.current = setTimeout(() => {
+                      setNavEditMode(true);
+                      if (showNavTip) dismissNavTip();
+                    }, 420);
+                  }}
+                  onPointerUp={clearTabLongPress}
+                  onPointerCancel={clearTabLongPress}
+                  onPointerMove={clearTabLongPress}
+                  onClick={() => {
+                    if (navEditMode) return;
+                    setHubMode(id);
+                    setHeaderCollapsed(false);
+                    lastScrollTopRef.current = 0;
+                  }}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: accent.soft,
+                          borderColor: accent.border,
+                          color: accent.fg,
+                        }
+                      : undefined
+                  }
+                  className={`transition-all duration-200 cursor-pointer shrink-0 ${
+                    active
+                      ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border shadow-xs'
+                      : 'w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--bg-active)]/70'
+                  } ${dragTabId === id ? 'opacity-50' : ''} ${
+                    isDropTarget ? 'ring-2 ring-emerald-400/75' : ''
+                  }`}
+                >
+                  <Icon
+                    style={{ color: accent.fg, opacity: active ? 1 : 0.82 }}
+                    className="w-3.5 h-3.5 shrink-0"
+                  />
+                  {active && <span className="leading-none whitespace-nowrap">{label}</span>}
+                </button>
+              );
+            })}
+          </div>
           {/* Desktop quick-create (+) dropdown */}
           <div ref={createMenuRef} className="relative hidden md:block">
             <button
@@ -757,7 +861,7 @@ export default function Sidebar({
                   <CheckSquare className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">New Project</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Tasks, reminders &amp; voice</div>
+                    <div className="text-xs text-[var(--text-muted)]">Tasks, reminders &amp; voice</div>
                   </div>
                 </button>
                 <button
@@ -771,7 +875,7 @@ export default function Sidebar({
                   <Bookmark className="w-4 h-4 text-[var(--fg-sky)] shrink-0" />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">New Folder</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Reels, shopping &amp; links</div>
+                    <div className="text-xs text-[var(--text-muted)]">Reels, shopping &amp; links</div>
                   </div>
                 </button>
                 <button
@@ -785,40 +889,78 @@ export default function Sidebar({
                   <FolderPlus className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">New Category</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Organize tabs &amp; visibility</div>
+                    <div className="text-xs text-[var(--text-muted)]">Organize tabs &amp; visibility</div>
                   </div>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Mobile inline search toggle (only in Chats) */}
-          {hubMode === 'chats' && (
-            <button
-              type="button"
-              onClick={() => {
+          {/* Mobile inline search toggle (routes cleanly per active child app!) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (hubMode === 'saves') {
+                setSavesSearchOpen((v) => !v);
+              } else if (hubMode === 'spend') {
+                setSpendSearchOpen((v) => !v);
+              } else {
                 setMobileSearchOpen((v) => {
                   if (v) setFilterText('');
                   return !v;
                 });
-              }}
-              aria-label="Filter projects"
-              className={`md:hidden w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
-                mobileSearchOpen
-                  ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
-                  : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {mobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
-            </button>
-          )}
+              }
+            }}
+            aria-label={
+              hubMode === 'saves'
+                ? 'Search saves'
+                : hubMode === 'spend'
+                  ? 'Search spend'
+                  : 'Search notes'
+            }
+            className={`md:hidden w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+              (hubMode === 'chats' && mobileSearchOpen) ||
+              (hubMode === 'saves' && savesSearchOpen) ||
+              (hubMode === 'spend' && spendSearchOpen)
+                ? 'bg-emerald-500/20 text-[var(--fg-emerald)]'
+                : 'bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {(hubMode === 'chats' && mobileSearchOpen) ||
+            (hubMode === 'saves' && savesSearchOpen) ||
+            (hubMode === 'spend' && spendSearchOpen) ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <Search className="w-4 h-4" />
+            )}
+          </button>
 
-          {/* Desktop global search */}
+          {/* Desktop per-app scoped search (Notes -> Notes modal, Saves -> Saves filter, Spend -> Spend filter) */}
           <button
             type="button"
-            onClick={onOpenSearch}
-            title="Search all projects & folders (Ctrl+K)"
-            aria-label="Global search"
+            onClick={() => {
+              if (hubMode === 'saves') {
+                setSavesSearchOpen((v) => !v);
+              } else if (hubMode === 'spend') {
+                setSpendSearchOpen((v) => !v);
+              } else {
+                onOpenSearch();
+              }
+            }}
+            title={
+              hubMode === 'saves'
+                ? 'Search Saves folders & links'
+                : hubMode === 'spend'
+                  ? 'Search Spend transactions & notes'
+                  : 'Search Notes projects & tasks (Ctrl+K)'
+            }
+            aria-label={
+              hubMode === 'saves'
+                ? 'Search saves'
+                : hubMode === 'spend'
+                  ? 'Search spend'
+                  : 'Search notes'
+            }
             className="hidden md:flex w-8 h-8 rounded-full bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)] items-center justify-center cursor-pointer"
           >
             <Search className="w-4 h-4" />
@@ -910,7 +1052,7 @@ export default function Sidebar({
                     <Wallet className="w-4 h-4 text-[var(--fg-amber)] shrink-0" />
                     <div>
                       <div className="font-semibold text-[var(--text-primary)]">Spend Settings</div>
-                      <div className="text-[10px] text-[var(--text-muted)]">Groups, accounts, categories &amp; currency</div>
+                      <div className="text-xs text-[var(--text-muted)]">Groups, accounts, categories &amp; currency</div>
                     </div>
                   </button>
                 )}
@@ -928,7 +1070,7 @@ export default function Sidebar({
                   <ArrowLeftRight className="w-4 h-4 text-[var(--fg-emerald)] shrink-0" />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">Reorder Tabs &amp; Startup</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Move Spend, Notes or Saves &amp; pick opening tab</div>
+                    <div className="text-xs text-[var(--text-muted)]">Move Spend, Notes or Saves &amp; pick opening tab</div>
                   </div>
                 </button>
                 <button
@@ -942,7 +1084,7 @@ export default function Sidebar({
                   <Settings className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">Global Settings</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Storage Manager, Cloud &amp; Security</div>
+                    <div className="text-xs text-[var(--text-muted)]">Storage Manager, Cloud &amp; Security</div>
                   </div>
                 </button>
               </div>
@@ -951,181 +1093,78 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Compact Movable 3-Pill Navigation Bar (Notes | Saves | Spend) */}
-      <div className="px-3 pb-1.5 pt-1 bg-[var(--bg-header)] border-b border-[var(--border-subtle)]">
-        <div className={`flex items-center gap-1.5 ${hubMode !== 'chats' ? 'md:max-w-lg md:mx-auto' : ''}`}>
-          {headerCollapsed && (
-            <button
-              type="button"
-              onClick={() => setHeaderCollapsed(false)}
-              title="Show SelfSpace header"
-              aria-label="Show SelfSpace header"
-              className="w-7 h-7 rounded-lg bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <div className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--bg-hover)] border border-[var(--border-subtle)]">
-            {orderedTabIds.map((id, idx) => {
-              const cfg = HUB_TAB_STYLES[id];
-              const { label, Icon, activeBorder, activeBg, activeIcon, idleIcon, activeText, dotBg } = cfg;
-              const active = hubMode === id;
-              const isDropTarget = dragOverTabId === id && dragTabId && dragTabId !== id;
-              const isStartup = effectiveStartupTab === id;
-              return (
-                <div
-                  key={id}
-                  draggable
-                  onDragStart={(e) => {
-                    setDragTabId(id);
-                    try {
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', id);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (dragOverTabId !== id) setDragOverTabId(id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverTabId === id) setDragOverTabId(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const fromId =
-                      dragTabId ||
-                      (() => {
-                        try {
-                          return e.dataTransfer.getData('text/plain');
-                        } catch {
-                          return '';
-                        }
-                      })();
-                    setDragTabId(null);
-                    setDragOverTabId(null);
-                    if (fromId && fromId !== id) {
-                      const next = reorderHubTabs(orderedTabIds, fromId, id);
-                      onSaveHubNavPrefs?.({ hubTabOrder: next });
-                      if (showNavTip) dismissNavTip();
-                    }
-                  }}
-                  onDragEnd={() => {
-                    setDragTabId(null);
-                    setDragOverTabId(null);
-                  }}
-                  className={`flex items-center min-w-0 rounded-[9px] transition ${
-                    active
-                      ? `${activeBg} ${activeText} border ${activeBorder} shadow-xs`
-                      : 'text-[var(--text-primary)]/75 border border-transparent hover:bg-[var(--bg-active)]/60 hover:text-[var(--text-primary)]'
-                  } ${dragTabId === id ? 'opacity-50' : ''} ${
-                    isDropTarget ? 'ring-2 ring-emerald-400/75' : ''
-                  }`}
-                >
-                  {navEditMode && (
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSaveHubNavPrefs?.({ hubTabOrder: moveHubTabInOrder(orderedTabIds, id, -1) });
-                      }}
-                      aria-label={`Move ${label} left`}
-                      title={`Move ${label} left`}
-                      className="pl-1 pr-0.5 py-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default shrink-0"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    title={navEditMode ? 'Tap arrows or drag to reorder' : 'Drag or long-press to reorder'}
-                    onPointerDown={(e) => {
-                      if (e.pointerType !== 'touch') return;
-                      clearTabLongPress();
-                      longPressTimerRef.current = setTimeout(() => {
-                        setNavEditMode(true);
-                        if (showNavTip) dismissNavTip();
-                      }, 420);
-                    }}
-                    onPointerUp={clearTabLongPress}
-                    onPointerCancel={clearTabLongPress}
-                    onPointerMove={clearTabLongPress}
-                    onClick={() => {
-                      if (navEditMode) return;
-                      setHubMode(id);
-                      setHeaderCollapsed(false);
-                      lastScrollTopRef.current = 0;
-                    }}
-                    className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 ${
-                      navEditMode ? 'px-0.5 cursor-grab active:cursor-grabbing' : 'px-1.5 cursor-pointer'
-                    } text-xs font-bold`}
-                  >
-                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? activeIcon : idleIcon}`} />
-                    <span className="truncate">{label}</span>
-                    {navEditMode && isStartup && (
-                      <span
-                        title="Opens first on launch"
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotBg}`}
-                      />
-                    )}
-                  </button>
-                  {navEditMode && (
-                    <button
-                      type="button"
-                      disabled={idx === orderedTabIds.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSaveHubNavPrefs?.({ hubTabOrder: moveHubTabInOrder(orderedTabIds, id, 1) });
-                      }}
-                      aria-label={`Move ${label} right`}
-                      title={`Move ${label} right`}
-                      className="pr-1 pl-0.5 py-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-25 cursor-pointer disabled:cursor-default shrink-0"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setNavEditMode((v) => !v);
-              if (showNavTip) dismissNavTip();
-            }}
-            title="Move tabs & choose what opens first"
-            aria-label="Customize navigation order"
-            aria-pressed={navEditMode}
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border transition cursor-pointer ${
-              navEditMode
-                ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)]'
-                : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-active)]'
-            }`}
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
+      {/* Reorder & First-Time Tip Drawers (only mounted when open — zero wasted height normally!) */}
+      {(navEditMode || showNavTip) && (
+      <div className="px-4 pb-2 bg-transparent">
         {/* Inline Reorder & Startup Picker Panel */}
         {navEditMode && (
-          <div className={`mt-2 p-2.5 rounded-xl border border-emerald-500/35 bg-[var(--bg-sidebar)] text-xs space-y-2 ${hubMode !== 'chats' ? 'md:max-w-lg md:mx-auto' : ''}`}>
+          <div className={`p-4 rounded-2xl glass-card border border-emerald-500/35 text-xs space-y-3 ${hubMode !== 'chats' ? 'md:max-w-lg md:mx-auto' : ''}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                Tap ‹ › above (or drag tabs) to reorder
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Reorder apps &amp; pick which opens first
               </span>
               <button
                 type="button"
                 onClick={() => setNavEditMode(false)}
-                className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px] cursor-pointer hover:bg-emerald-400 shrink-0"
+                className="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer hover:bg-emerald-400 shrink-0"
               >
                 Done
               </button>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] mr-0.5">
+            <div className="grid grid-cols-3 gap-1.5">
+              {orderedTabIds.map((id, idx) => {
+                const cfg = HUB_TAB_STYLES[id];
+                const { label, Icon, accent } = cfg;
+                const isStartup = effectiveStartupTab === id;
+                return (
+                  <div
+                    key={id}
+                    style={{
+                      backgroundColor: accent.soft,
+                      borderColor: accent.border,
+                      color: accent.fg,
+                    }}
+                    className="flex items-center justify-between rounded-xl border px-1 py-1.5 gap-0.5"
+                  >
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() =>
+                        onSaveHubNavPrefs?.({ hubTabOrder: moveHubTabInOrder(orderedTabIds, id, -1) })
+                      }
+                      aria-label={`Move ${label} left`}
+                      className="p-0.5 disabled:opacity-25 cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="flex items-center gap-1 min-w-0 text-xs font-bold">
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{label}</span>
+                      {isStartup && (
+                        <span
+                          title="Opens first"
+                          style={{ backgroundColor: accent.dot }}
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                        />
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={idx === orderedTabIds.length - 1}
+                      onClick={() =>
+                        onSaveHubNavPrefs?.({ hubTabOrder: moveHubTabInOrder(orderedTabIds, id, 1) })
+                      }
+                      aria-label={`Move ${label} right`}
+                      className="p-0.5 disabled:opacity-25 cursor-pointer shrink-0"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mr-0.5">
                 Opens first:
               </span>
               {[
@@ -1140,7 +1179,7 @@ export default function Sidebar({
                     key={opt.id}
                     type="button"
                     onClick={() => onSaveHubNavPrefs?.({ defaultHubTab: opt.id })}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition ${
+                    className={`px-2 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition ${
                       selected
                         ? 'bg-emerald-500/20 border-emerald-500/60 text-[var(--fg-emerald)]'
                         : 'bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1154,37 +1193,42 @@ export default function Sidebar({
           </div>
         )}
 
-        {/* First-Time Onboarding Guide Card */}
+        {/* First-Time Onboarding Guide Card (slim single-bar on md+ Spend/Saves!) */}
         {showNavTip && !navEditMode && (
-          <div className={`mt-2 p-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 space-y-2 ${hubMode !== 'chats' ? 'md:max-w-lg md:mx-auto' : ''}`}>
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--fg-emerald)]">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Customize Top Tabs &amp; Startup View</span>
+          <div
+            className={`p-4 md:px-4 md:py-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 flex flex-col gap-2 ${
+              hubMode !== 'chats'
+                ? 'md:max-w-7xl md:mx-auto md:flex-row md:items-center md:justify-between'
+                : ''
+            }`}
+          >
+            <div className="flex items-start md:items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--fg-emerald)] shrink-0" />
+                <span className="md:truncate">
+                  <strong className="text-[var(--fg-emerald)] font-bold">Switch &amp; reorder apps:</strong>{' '}
+                  Tap the capsule left of Search, or long-press / open <strong className="text-[var(--text-primary)]">⋮</strong> to reorder Spend, Notes &amp; Saves.
+                </span>
               </div>
               <button
                 type="button"
                 onClick={dismissNavTip}
                 aria-label="Dismiss tip"
-                className="p-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                className="md:hidden p-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              Use Spend or Notes more? Drag any tab above, long-press a tab, or tap{' '}
-              <span className="font-bold text-[var(--text-primary)]">⇄</span> to move Spend, Notes, and Saves in any order. Your 1st tab opens automatically when SelfSpace starts.
-            </p>
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   dismissNavTip();
                   setNavEditMode(true);
                 }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-bold hover:bg-emerald-400 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400 cursor-pointer"
               >
-                Try Reordering
+                Reorder
               </button>
               <button
                 type="button"
@@ -1193,14 +1237,14 @@ export default function Sidebar({
                   onSaveHubNavPrefs?.({ hubTabOrder: ['spend', 'chats', 'saves'], defaultHubTab: 'auto' });
                   setHubMode('spend');
                 }}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/50 text-[var(--fg-amber)] text-[11px] font-bold hover:bg-amber-500/30 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/50 text-[var(--fg-amber)] text-xs font-bold hover:bg-amber-500/30 cursor-pointer"
               >
-                Put Spend First
+                Spend First
               </button>
               <button
                 type="button"
                 onClick={dismissNavTip}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[11px] font-semibold hover:text-[var(--text-primary)] cursor-pointer"
+                className="px-2 py-1 rounded-lg bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-semibold hover:text-[var(--text-primary)] cursor-pointer"
               >
                 Got it
               </button>
@@ -1208,15 +1252,19 @@ export default function Sidebar({
           </div>
         )}
       </div>
+      )}
       </div>{/* End safe-area top wrapper */}
 
       {hubMode === 'saves' ? (
-        <div className="flex-1 min-h-0 flex flex-col w-full md:max-w-4xl md:mx-auto">
+        <div className="flex-1 min-h-0 flex flex-col w-full">
           <WebSavesBoard
             messages={allMessages}
             projects={projects}
             folderProjectIds={folderProjectIds}
             linkMeta={linkMeta}
+            accent={getHubTabAccent('saves', hubTabColors, isLightMode)}
+            searchOpen={savesSearchOpen}
+            onCloseSearch={() => setSavesSearchOpen(false)}
             onUpdateLinkMeta={onUpdateLinkMeta}
             onAddFolder={() => onNewProject(null, { isFolder: true, lockThreadType: true })}
             onEditFolder={(folder) => setMobileActionProject(folder)}
@@ -1228,7 +1276,7 @@ export default function Sidebar({
           />
         </div>
       ) : hubMode === 'spend' ? (
-        <div className="flex-1 min-h-0 flex flex-col w-full md:max-w-4xl md:mx-auto">
+        <div className="flex-1 min-h-0 flex flex-col w-full">
           <WebExpensesPanel
             expenses={expenses}
             moneyAccounts={moneyAccounts}
@@ -1236,9 +1284,13 @@ export default function Sidebar({
             customMoneyCategories={customMoneyCategories}
             moneySubcategories={moneySubcategories}
             moneyTags={moneyTags}
+            spendDailyNotes={spendDailyNotes}
             defaultCurrency={defaultCurrency}
             messages={allMessages}
             projects={projects}
+            accent={getHubTabAccent('spend', hubTabColors, isLightMode)}
+            searchOpen={spendSearchOpen}
+            onCloseSearch={() => setSpendSearchOpen(false)}
             settingsOpen={spendSettingsOpen}
             onCloseSettings={() => setSpendSettingsOpen(false)}
             onOpenSettings={() => setSpendSettingsOpen(true)}
@@ -1248,16 +1300,17 @@ export default function Sidebar({
             onSaveCustomCategories={onSaveCustomMoneyCategories}
             onSaveSubcategories={onSaveMoneySubcategories}
             onSaveMoneyTags={onSaveMoneyTags}
+            onSaveSpendDailyNotes={onSaveSpendDailyNotes}
             onSaveDefaultCurrency={onSaveDefaultCurrency}
             onScroll={handlePaneScroll}
           />
         </div>
       ) : (
       <>
-      {/* Search Bar (Desktop always visible WhatsApp Web pill; Mobile collapsible) */}
+      {/* Single Notes search bar (only shown when top 🔍 toggled — removes duplicate desktop bottom search!) */}
       <div
         className={`${
-          mobileSearchOpen ? 'block' : 'hidden md:block'
+          mobileSearchOpen ? 'block' : 'hidden'
         } px-3 py-2 bg-[var(--bg-header)] border-b border-[var(--border-subtle)]`}
       >
         <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus-within:border-emerald-500 transition">
@@ -1266,7 +1319,7 @@ export default function Sidebar({
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Search or filter projects & folders..."
+            placeholder="Filter Notes projects..."
             className="w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
           />
           {filterText && (
@@ -1274,7 +1327,7 @@ export default function Sidebar({
               type="button"
               onClick={() => setFilterText('')}
               aria-label="Clear filter"
-              className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               Clear
             </button>
@@ -1282,9 +1335,93 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="md:hidden px-2 py-0.5 rounded-full bg-emerald-500/15 text-[var(--fg-emerald)] text-[10px] font-semibold shrink-0 cursor-pointer"
+            className="md:hidden px-2 py-0.5 rounded-full bg-emerald-500/15 text-[var(--fg-emerald)] text-xs font-semibold shrink-0 cursor-pointer"
           >
             All tasks
+          </button>
+        </div>
+      </div>
+
+      {/* Notes Numbers-First Hero KPI Strip (matches Spend hierarchy on mobile & desktop!) */}
+      <div className="px-4 pt-3 pb-2 space-y-2 shrink-0">
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectSmartView('pending')}
+            className={`rounded-2xl glass-card border border-amber-500/25 bg-amber-500/10 p-2 text-center cursor-pointer transition hover:brightness-110 ${
+              activeView?.kind === 'smart' && activeView.view === 'pending' ? 'ring-1 ring-amber-400/70' : ''
+            }`}
+          >
+            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--fg-amber)] truncate">
+              Pending
+            </div>
+            <div className="text-2xl font-extrabold text-[var(--fg-amber)] tabular-nums leading-tight mt-0.5">
+              {Number(smartCounts.pending || 0)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectSmartView('reminders')}
+            className={`rounded-2xl glass-card border border-sky-500/25 bg-sky-500/10 p-2 text-center cursor-pointer transition hover:brightness-110 ${
+              activeView?.kind === 'smart' && activeView.view === 'reminders' ? 'ring-1 ring-sky-400/70' : ''
+            }`}
+          >
+            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--fg-sky)] truncate">
+              Remind
+            </div>
+            <div className="text-2xl font-extrabold text-[var(--fg-sky)] tabular-nums leading-tight mt-0.5">
+              {Number(smartCounts.reminders || 0)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => selectCategoryTab('all')}
+            style={{
+              borderColor: HUB_TAB_STYLES.chats.accent.border,
+              backgroundColor: HUB_TAB_STYLES.chats.accent.soft,
+            }}
+            className="rounded-2xl glass-card border p-2 text-center cursor-pointer transition hover:brightness-110"
+          >
+            <div
+              style={{ color: HUB_TAB_STYLES.chats.accent.fg }}
+              className="text-xs font-semibold uppercase tracking-wide truncate"
+            >
+              Threads
+            </div>
+            <div
+              style={{ color: HUB_TAB_STYLES.chats.accent.fg }}
+              className="text-2xl font-extrabold tabular-nums leading-tight mt-0.5"
+            >
+              {displayedProjects.length}
+            </div>
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectSmartView('starred')}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full glass-card text-xs font-semibold cursor-pointer transition hover:bg-[var(--bg-hover)] ${
+              activeView?.kind === 'smart' && activeView.view === 'starred'
+                ? 'border-yellow-500/50 text-[var(--fg-amber)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Starred</span>
+            <span className="tabular-nums font-bold text-[var(--text-primary)]">{Number(smartCounts.starred || 0)}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectSmartView('voice')}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full glass-card text-xs font-semibold cursor-pointer transition hover:bg-[var(--bg-hover)] ${
+              activeView?.kind === 'smart' && activeView.view === 'voice'
+                ? 'border-emerald-500/50 text-[var(--fg-emerald)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Voice</span>
+            <span className="tabular-nums font-bold text-[var(--text-primary)]">{Number(smartCounts.voice || 0)}</span>
           </button>
         </div>
       </div>
@@ -1293,10 +1430,10 @@ export default function Sidebar({
       <div className="flex flex-col shrink-0">
       <div
         ref={mobileSmartRef}
-        className="order-2 relative px-3 py-1.5 md:hidden space-y-1.5"
+        className="order-2 relative px-4 py-1 hidden space-y-1.5"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
             {displayedProjects.length} active {displayedProjects.length === 1 ? 'thread' : 'threads'}
           </span>
           <button
@@ -1309,7 +1446,7 @@ export default function Sidebar({
             }}
             aria-expanded={mobileSmartOpen}
             aria-label="Smart Views"
-            className={`px-3 py-1 rounded-full border text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition touch-manipulation ${
+            className={`px-3 py-1 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition touch-manipulation ${
               mobileSmartOpen || activeView?.kind === 'smart'
                 ? 'border-emerald-500/50 bg-emerald-500/15 text-[var(--fg-emerald)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--text-primary)]'
@@ -1318,7 +1455,7 @@ export default function Sidebar({
             <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0 pointer-events-none" />
             <span className="pointer-events-none">Smart Views</span>
             {Number(smartCounts.pending || 0) + Number(smartCounts.reminders || 0) > 0 && (
-              <span className="text-[11px] font-bold text-amber-500 tabular-nums shrink-0 pointer-events-none">
+              <span className="text-xs font-bold text-amber-500 tabular-nums shrink-0 pointer-events-none">
                 {Number(smartCounts.pending || 0) + Number(smartCounts.reminders || 0)}
               </span>
             )}
@@ -1365,17 +1502,17 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* Desktop Smart Views (mobile uses the compact Smart Views button + dropdown above) */}
-      <div className="hidden md:block md:order-1 px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)]">
+      {/* Desktop Smart Views replaced by unified Notes Hero KPI Strip above */}
+      <div className="hidden px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={toggleSmartCollapsed}
-            className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="w-full px-2 py-1 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <span>Smart Views</span>
             <span className="inline-flex items-center gap-1">
               {smartCollapsed && Number(smartCounts.pending || 0) > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[10px] font-semibold tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-xs font-semibold tabular-nums">
                   {smartCounts.pending}
                 </span>
               )}
@@ -1394,7 +1531,7 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => onSelectSmartView('pending')}
-                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'pending'
                       ? 'border-amber-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
@@ -1405,7 +1542,7 @@ export default function Sidebar({
                     <span className="truncate">Pending</span>
                   </span>
                   {Number(smartCounts.pending || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-xs font-bold tabular-nums shrink-0">
                       {smartCounts.pending}
                     </span>
                   )}
@@ -1414,7 +1551,7 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => onSelectSmartView('reminders')}
-                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'reminders'
                       ? 'border-sky-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
@@ -1425,7 +1562,7 @@ export default function Sidebar({
                     <span className="truncate">Reminders</span>
                   </span>
                   {Number(smartCounts.reminders || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-xs font-bold tabular-nums shrink-0">
                       {smartCounts.reminders}
                     </span>
                   )}
@@ -1434,7 +1571,7 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => onSelectSmartView('starred')}
-                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'starred'
                       ? 'border-yellow-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
@@ -1449,7 +1586,7 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => onSelectSmartView('voice')}
-                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition cursor-pointer ${
                     activeView?.kind === 'smart' && activeView.view === 'voice'
                       ? 'border-emerald-500/50 bg-[var(--bg-active)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 text-[var(--text-secondary)]'
@@ -1460,7 +1597,7 @@ export default function Sidebar({
                     <span className="truncate">Voice Hub</span>
                   </span>
                   {Number(smartCounts.voice || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-[10px] font-bold tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-xs font-bold tabular-nums shrink-0">
                       {smartCounts.voice}
                     </span>
                   )}
@@ -1483,7 +1620,7 @@ export default function Sidebar({
                     <span>All Pending &amp; Due</span>
                   </span>
                   {Number(smartCounts.pending || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-[var(--fg-amber)] border border-amber-500/30 text-xs font-semibold tabular-nums">
                       {smartCounts.pending}
                     </span>
                   )}
@@ -1503,7 +1640,7 @@ export default function Sidebar({
                     <span>Reminders</span>
                   </span>
                   {Number(smartCounts.reminders || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-[var(--fg-sky)] text-xs font-semibold tabular-nums">
                       {smartCounts.reminders}
                     </span>
                   )}
@@ -1538,7 +1675,7 @@ export default function Sidebar({
                     <span>Voice Notes Hub</span>
                   </span>
                   {Number(smartCounts.voice || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-[var(--fg-emerald)] text-xs font-semibold tabular-nums">
                       {smartCounts.voice}
                     </span>
                   )}
@@ -1548,10 +1685,10 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* WhatsApp-Style Category Filter Bar + Dropdown Manager (exact match to Android app on mobile) */}
+        {/* WhatsApp-Style Category Filter Bar + Dropdown Manager (transparent over ambient canvas) */}
         <div
           ref={catDropdownRef}
-          className="order-1 md:order-2 relative px-3 py-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5 bg-[var(--bg-header)]/90"
+          className="order-1 md:order-2 relative px-4 py-2 border-b border-[var(--glass-border)] flex items-center gap-1.5 bg-transparent"
         >
           <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             <button
@@ -1564,7 +1701,7 @@ export default function Sidebar({
               }`}
             >
               <span>All</span>
-              <span className="text-[11px] opacity-80 tabular-nums font-semibold">
+              <span className="text-xs opacity-80 tabular-nums font-semibold">
                 {visibleInAllCount}
               </span>
             </button>
@@ -1589,7 +1726,7 @@ export default function Sidebar({
                   <span className="truncate max-w-[130px]">{cat.name}</span>
                   {isHidden && <EyeOff className="w-3 h-3 text-amber-500 shrink-0" title="Hidden from All tab" />}
                   {stats.total > 0 && (
-                    <span className="text-[11px] opacity-80 tabular-nums font-semibold">
+                    <span className="text-xs opacity-80 tabular-nums font-semibold">
                       {stats.total}
                     </span>
                   )}
@@ -1608,7 +1745,7 @@ export default function Sidebar({
                 }`}
               >
                 <span>General</span>
-                <span className="text-[11px] opacity-80 tabular-nums font-semibold">
+                <span className="text-xs opacity-80 tabular-nums font-semibold">
                   {categoryCounts.generalTotal}
                 </span>
               </button>
@@ -1670,7 +1807,7 @@ export default function Sidebar({
                   />
                   <span className="truncate">All Projects</span>
                 </span>
-                <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
                   {visibleInAllCount}
                 </span>
               </button>
@@ -1709,7 +1846,7 @@ export default function Sidebar({
                         />
                       )}
                       {stats.pending > 0 && (
-                        <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                        <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
                           {stats.pending}
                         </span>
                       )}
@@ -1777,7 +1914,7 @@ export default function Sidebar({
                     />
                     <span className="truncate">General</span>
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                  <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
                     {categoryCounts.generalTotal}
                   </span>
                 </button>
@@ -1801,8 +1938,8 @@ export default function Sidebar({
       </div>
 
       <div className="flex-1 overflow-y-auto" onScroll={handlePaneScroll}>
-        {/* Flat WhatsApp-Style Project List + Optional Archived Section at bottom */}
-        <div className="px-2.5 md:px-2 py-2 pb-24 md:pb-3 space-y-2 md:space-y-0.5">
+        {/* Floating Glass Project List + Optional Archived Section at bottom */}
+        <div className="p-4 pb-24 md:pb-6 space-y-2">
           {displayedProjects.length === 0 ? (
             <div className="px-3 py-6 text-center space-y-2">
               <p className="text-xs text-[var(--text-muted)]">

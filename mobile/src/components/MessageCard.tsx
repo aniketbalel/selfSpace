@@ -120,7 +120,7 @@ export function MessageCard({
       ? palette.bgBubbleDone
       : message.status === 'due' || overdue || remindDue
         ? palette.bgBubbleDue
-        : palette.bgBubble;
+        : palette.glassBg;
 
   const isImg =
     Boolean(message.attachment_url) &&
@@ -220,13 +220,13 @@ export function MessageCard({
                 ? 'rgba(244,63,94,0.38)'
                 : message.status === 'done'
                   ? 'rgba(16,185,129,0.28)'
-                  : palette.borderSubtle,
+                  : palette.glassBorder,
             borderWidth: 1,
             flex: 1,
             maxWidth: '94%',
             alignSelf: 'flex-start',
           }}
-          className="rounded-2xl rounded-tl-md px-3 py-2.5"
+          className="rounded-2xl rounded-tl-md px-4 py-3"
         >
           {/* Top row: project badge / status pill / flags / menu */}
           <View className="flex-row items-center justify-between gap-2 mb-1.5">
@@ -237,8 +237,8 @@ export function MessageCard({
                   style={{ backgroundColor: palette.surfaceElevated }}
                   className="px-2 py-0.5 rounded-full flex-row items-center gap-1"
                 >
-                  <Text className="text-[10px]">{message.project_icon || '📁'}</Text>
-                  <Text style={{ color: palette.textPrimary }} className="text-[10px] font-semibold">
+                  <Text className="text-xs">{message.project_icon || '📁'}</Text>
+                  <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
                     {message.project_name}
                   </Text>
                 </Pressable>
@@ -258,7 +258,7 @@ export function MessageCard({
                   <AlarmClock size={10} color={remindDue ? '#f59e0b' : palette.fgSky} />
                   <Text
                     style={{ color: remindDue ? palette.fgAmber : palette.fgSky }}
-                    className="text-[10px] font-semibold"
+                    className="text-xs font-semibold"
                   >
                     {formatRemindBadge(message.remind_at)}
                   </Text>
@@ -277,7 +277,7 @@ export function MessageCard({
                   <Calendar size={10} color={overdue ? palette.fgRose : palette.fgAmber} />
                   <Text
                     style={{ color: overdue ? palette.fgRose : palette.fgAmber }}
-                    className="text-[10px] font-semibold"
+                    className="text-xs font-semibold"
                   >
                     {overdue ? `Overdue (${formatDueLabel(message.due_at)})` : formatDueLabel(message.due_at)}
                   </Text>
@@ -306,10 +306,10 @@ export function MessageCard({
               }}
               className="rounded-lg px-2.5 py-1.5 mb-2"
             >
-              <Text style={{ color: palette.fgEmerald }} className="text-[10px] font-semibold mb-0.5">
+              <Text style={{ color: palette.fgEmerald }} className="text-xs font-semibold mb-0.5">
                 {message.reply_to.type === 'voice' ? 'Voice note' : 'Replying to task'}
               </Text>
-              <Text style={{ color: palette.textSecondary }} className="text-[11px]" numberOfLines={2}>
+              <Text style={{ color: palette.textSecondary }} className="text-xs" numberOfLines={2}>
                 {message.reply_to.content ||
                   (message.reply_to.type === 'voice'
                     ? '🎤 Voice note'
@@ -388,7 +388,7 @@ export function MessageCard({
                 textDecorationLine: !isFolder && message.status === 'done' ? 'line-through' : 'none',
                 opacity: !isFolder && message.status === 'done' ? 0.72 : 1,
               }}
-              className="text-[14px] leading-5"
+              className="text-sm leading-5"
               selectable
             >
               {message.content}
@@ -466,7 +466,7 @@ export function MessageCard({
                   }}
                 />
                 <Pressable onPress={addChecklistItem} className="px-2 py-1 rounded-lg bg-emerald-600">
-                  <Text className="text-white text-[10px] font-bold">Add</Text>
+                  <Text className="text-white text-xs font-bold">Add</Text>
                 </Pressable>
                 {addingChecklist && !newCheckText.trim() ? (
                   <Pressable onPress={() => setAddingChecklist(false)} hitSlop={8} className="p-1">
@@ -482,14 +482,14 @@ export function MessageCard({
             {message.__pending ? (
               <View className="flex-row items-center gap-1">
                 <Clock size={10} color={palette.textMuted} />
-                <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                <Text style={{ color: palette.textMuted }} className="text-xs">
                   {message.__pendingLabel || 'Saving…'}
                 </Text>
               </View>
             ) : message.__queuedOffline ? (
               <View className="flex-row items-center gap-1">
                 <Clock size={10} color="#f59e0b" />
-                <Text style={{ color: palette.fgAmber }} className="text-[10px]">
+                <Text style={{ color: palette.fgAmber }} className="text-xs">
                   Queued offline
                 </Text>
               </View>
@@ -499,15 +499,15 @@ export function MessageCard({
                 className="flex-row items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20"
               >
                 <RefreshCw size={10} color="#fb7185" />
-                <Text className="text-rose-400 text-[10px] font-semibold">Retry</Text>
+                <Text className="text-rose-400 text-xs font-semibold">Retry</Text>
               </Pressable>
             ) : null}
             {message.edited_at ? (
-              <Text style={{ color: palette.textMuted }} className="text-[10px]">
+              <Text style={{ color: palette.textMuted }} className="text-xs">
                 edited
               </Text>
             ) : null}
-            <Text style={{ color: palette.textMuted }} className="text-[10px]">
+            <Text style={{ color: palette.textMuted }} className="text-xs">
               {formatTime(message.created_at)}
             </Text>
             {!message.__pending && !message.__failed && !message.__queuedOffline ? (
@@ -557,7 +557,7 @@ export function MessageCard({
                 />
                 <Text
                   style={{ color: isLight ? statusMeta.lightText : statusMeta.darkText }}
-                  className="text-[11px] font-semibold"
+                  className="text-xs font-semibold"
                 >
                   {statusMeta.shortLabel}
                 </Text>
@@ -577,8 +577,8 @@ export function MessageCard({
               }}
               className="flex-row items-center gap-1 px-2 py-1 rounded-full"
             >
-              <Text className="text-[11px]">{r.emoji}</Text>
-              <Text style={{ color: palette.textPrimary }} className="text-[10px] font-semibold">
+              <Text className="text-xs">{r.emoji}</Text>
+              <Text style={{ color: palette.textPrimary }} className="text-xs font-semibold">
                 {r.label}
               </Text>
             </Pressable>
@@ -621,7 +621,7 @@ export function MessageCard({
 
             <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
               {/* Status row */}
-              <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-2">
+              <Text style={{ color: palette.textSecondary }} className="text-xs font-bold uppercase mb-2">
                 Change Status
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
@@ -660,7 +660,7 @@ export function MessageCard({
               </ScrollView>
 
               {/* Set Due Date quick row */}
-              <Text style={{ color: palette.textSecondary }} className="text-[11px] font-bold uppercase mb-1.5">
+              <Text style={{ color: palette.textSecondary }} className="text-xs font-bold uppercase mb-1.5">
                 Set Due Date
               </Text>
               <View className="flex-row flex-wrap gap-1.5 mb-3">
@@ -850,13 +850,11 @@ export function MessageCard({
                     setMenuOpen(false);
                     setConfirmDeleteOpen(true);
                   }}
-                  style={({ pressed }) => ({
-                    backgroundColor: pressed
-                      ? isLight
-                        ? 'rgba(220,38,38,0.08)'
-                        : 'rgba(251,113,133,0.12)'
-                      : 'transparent',
-                  })}
+                  style={{
+                    backgroundColor: isLight
+                      ? 'rgba(220,38,38,0.05)'
+                      : 'rgba(251,113,133,0.08)',
+                  }}
                   className="flex-row items-center gap-3 px-3 py-2.5 rounded-xl"
                 >
                   <Trash2 size={18} color={isLight ? '#DC2626' : '#FB7185'} />
@@ -871,11 +869,11 @@ export function MessageCard({
             </ScrollView>
             <Pressable
               onPress={() => setMenuOpen(false)}
-              style={({ pressed }) => ({
-                backgroundColor: pressed ? palette.bgActive : palette.bgHover,
+              style={{
+                backgroundColor: palette.bgHover,
                 borderColor: palette.borderSubtle,
                 borderWidth: 1,
-              })}
+              }}
               className="mt-2 py-2.5 rounded-2xl items-center justify-center"
             >
               <Text style={{ color: palette.textSecondary }} className="text-sm font-semibold">

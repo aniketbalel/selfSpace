@@ -57,7 +57,9 @@ import type {
 } from '../lib/types';
 import {
   normalizeDefaultHubTab,
+  normalizeHubTabColors,
   normalizeHubTabOrder,
+  type HubTabColors,
   type HubTabId,
   type StartupHubTabPref,
 } from '../lib/superFeatures';
@@ -98,8 +100,10 @@ export interface TaskChatContextValue {
   customMoneyCategories: NonNullable<WallpaperPrefs['customMoneyCategories']>;
   moneySubcategories: NonNullable<WallpaperPrefs['moneySubcategories']>;
   moneyTags: NonNullable<WallpaperPrefs['moneyTags']>;
+  spendDailyNotes: NonNullable<WallpaperPrefs['spendDailyNotes']>;
   defaultCurrency: '₹' | '$' | '€';
   hubTabOrder: HubTabId[];
+  hubTabColors: HubTabColors;
   defaultHubTab: StartupHubTabPref;
   categories: Category[];
   projects: Project[];
@@ -153,9 +157,11 @@ export interface TaskChatContextValue {
   saveCustomMoneyCategories: (next: NonNullable<WallpaperPrefs['customMoneyCategories']>) => Promise<void>;
   saveMoneySubcategories: (next: NonNullable<WallpaperPrefs['moneySubcategories']>) => Promise<void>;
   saveMoneyTags: (next: NonNullable<WallpaperPrefs['moneyTags']>) => Promise<void>;
+  saveSpendDailyNotes: (next: NonNullable<WallpaperPrefs['spendDailyNotes']>) => Promise<void>;
   saveDefaultCurrency: (next: '₹' | '$' | '€') => Promise<void>;
   saveHubNavPrefs: (patch: {
     hubTabOrder?: HubTabId[];
+    hubTabColors?: Partial<HubTabColors>;
     defaultHubTab?: StartupHubTabPref;
   }) => Promise<void>;
   createCategory: (payload: {
@@ -331,11 +337,19 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     () => (Array.isArray(prefs.moneyTags) ? prefs.moneyTags : []),
     [prefs.moneyTags]
   );
+  const spendDailyNotes = useMemo(
+    () => (Array.isArray(prefs.spendDailyNotes) ? prefs.spendDailyNotes : []),
+    [prefs.spendDailyNotes]
+  );
   const defaultCurrency: '₹' | '$' | '€' =
     prefs.defaultCurrency === '$' || prefs.defaultCurrency === '€' ? prefs.defaultCurrency : '₹';
   const hubTabOrder = useMemo(
     () => normalizeHubTabOrder(prefs.hubTabOrder),
     [prefs.hubTabOrder]
+  );
+  const hubTabColors = useMemo(
+    () => normalizeHubTabColors(prefs.hubTabColors),
+    [prefs.hubTabColors]
   );
   const defaultHubTab: StartupHubTabPref = normalizeDefaultHubTab(prefs.defaultHubTab);
 
@@ -1254,6 +1268,13 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
     [saveWallpaperPrefs]
   );
 
+  const saveSpendDailyNotes = useCallback(
+    async (next: NonNullable<WallpaperPrefs['spendDailyNotes']>) => {
+      await saveWallpaperPrefs({ spendDailyNotes: next });
+    },
+    [saveWallpaperPrefs]
+  );
+
   const saveDefaultCurrency = useCallback(
     async (next: '₹' | '$' | '€') => {
       await saveWallpaperPrefs({ defaultCurrency: next });
@@ -1262,15 +1283,27 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveHubNavPrefs = useCallback(
-    async (patch: { hubTabOrder?: HubTabId[]; defaultHubTab?: StartupHubTabPref }) => {
+    async (patch: {
+      hubTabOrder?: HubTabId[];
+      hubTabColors?: Partial<HubTabColors>;
+      defaultHubTab?: StartupHubTabPref;
+    }) => {
       await saveWallpaperPrefs({
         ...(patch.hubTabOrder ? { hubTabOrder: normalizeHubTabOrder(patch.hubTabOrder) } : {}),
+        ...(patch.hubTabColors
+          ? {
+              hubTabColors: normalizeHubTabColors({
+                ...normalizeHubTabColors(prefs.hubTabColors),
+                ...patch.hubTabColors,
+              }),
+            }
+          : {}),
         ...(patch.defaultHubTab
           ? { defaultHubTab: normalizeDefaultHubTab(patch.defaultHubTab) }
           : {}),
       });
     },
-    [saveWallpaperPrefs]
+    [saveWallpaperPrefs, prefs.hubTabColors]
   );
 
   const createCategory = useCallback(
@@ -1769,8 +1802,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       customMoneyCategories,
       moneySubcategories,
       moneyTags,
+      spendDailyNotes,
       defaultCurrency,
       hubTabOrder,
+      hubTabColors,
       defaultHubTab,
       categories,
       projects,
@@ -1809,6 +1844,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       saveCustomMoneyCategories,
       saveMoneySubcategories,
       saveMoneyTags,
+      saveSpendDailyNotes,
       saveDefaultCurrency,
       saveHubNavPrefs,
       createCategory,
@@ -1877,8 +1913,10 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       customMoneyCategories,
       moneySubcategories,
       moneyTags,
+      spendDailyNotes,
       defaultCurrency,
       hubTabOrder,
+      hubTabColors,
       defaultHubTab,
       categories,
       projects,
@@ -1914,6 +1952,7 @@ export function TaskChatProvider({ children }: { children: React.ReactNode }) {
       saveCustomMoneyCategories,
       saveMoneySubcategories,
       saveMoneyTags,
+      saveSpendDailyNotes,
       saveDefaultCurrency,
       saveHubNavPrefs,
       createCategory,

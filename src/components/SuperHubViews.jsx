@@ -4,22 +4,21 @@ import {
   ArrowLeft,
   Bookmark,
   ChevronRight,
-  ExternalLink,
-  FileText,
   FolderPlus,
-  Image as ImageIcon,
   Loader2,
   MoreHorizontal,
   Plus,
   RotateCcw,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   BOOKMARK_TAGS,
-  BOOKMARK_TAG_MAP,
   classifyUrl,
   extractFirstUrl,
   getCachedLinkPreview,
+  getHubTabAccent,
 } from '../lib/superFeatures.js';
 import LinkPreviewCard from './LinkPreviewCard.jsx';
 import { ThemedConfirmModal } from './MobileSheet.jsx';
@@ -53,6 +52,9 @@ export function WebSavesBoard({
   projects = [],
   folderProjectIds = [],
   linkMeta = {},
+  accent: accentProp,
+  searchOpen = false,
+  onCloseSearch,
   onUpdateLinkMeta,
   onAddFolder,
   onEditFolder,
@@ -63,7 +65,9 @@ export function WebSavesBoard({
   onScroll,
 }) {
   const [activeFolderId, setActiveFolderId] = useState(null);
+  const savesAccent = accentProp || getHubTabAccent('saves', undefined, false);
   const [filter, setFilter] = useState('all');
+  const [savesQuery, setSavesQuery] = useState('');
   const [quickInput, setQuickInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -84,22 +88,24 @@ export function WebSavesBoard({
   );
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
+  // On desktop (md+), right pane defaults to showing 'All Saved' beside the folder rail
+  const effectiveFolderId = activeFolderId || '__all__';
   const activeFolder = useMemo(
     () => (activeFolderId && activeFolderId !== '__all__' ? projectMap.get(activeFolderId) || null : null),
     [activeFolderId, projectMap]
   );
+
+  const normalizedQuery = savesQuery.trim().toLowerCase();
 
   const savedItems = useMemo(() => {
     const out = [];
     for (const m of messages) {
       if (m.type === 'voice') continue;
       const inFolder = folderSet.has(m.project_id);
-      if (activeFolderId && activeFolderId !== '__all__') {
-        if (m.project_id !== activeFolderId) continue;
-      } else if (activeFolderId === '__all__') {
-        if (!inFolder && !extractFirstUrl(m.content || '')) continue;
+      if (effectiveFolderId !== '__all__') {
+        if (m.project_id !== effectiveFolderId) continue;
       } else {
-        continue;
+        if (!inFolder && !extractFirstUrl(m.content || '')) continue;
       }
       const url = extractFirstUrl(m.content || '');
       const info = url ? classifyUrl(url) : null;
@@ -113,7 +119,7 @@ export function WebSavesBoard({
       });
     }
     return out.sort((a, b) => String(b.msg.created_at).localeCompare(String(a.msg.created_at)));
-  }, [messages, activeFolderId, folderSet, linkMeta, projectMap]);
+  }, [messages, effectiveFolderId, folderSet, linkMeta, projectMap]);
 
   const allSavedStats = useMemo(() => {
     let links = 0;
@@ -129,7 +135,6 @@ export function WebSavesBoard({
     return { total: links + notes, links, notes };
   }, [messages, folderSet]);
 
-  // Group latest saved items per folder so each folder card previews what's inside
   const folderItemsMap = useMemo(() => {
     const map = new Map();
     for (const f of folders) map.set(f.id, []);
@@ -145,23 +150,38 @@ export function WebSavesBoard({
     return map;
   }, [folders, messages]);
 
+  const filteredFolders = useMemo(() => {
+    if (!normalizedQuery) return folders;
+    return folders.filter((f) => {
+      if ((f.name || '').toLowerCase().includes(normalizedQuery)) return true;
+      const items = folderItemsMap.get(f.id) || [];
+      return items.some((m) => String(m.content || '').toLowerCase().includes(normalizedQuery));
+    });
+  }, [folders, folderItemsMap, normalizedQuery]);
+
   const filtered = useMemo(() => {
-    if (filter === 'all') return savedItems;
-    if (filter === 'notes') return savedItems.filter((x) => !x.url);
-    if (filter === 'shopping') {
-      return savedItems.filter((x) => x.site === 'amazon' || x.site === 'flipkart' || x.site === 'shopping');
+    let list = savedItems;
+    if (filter === 'notes') list = list.filter((x) => !x.url);
+    else if (filter === 'shopping') {
+      list = list.filter((x) => x.site === 'amazon' || x.site === 'flipkart' || x.site === 'shopping');
+    } else if (filter === 'youtube' || filter === 'instagram') {
+      list = list.filter((x) => x.site === filter);
+    } else if (filter !== 'all') {
+      list = list.filter((x) => x.tag === filter);
     }
-    if (filter === 'youtube' || filter === 'instagram') {
-      return savedItems.filter((x) => x.site === filter);
+    if (normalizedQuery) {
+      list = list.filter((x) => {
+        const hay = `${x.msg.content || ''} ${x.url || ''} ${x.folderName || ''} ${x.msg.attachment_name || ''} ${x.tag || ''}`.toLowerCase();
+        return hay.includes(normalizedQuery);
+      });
     }
-    return savedItems.filter((x) => x.tag === filter);
-  }, [savedItems, filter]);
+    return list;
+  }, [savedItems, filter, normalizedQuery]);
 
   const handleQuickSaveSubmit = async (e) => {
     e.preventDefault();
     const text = quickInput.trim();
-    if (!text || saving) return;
-    if (!activeFolder?.id) return;
+    if (!text || saving || !activeFolder?.id) return;
     setSaveError('');
     setSaving(true);
     try {
@@ -175,288 +195,6 @@ export function WebSavesBoard({
     }
   };
 
-  if (!activeFolderId) {
-    return (
-      <div className="relative flex-1 flex flex-col min-h-0 bg-[var(--bg-app)] md:bg-[var(--bg-sidebar)]">
-      <div
-        onScroll={onScroll}
-        className="flex-1 overflow-y-auto p-3 pb-24 space-y-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[var(--text-primary)] truncate">Saved Folders</h2>
-            <p className="text-[11px] text-[var(--text-muted)] truncate">
-              {folders.length} {folders.length === 1 ? 'folder' : 'folders'} · {allSavedStats.links} links · {allSavedStats.notes} notes
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onAddFolder?.()}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-bold cursor-pointer shrink-0"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            <span>Add Folder</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setFilter('all');
-            setActiveFolderId('__all__');
-          }}
-          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/85 hover:bg-[var(--bg-hover)] p-3 flex items-center justify-between gap-3 cursor-pointer text-left transition"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-[var(--fg-sky)] flex items-center justify-center shrink-0">
-              <Bookmark className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[var(--text-primary)]">All Saved</div>
-              <div className="text-[10px] text-[var(--text-muted)] truncate">
-                {allSavedStats.links} links &amp; {allSavedStats.notes} notes across all folders
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-[var(--fg-sky)] text-[11px] font-bold tabular-nums">
-              {allSavedStats.total}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
-          </div>
-        </button>
-
-        {folders.length === 0 ? (
-          <div className="text-center py-12 px-4 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-bubble)]/40">
-            <div className="text-3xl mb-2">🔖</div>
-            <p className="text-xs font-bold text-[var(--text-primary)]">Create your first folder</p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Save reels, shopping links, articles &amp; ideas inside organized folders.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {folders.map((folder) => {
-              const items = folderItemsMap.get(folder.id) || [];
-              const count = items.length || folder.message_count || folder.total_tasks || 0;
-              const linkCount = items.filter((m) => Boolean(extractFirstUrl(m.content || ''))).length;
-              const noteCount = Math.max(0, items.length - linkCount);
-              const previewItems = items.slice(0, 3);
-              const extraCount = Math.max(0, items.length - previewItems.length);
-              const accent = folder.color || '#0ea5e9';
-              return (
-                <div
-                  key={folder.id}
-                  onClick={() => {
-                    setFilter('all');
-                    setActiveFolderId(folder.id);
-                  }}
-                  style={{ borderColor: `${accent}48` }}
-                  className="rounded-2xl border bg-[var(--bg-bubble)]/85 hover:bg-[var(--bg-hover)]/80 overflow-hidden cursor-pointer transition"
-                >
-                  {/* Folder Header */}
-                  <div className="px-3 py-2.5 flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div
-                        style={{ backgroundColor: `${accent}24` }}
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0"
-                      >
-                        {folder.icon || '🔖'}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13px] font-bold text-[var(--text-primary)] truncate">
-                          {folder.name}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)] tabular-nums truncate">
-                          {count === 0
-                            ? 'Empty folder'
-                            : `${count} saved${linkCount > 0 ? ` · ${linkCount} ${linkCount === 1 ? 'link' : 'links'}` : ''}${noteCount > 0 ? ` · ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}` : ''}`}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEditFolder?.(folder);
-                        }}
-                        aria-label={`Edit ${folder.name}`}
-                        className="p-1.5 rounded-lg hover:bg-[var(--surface-elevated)] text-[var(--text-muted)] cursor-pointer"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-                      <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
-                    </div>
-                  </div>
-
-                  {/* Preview of what's inside this folder */}
-                  <div className="border-t border-[var(--border-subtle)]/70 bg-[var(--bg-header)]/45 px-3 py-2 space-y-1.5">
-                    {previewItems.length === 0 ? (
-                      <div className="text-[11px] text-[var(--text-muted)] italic py-0.5">
-                        Tap to save a link, reel, or note inside
-                      </div>
-                    ) : (
-                      <>
-                        {previewItems.map((m) => {
-                          const url = extractFirstUrl(m.content || '');
-                          const isImg =
-                            Boolean(m.attachment_url) &&
-                            String(m.attachment_mime || '').startsWith('image/');
-                          const meta = linkMeta[m.id];
-                          const tagObj = meta?.tag ? BOOKMARK_TAG_MAP[meta.tag] : null;
-                          if (url) {
-                            const info = classifyUrl(url);
-                            const cached = getCachedLinkPreview(url);
-                            const thumb = cached?.thumbnailUrl || info.thumbnailUrl;
-                            const labelText = formatShortLinkLabel(url, info);
-                            return (
-                              <div key={m.id} className="flex items-center gap-2 min-w-0">
-                                {thumb ? (
-                                  <img
-                                    src={thumb}
-                                    alt=""
-                                    loading="lazy"
-                                    className="w-8 h-8 rounded-lg object-cover shrink-0 bg-black/20"
-                                  />
-                                ) : (
-                                  <div
-                                    style={{ backgroundColor: `${info.badgeColor}22`, color: info.badgeColor }}
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                  </div>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
-                                    {labelText}
-                                  </div>
-                                  <div className="flex items-center gap-1.5 mt-0.5">
-                                    <span
-                                      style={{ color: info.badgeColor }}
-                                      className="text-[9.5px] font-bold uppercase tracking-wide"
-                                    >
-                                      {info.label}
-                                    </span>
-                                    {tagObj && (
-                                      <span
-                                        style={{ color: tagObj.color, backgroundColor: tagObj.bg }}
-                                        className="px-1.5 py-0 rounded-full text-[9px] font-semibold"
-                                      >
-                                        {tagObj.label}
-                                      </span>
-                                    )}
-                                    {meta?.price && (
-                                      <span className="text-[9.5px] font-semibold text-[var(--text-secondary)] tabular-nums">
-                                        {meta.price}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-                          return (
-                            <div key={m.id} className="flex items-center gap-2 min-w-0">
-                              {isImg ? (
-                                <img
-                                  src={m.attachment_url}
-                                  alt=""
-                                  loading="lazy"
-                                  className="w-8 h-8 rounded-lg object-cover shrink-0 bg-black/20"
-                                />
-                              ) : (
-                                <div className="w-8 h-8 rounded-lg bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
-                                  {m.type === 'file' ? (
-                                    <ImageIcon className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <FileText className="w-3.5 h-3.5" />
-                                  )}
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11px] font-medium text-[var(--text-primary)] truncate">
-                                  {m.content || m.attachment_name || 'Saved photo'}
-                                </div>
-                                <div className="text-[9.5px] text-[var(--text-muted)]">
-                                  {isImg ? 'Saved photo' : m.type === 'file' ? 'Attachment' : 'Note'}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {extraCount > 0 && (
-                          <div className="pt-0.5 text-[10px] font-semibold text-[var(--fg-sky)]">
-                            +{extraCount} more inside →
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {archivedFolders.length > 0 && (
-          <div className="pt-1 space-y-2">
-            <button
-              type="button"
-              onClick={() => setShowArchivedFolders((v) => !v)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-header)]/60 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Archive className="w-3.5 h-3.5" />
-                <span>Archived Folders ({archivedFolders.length})</span>
-              </span>
-              <ChevronRight
-                className={`w-4 h-4 transition-transform ${showArchivedFolders ? 'rotate-90' : ''}`}
-              />
-            </button>
-            {showArchivedFolders && (
-              <div className="space-y-1.5">
-                {archivedFolders.map((folder) => (
-                  <div
-                    key={folder.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/60"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-base shrink-0">{folder.icon || '🔖'}</span>
-                      <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                        {folder.name}
-                      </span>
-                    </div>
-                    {onRestoreFolder && (
-                      <button
-                        type="button"
-                        onClick={() => onRestoreFolder(folder)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 hover:bg-sky-500/25 text-[var(--fg-sky)] text-[10px] font-bold cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Restore</span>
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      <button
-        type="button"
-        onClick={() => onAddFolder?.()}
-        aria-label="New save folder"
-        title="New Save Folder"
-        className="md:hidden absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-2xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-white shadow-xl flex items-center justify-center transition cursor-pointer"
-      >
-        <Plus className="w-6 h-6 stroke-[2.5]" />
-      </button>
-      </div>
-    );
-  }
-
   const chips = [
     { id: 'all', label: `All (${savedItems.length})` },
     { id: 'youtube', label: 'YouTube' },
@@ -466,161 +204,491 @@ export function WebSavesBoard({
     ...BOOKMARK_TAGS.map((t) => ({ id: t.id, label: t.label })),
   ];
 
+  // Unified responsive layout: Mobile = stacked folders -> drill-in; Desktop = 2-pane Folder rail + Content board
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-app)] md:bg-[var(--bg-sidebar)]">
-      <div className="px-3 py-2 border-b border-[var(--border-subtle)] space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveFolderId(null)}
-            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 text-[var(--text-primary)] shrink-0" />
-            <span className="text-base shrink-0">{activeFolder ? activeFolder.icon || '🔖' : '🗂️'}</span>
-            <span className="text-xs font-bold text-[var(--text-primary)] truncate">
-              {activeFolder ? activeFolder.name : 'All Saved'}
-            </span>
-          </button>
-          {activeFolder && (
-            <button
-              type="button"
-              onClick={() => onEditFolder?.(activeFolder)}
-              aria-label="Folder options"
-              className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+    <div className="relative flex-1 flex flex-col md:flex-row min-h-0 bg-transparent">
+      {/* LEFT PANE: Folder Rail */}
+      <aside
+        className={`${
+          activeFolderId ? 'hidden md:flex' : 'flex'
+        } flex-col w-full md:w-72 lg:w-80 shrink-0 min-h-0 md:border-r md:border-[var(--glass-border)] glass-header`}
+      >
+        <div
+          onScroll={onScroll}
+          className="flex-1 overflow-y-auto p-4 pb-24 md:pb-6 space-y-4"
+        >
+          {/* Scoped Saves-only Search */}
+          {(searchOpen || savesQuery) && (
+            <div
+              style={{ borderColor: savesAccent.border }}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-input-field)] border"
             >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {activeFolder && (
-          <div className="space-y-1">
-            <form onSubmit={handleQuickSaveSubmit} className="flex items-center gap-1.5">
+              <Search style={{ color: savesAccent.fg }} className="w-3.5 h-3.5 shrink-0" />
               <input
                 type="text"
-                value={quickInput}
-                disabled={saving}
-                onChange={(e) => {
-                  setQuickInput(e.target.value);
-                  if (saveError) setSaveError('');
-                }}
-                placeholder="Save a link, reel, or note for later..."
-                className="flex-1 min-w-0 px-3 py-1.5 rounded-full bg-[var(--bg-input-field)] border border-[var(--border-subtle)] focus:border-sky-500 text-xs text-[var(--text-primary)] outline-none disabled:opacity-60"
+                autoFocus={searchOpen}
+                value={savesQuery}
+                onChange={(e) => setSavesQuery(e.target.value)}
+                placeholder="Search Saves folders & links..."
+                className="flex-1 min-w-0 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
               />
               <button
-                type="submit"
-                disabled={saving || !quickInput.trim()}
-                aria-label={saving ? 'Saving item' : 'Save item'}
-                className="w-9 h-9 rounded-full bg-sky-500 hover:bg-sky-400 disabled:opacity-70 text-slate-950 flex items-center justify-center shrink-0 cursor-pointer transition"
+                type="button"
+                onClick={() => {
+                  setSavesQuery('');
+                  onCloseSearch?.();
+                }}
+                aria-label="Close Saves search"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
               >
-                {saving ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                )}
+                <X className="w-3.5 h-3.5" />
               </button>
-            </form>
-            {saveError && (
-              <p className="text-[10.5px] text-[var(--fg-rose)] px-2">{saveError}</p>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {chips.map((c) => (
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-[var(--text-primary)] truncate">Saved Folders</h2>
+            </div>
             <button
-              key={c.id}
               type="button"
-              onClick={() => setFilter(c.id)}
-              className={`shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer transition ${
-                filter === c.id
-                  ? 'bg-sky-500/18 border-sky-500/45 text-[var(--fg-sky)]'
-                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-              }`}
+              onClick={() => onAddFolder?.()}
+              style={{ backgroundColor: savesAccent.solidBg, color: savesAccent.onSolid }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full hover:brightness-110 text-xs font-bold cursor-pointer shrink-0 transition"
             >
-              {c.label}
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>Add</span>
             </button>
-          ))}
-        </div>
-      </div>
-
-      <div
-        onScroll={onScroll}
-        className="flex-1 overflow-y-auto p-3 pb-24 space-y-2.5"
-      >
-        {filtered.length === 0 ? (
-          <div className="text-center py-12 px-4">
-            <div className="text-3xl mb-2">{activeFolder?.icon || '🔖'}</div>
-            <p className="text-xs font-semibold text-[var(--text-primary)]">
-              {activeFolder ? 'Nothing saved here yet' : 'No saved items match this filter'}
-            </p>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              {activeFolder
-                ? 'Paste a link or note above to save it for later.'
-                : 'Open a folder to save a new link or note, or try switching the filter above.'}
-            </p>
           </div>
-        ) : (
-          filtered.map((item) => {
-            if (item.url) {
-              const noteText = extractNoteWithoutUrl(item.msg.content, item.url);
-              return (
-                <LinkPreviewCard
-                  key={item.msg.id}
-                  url={item.url}
-                  noteText={noteText}
-                  meta={linkMeta[item.msg.id]}
-                  projectName={activeFolderId === '__all__' ? item.folderName : undefined}
-                  onChangeMeta={(next) => onUpdateLinkMeta?.(item.msg.id, next)}
-                  onOpenProject={() => onOpenProject?.(item.msg.project_id)}
-                  onDelete={onDeleteMessage ? () => setConfirmDeleteMsg(item.msg) : undefined}
-                />
-              );
+
+          {/* Saves Numbers-First Hero KPI Strip (matches Spend & Notes!) */}
+          <div className="grid grid-cols-3 gap-2">
+            <div
+              style={{
+                borderColor: savesAccent.border,
+                backgroundColor: savesAccent.soft,
+              }}
+              className="rounded-2xl glass-card border p-2 text-center"
+            >
+              <div style={{ color: savesAccent.fg }} className="text-xs font-semibold uppercase tracking-wide truncate">
+                Folders
+              </div>
+              <div style={{ color: savesAccent.fg }} className="text-2xl font-extrabold tabular-nums leading-tight mt-0.5">
+                {folders.length}
+              </div>
+            </div>
+            <div className="rounded-2xl glass-card border border-sky-500/25 bg-sky-500/10 p-2 text-center">
+              <div className="text-xs font-semibold uppercase tracking-wide text-[var(--fg-sky)] truncate">
+                Links
+              </div>
+              <div className="text-2xl font-extrabold text-[var(--fg-sky)] tabular-nums leading-tight mt-0.5">
+                {allSavedStats.links}
+              </div>
+            </div>
+            <div className="rounded-2xl glass-card p-2 text-center">
+              <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] truncate">
+                Notes
+              </div>
+              <div className="text-2xl font-extrabold text-[var(--text-primary)] tabular-nums leading-tight mt-0.5">
+                {allSavedStats.notes}
+              </div>
+            </div>
+          </div>
+
+          {/* All Saved entry */}
+          <button
+            type="button"
+            onClick={() => {
+              setFilter('all');
+              setActiveFolderId('__all__');
+            }}
+            style={
+              effectiveFolderId === '__all__'
+                ? {
+                    backgroundColor: savesAccent.soft,
+                    borderColor: savesAccent.border,
+                  }
+                : undefined
             }
-            const isImg =
-              Boolean(item.msg.attachment_url) &&
-              String(item.msg.attachment_mime || '').startsWith('image/');
-            return (
+            className={`w-full rounded-2xl border p-4 flex items-center justify-between gap-2 cursor-pointer text-left transition ${
+              effectiveFolderId === '__all__'
+                ? 'glass-card'
+                : 'glass-card hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
               <div
-                key={item.msg.id}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/80 overflow-hidden"
+                style={{ backgroundColor: savesAccent.soft, color: savesAccent.fg }}
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
               >
-                {isImg && (
-                  <img
-                    src={item.msg.attachment_url}
-                    alt={item.msg.attachment_name || 'Saved photo'}
-                    className="w-full h-36 object-cover"
-                  />
-                )}
-                <div className="p-3 flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words">
-                      {item.msg.content || item.msg.attachment_name || 'Saved item'}
+                <Bookmark className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[var(--text-primary)]">All Saved</div>
+                <div className="text-xs text-[var(--text-muted)] truncate">
+                  {allSavedStats.links} {allSavedStats.links === 1 ? 'link' : 'links'} · {allSavedStats.notes} {allSavedStats.notes === 1 ? 'note' : 'notes'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <span
+                style={{ backgroundColor: savesAccent.soft, color: savesAccent.fg }}
+                className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums"
+              >
+                {allSavedStats.total}
+              </span>
+              <ChevronRight className="md:hidden w-4 h-4 text-[var(--text-muted)]" />
+            </div>
+          </button>
+
+          {/* Folder List */}
+          {filteredFolders.length === 0 ? (
+            <div className="text-center py-8 px-3 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-bubble)]/40">
+              <div className="text-2xl mb-1.5">🔖</div>
+              <p className="text-xs font-bold text-[var(--text-primary)]">
+                {normalizedQuery ? 'No matching folders' : 'Create your first folder'}
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                {normalizedQuery
+                  ? 'Try a different keyword inside Saves.'
+                  : 'Organize reels, shopping links & notes by folder.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredFolders.map((folder) => {
+                const items = folderItemsMap.get(folder.id) || [];
+                const count = items.length || folder.message_count || folder.total_tasks || 0;
+                const linkCount = items.filter((m) => Boolean(extractFirstUrl(m.content || ''))).length;
+                const noteCount = Math.max(0, items.length - linkCount);
+                const previewItems = items.slice(0, 2);
+                const extraCount = Math.max(0, items.length - previewItems.length);
+                const fAccent = folder.color || savesAccent.dot;
+                const isSelected = activeFolderId === folder.id;
+                return (
+                  <div
+                    key={folder.id}
+                    onClick={() => {
+                      setFilter('all');
+                      setActiveFolderId(folder.id);
+                    }}
+                    style={
+                      isSelected
+                        ? {
+                            backgroundColor: savesAccent.soft,
+                            borderColor: savesAccent.border,
+                          }
+                        : { borderColor: `${fAccent}38` }
+                    }
+                    className={`rounded-2xl border overflow-hidden cursor-pointer transition ${
+                      isSelected ? 'glass-card' : 'glass-card hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <div className="p-4 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <div
+                          style={{ backgroundColor: `${fAccent}24` }}
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0"
+                        >
+                          {folder.icon || '🔖'}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-base font-bold text-[var(--text-primary)] truncate">
+                            {folder.name}
+                          </div>
+                          <div className="text-xs text-[var(--text-muted)] truncate">
+                            {linkCount} {linkCount === 1 ? 'link' : 'links'} · {noteCount} {noteCount === 1 ? 'note' : 'notes'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          style={{ backgroundColor: `${fAccent}22`, color: fAccent }}
+                          className="text-xs font-bold px-1.5 py-0.5 rounded-full tabular-nums"
+                        >
+                          {count}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditFolder?.(folder);
+                          }}
+                          aria-label={`Folder options for ${folder.name}`}
+                          className="p-1 rounded-md hover:bg-[var(--bg-active)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    {activeFolderId === '__all__' && item.folderName && (
+
+                    {/* Preview items inside folder on mobile overview */}
+                    {previewItems.length > 0 && (
+                      <div className="md:hidden px-2.5 pb-2 space-y-1 border-t border-[var(--border-subtle)]/50 pt-1.5">
+                        {previewItems.map((pm) => {
+                          const pUrl = extractFirstUrl(pm.content || '');
+                          const pInfo = pUrl ? classifyUrl(pUrl) : null;
+                          const label = pUrl && pInfo ? formatShortLinkLabel(pUrl, pInfo) : pm.content || pm.attachment_name || 'Saved item';
+                          return (
+                            <div key={pm.id} className="text-xs text-[var(--text-secondary)] truncate">
+                              · {label}
+                            </div>
+                          );
+                        })}
+                        {extraCount > 0 && (
+                          <div style={{ color: savesAccent.fg }} className="text-xs font-semibold">
+                            +{extraCount} more inside ›
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Archived folders */}
+          {archivedFolders.length > 0 && (
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+              <button
+                type="button"
+                onClick={() => setShowArchivedFolders((v) => !v)}
+                className="w-full flex items-center justify-between text-xs font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Archive className="w-3.5 h-3.5" />
+                  Archived ({archivedFolders.length})
+                </span>
+                <span>{showArchivedFolders ? 'Hide' : 'Show'}</span>
+              </button>
+              {showArchivedFolders &&
+                archivedFolders.map((af) => (
+                  <div
+                    key={af.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-bubble)]/50 px-2.5 py-2 flex items-center justify-between gap-2"
+                  >
+                    <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                      {af.icon || '🔖'} {af.name}
+                    </span>
+                    {onRestoreFolder && (
                       <button
                         type="button"
-                        onClick={() => onOpenProject?.(item.msg.project_id)}
-                        className="text-[10px] text-[var(--fg-sky)] hover:underline mt-1 font-semibold cursor-pointer"
+                        onClick={() => onRestoreFolder(af)}
+                        style={{ color: savesAccent.fg }}
+                        className="inline-flex items-center gap-1 text-xs font-bold hover:underline cursor-pointer shrink-0"
                       >
-                        {item.folderName} ›
+                        <RotateCcw className="w-3 h-3" />
+                        Restore
                       </button>
                     )}
                   </div>
-                  {onDeleteMessage && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteMsg(item.msg)}
-                      className="p-1 text-[var(--text-muted)] hover:text-[var(--fg-rose)] cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                ))}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile-only FAB to add folder */}
+      {!activeFolderId && (
+        <button
+          type="button"
+          onClick={() => onAddFolder?.()}
+          aria-label="New save folder"
+          title="New Save Folder"
+          style={{ backgroundColor: savesAccent.solidBg, color: savesAccent.onSolid }}
+          className="md:hidden absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-2xl hover:brightness-110 active:scale-95 shadow-xl flex items-center justify-center transition cursor-pointer"
+        >
+          <Plus className="w-6 h-6 stroke-[2.5]" />
+        </button>
+      )}
+
+      {/* RIGHT PANE: Selected Folder or All Saved Content Board (always visible on md+) */}
+      <div
+        className={`${
+          activeFolderId ? 'flex' : 'hidden md:flex'
+        } flex-1 flex-col min-w-0 min-h-0 bg-transparent`}
+      >
+        <div className="px-4 md:px-6 py-4 border-b border-[var(--glass-border)] space-y-2 glass-header">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setActiveFolderId(null)}
+                aria-label="Back to folders"
+                className="md:hidden p-1 -ml-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <span className="text-base shrink-0">{activeFolder ? activeFolder.icon || '🔖' : '🗂️'}</span>
+              <span className="text-sm font-bold text-[var(--text-primary)] truncate">
+                {activeFolder ? activeFolder.name : 'All Saved'}
+              </span>
+              <span
+                style={{ backgroundColor: savesAccent.soft, color: savesAccent.fg }}
+                className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums shrink-0"
+              >
+                {filtered.length}
+              </span>
+            </div>
+            {activeFolder && (
+              <button
+                type="button"
+                onClick={() => onEditFolder?.(activeFolder)}
+                aria-label="Folder options"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer shrink-0"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {activeFolder && (
+            <div className="space-y-1">
+              <form onSubmit={handleQuickSaveSubmit} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={quickInput}
+                  disabled={saving}
+                  onChange={(e) => {
+                    setQuickInput(e.target.value);
+                    if (saveError) setSaveError('');
+                  }}
+                  placeholder="Save a link, reel, or note into this folder..."
+                  className="flex-1 min-w-0 px-3 py-1.5 rounded-full bg-[var(--bg-input-field)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] outline-none disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={saving || !quickInput.trim()}
+                  aria-label={saving ? 'Saving item' : 'Save item'}
+                  style={{ backgroundColor: savesAccent.solidBg, color: savesAccent.onSolid }}
+                  className="w-9 h-9 rounded-full hover:brightness-110 disabled:opacity-70 flex items-center justify-center shrink-0 cursor-pointer transition"
+                >
+                  {saving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                   )}
-                </div>
-              </div>
-            );
-          })
-        )}
+                </button>
+              </form>
+              {saveError && (
+                <p className="text-xs text-[var(--fg-rose)] px-2">{saveError}</p>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {chips.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setFilter(c.id)}
+                style={
+                  filter === c.id
+                    ? {
+                        backgroundColor: savesAccent.soft,
+                        borderColor: savesAccent.border,
+                        color: savesAccent.fg,
+                      }
+                    : undefined
+                }
+                className={`shrink-0 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer transition ${
+                  filter === c.id
+                    ? ''
+                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          onScroll={onScroll}
+          className="flex-1 overflow-y-auto p-4 md:p-6 pb-24 md:pb-8"
+        >
+          {filtered.length === 0 ? (
+            <div className="text-center py-12 px-4">
+              <div className="text-3xl mb-2">{activeFolder?.icon || '🔖'}</div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                {normalizedQuery
+                  ? `No saved items match "${savesQuery.trim()}"`
+                  : activeFolder
+                    ? 'Nothing saved here yet'
+                    : 'No saved items match this filter'}
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                {activeFolder
+                  ? 'Paste a link or note above to save it for later.'
+                  : 'Select a folder on the left to save a link or note.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
+              {filtered.map((item) => {
+                if (item.url) {
+                  const noteText = extractNoteWithoutUrl(item.msg.content, item.url);
+                  return (
+                    <LinkPreviewCard
+                      key={item.msg.id}
+                      url={item.url}
+                      noteText={noteText}
+                      meta={linkMeta[item.msg.id]}
+                      projectName={effectiveFolderId === '__all__' ? item.folderName : undefined}
+                      onChangeMeta={(next) => onUpdateLinkMeta?.(item.msg.id, next)}
+                      onOpenProject={() => onOpenProject?.(item.msg.project_id)}
+                      onDelete={onDeleteMessage ? () => setConfirmDeleteMsg(item.msg) : undefined}
+                    />
+                  );
+                }
+                const isImg =
+                  Boolean(item.msg.attachment_url) &&
+                  String(item.msg.attachment_mime || '').startsWith('image/');
+                return (
+                  <div
+                    key={item.msg.id}
+                    className="rounded-2xl glass-card overflow-hidden"
+                  >
+                    {isImg && (
+                      <img
+                        src={item.msg.attachment_url}
+                        alt={item.msg.attachment_name || 'Saved photo'}
+                        className="w-full h-36 object-cover"
+                      />
+                    )}
+                    <div className="p-3 flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                          {item.msg.content || item.msg.attachment_name || 'Saved item'}
+                        </div>
+                        {effectiveFolderId === '__all__' && item.folderName && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenProject?.(item.msg.project_id)}
+                            style={{ color: savesAccent.fg }}
+                            className="text-xs hover:underline mt-1 font-semibold cursor-pointer"
+                          >
+                            {item.folderName} ›
+                          </button>
+                        )}
+                      </div>
+                      {onDeleteMessage && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMsg(item.msg)}
+                          className="p-1 text-[var(--text-muted)] hover:text-[var(--fg-rose)] cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       <ThemedConfirmModal
@@ -641,4 +709,3 @@ export function WebSavesBoard({
 }
 
 export { WebExpensesPanel } from './WebExpensesPanel.jsx';
-

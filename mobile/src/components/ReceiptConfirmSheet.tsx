@@ -183,7 +183,7 @@ export function AboutMoneySpendBody({
               style={{ color: isAutoAdded ? palette.fgEmerald : palette.textSecondary }}
               className="text-xs font-semibold"
             >
-              {isAutoAdded ? '✓ Added to SelfSpace' : 'Add to SelfSpace Spend'}
+              {isAutoAdded ? '✓ Added to SelfSpace' : 'Review before saving'}
             </Text>
             <View
               style={{

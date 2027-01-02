@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   AppState,
+  Image,
   Pressable,
   ScrollView,
   Switch,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -18,6 +20,7 @@ import {
   ArrowUp,
   Bell,
   Bookmark,
+  Check,
   Cloud,
   Download,
   Fingerprint,
@@ -39,6 +42,7 @@ import {
 import { ThemedBottomSheet, ThemedConfirmModal } from './ThemedSheet';
 import { useTaskChat } from '../context/TaskChatContext';
 import { APP_VERSION } from '../lib/constants';
+import { APP_LOGO_PRESETS, useAppIcon, type AppIconId } from '../lib/appIcon';
 import {
   formatBackupStatusText,
   isWeeklyBackupDue,
@@ -53,10 +57,15 @@ import {
   type BackupWorkspaceState,
 } from '../lib/backup';
 import {
+  DEFAULT_HUB_TAB_COLORS,
+  HUB_ACCENT_COLOR_IDS,
+  HUB_ACCENT_PALETTES,
   HUB_TAB_IDS,
   HUB_TABS_META,
+  getHubTabAccent,
   moveHubTabInOrder,
   normalizeDefaultHubTab,
+  normalizeHubTabColors,
   normalizeHubTabOrder,
 } from '../lib/superFeatures';
 import {
@@ -94,6 +103,7 @@ export function SettingsModal({
     stickers,
     defaultRemindType,
     hubTabOrder,
+    hubTabColors,
     defaultHubTab,
     saveHubNavPrefs,
     defaultCurrency,
@@ -109,12 +119,14 @@ export function SettingsModal({
     customMoneyCategories,
     moneySubcategories,
     moneyTags,
+    spendDailyNotes,
     saveExpenses,
     saveMoneyAccounts,
     saveMoneyAccountGroups,
     saveCustomMoneyCategories,
     saveMoneySubcategories,
     saveMoneyTags,
+    saveSpendDailyNotes,
     biometricEnabled,
     setBiometricEnabled,
     setThemeMode,
@@ -150,6 +162,8 @@ export function SettingsModal({
     lastBackupAt: null,
   });
   const [backupBusy, setBackupBusy] = useState(false);
+  const [appIconId, setAppIconId] = useAppIcon();
+  const [iconBusy, setIconBusy] = useState(false);
 
   const customStickers = stickers.filter((s) => !s.is_builtin);
 
@@ -179,6 +193,7 @@ export function SettingsModal({
       customMoneyCategories,
       moneySubcategories,
       moneyTags,
+      spendDailyNotes,
       defaultCurrency,
     };
   }
@@ -290,6 +305,7 @@ export function SettingsModal({
           await saveMoneySubcategories(sp.moneySubcategories);
         }
         if (Array.isArray(sp.moneyTags)) await saveMoneyTags(sp.moneyTags);
+        if (Array.isArray(sp.spendDailyNotes)) await saveSpendDailyNotes(sp.spendDailyNotes);
         if (sp.defaultCurrency) await saveDefaultCurrency(sp.defaultCurrency);
       }
 
@@ -519,8 +535,13 @@ export function SettingsModal({
               {/* Navigation & Startup Tab */}
               {(() => {
                 const orderedTabs = normalizeHubTabOrder(hubTabOrder);
+                const normColors = normalizeHubTabColors(hubTabColors);
                 const normDefault = normalizeDefaultHubTab(defaultHubTab);
                 const isDefaultOrder = orderedTabs.every((id, i) => id === HUB_TAB_IDS[i]);
+                const isDefaultColors =
+                  normColors.chats === DEFAULT_HUB_TAB_COLORS.chats &&
+                  normColors.saves === DEFAULT_HUB_TAB_COLORS.saves &&
+                  normColors.spend === DEFAULT_HUB_TAB_COLORS.spend;
                 return (
                   <View
                     style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
@@ -531,35 +552,46 @@ export function SettingsModal({
                         <View className="flex-row items-center gap-1.5">
                           <ArrowLeftRight size={15} color={palette.fgEmerald} />
                           <Text style={{ color: palette.textPrimary }} className="text-sm font-bold">
-                            Navigation &amp; Startup Tab
+                            Navigation, Colors &amp; Startup Tab
                           </Text>
                         </View>
                         <Text style={{ color: palette.textSecondary }} className="text-[11px] mt-0.5">
-                          Reorder top tabs and pick which screen opens first
+                          Reorder tabs, customize Notes / Saves / Spend colors &amp; startup view
                         </Text>
                       </View>
-                      {!isDefaultOrder || normDefault !== 'auto' ? (
-                        <Pressable
+                      {!isDefaultOrder || !isDefaultColors || normDefault !== 'auto' ? (
+                        <TouchableOpacity
+                          activeOpacity={0.75}
                           onPress={() =>
-                            saveHubNavPrefs({ hubTabOrder: [...HUB_TAB_IDS], defaultHubTab: 'auto' })
+                            saveHubNavPrefs({
+                              hubTabOrder: [...HUB_TAB_IDS],
+                              hubTabColors: { ...DEFAULT_HUB_TAB_COLORS },
+                              defaultHubTab: 'auto',
+                            })
                           }
-                          style={{ backgroundColor: palette.bgActive }}
-                          className="flex-row items-center gap-1 px-2 py-1 rounded-lg"
+                          style={{
+                            backgroundColor: palette.bgActive,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: 8,
+                          }}
                         >
                           <RotateCcw size={11} color={palette.textSecondary} />
                           <Text style={{ color: palette.textSecondary }} className="text-[11px] font-semibold">
                             Reset
                           </Text>
-                        </Pressable>
+                        </TouchableOpacity>
                       ) : null}
                     </View>
 
-                    <View className="gap-1.5">
+                    <View className="gap-2">
                       {orderedTabs.map((id, idx) => {
                         const meta = HUB_TABS_META[id];
                         const Icon = id === 'chats' ? NotebookPen : id === 'saves' ? Bookmark : Wallet;
-                        const iconColor =
-                          id === 'chats' ? palette.fgEmerald : id === 'saves' ? palette.fgSky : '#F59E0B';
+                        const accent = getHubTabAccent(id, normColors, isLight);
                         return (
                           <View
                             key={id}
@@ -568,62 +600,106 @@ export function SettingsModal({
                               borderColor: palette.borderSubtle,
                               borderWidth: 1,
                             }}
-                            className="flex-row items-center justify-between px-2.5 py-2 rounded-xl gap-2"
+                            className="px-2.5 py-2 rounded-xl gap-2"
                           >
-                            <View className="flex-row items-center gap-2 flex-1 min-w-0">
-                              <Text
-                                style={{ color: palette.textMuted, fontVariant: ['tabular-nums'] }}
-                                className="text-[11px] font-bold w-4"
-                              >
-                                {idx + 1}.
-                              </Text>
-                              <Icon size={15} color={iconColor} />
-                              <View className="flex-1 min-w-0">
-                                <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
-                                  {meta.label}
-                                </Text>
+                            <View className="flex-row items-center justify-between gap-2">
+                              <View className="flex-row items-center gap-2 flex-1 min-w-0">
                                 <Text
-                                  style={{ color: palette.textMuted }}
-                                  className="text-[10px]"
-                                  numberOfLines={1}
+                                  style={{ color: palette.textMuted, fontVariant: ['tabular-nums'] }}
+                                  className="text-[11px] font-bold w-4"
                                 >
-                                  {meta.shortDesc}
+                                  {idx + 1}.
                                 </Text>
+                                <Icon size={15} color={accent.fg} />
+                                <View className="flex-1 min-w-0">
+                                  <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
+                                    {meta.label}
+                                  </Text>
+                                  <Text
+                                    style={{ color: palette.textMuted }}
+                                    className="text-[10px]"
+                                    numberOfLines={1}
+                                  >
+                                    {meta.shortDesc}
+                                  </Text>
+                                </View>
+                              </View>
+                              <View className="flex-row items-center gap-1">
+                                <TouchableOpacity
+                                  activeOpacity={0.75}
+                                  disabled={idx === 0}
+                                  onPress={() =>
+                                    saveHubNavPrefs({
+                                      hubTabOrder: moveHubTabInOrder(orderedTabs, id, -1),
+                                    })
+                                  }
+                                  accessibilityLabel={`Move ${meta.label} up`}
+                                  style={{
+                                    backgroundColor: isLight ? '#E3EAE3' : '#242C27',
+                                    opacity: idx === 0 ? 0.25 : 1,
+                                    padding: 6,
+                                    borderRadius: 8,
+                                  }}
+                                >
+                                  <ArrowUp size={13} color={palette.textPrimary} />
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  activeOpacity={0.75}
+                                  disabled={idx === orderedTabs.length - 1}
+                                  onPress={() =>
+                                    saveHubNavPrefs({
+                                      hubTabOrder: moveHubTabInOrder(orderedTabs, id, 1),
+                                    })
+                                  }
+                                  accessibilityLabel={`Move ${meta.label} down`}
+                                  style={{
+                                    backgroundColor: isLight ? '#E3EAE3' : '#242C27',
+                                    opacity: idx === orderedTabs.length - 1 ? 0.25 : 1,
+                                    padding: 6,
+                                    borderRadius: 8,
+                                  }}
+                                >
+                                  <ArrowDown size={13} color={palette.textPrimary} />
+                                </TouchableOpacity>
                               </View>
                             </View>
-                            <View className="flex-row items-center gap-1">
-                              <Pressable
-                                disabled={idx === 0}
-                                onPress={() =>
-                                  saveHubNavPrefs({
-                                    hubTabOrder: moveHubTabInOrder(orderedTabs, id, -1),
-                                  })
-                                }
-                                accessibilityLabel={`Move ${meta.label} up`}
-                                style={{
-                                  backgroundColor: isLight ? '#E3EAE3' : '#242C27',
-                                  opacity: idx === 0 ? 0.25 : 1,
-                                }}
-                                className="p-1.5 rounded-lg"
-                              >
-                                <ArrowUp size={13} color={palette.textPrimary} />
-                              </Pressable>
-                              <Pressable
-                                disabled={idx === orderedTabs.length - 1}
-                                onPress={() =>
-                                  saveHubNavPrefs({
-                                    hubTabOrder: moveHubTabInOrder(orderedTabs, id, 1),
-                                  })
-                                }
-                                accessibilityLabel={`Move ${meta.label} down`}
-                                style={{
-                                  backgroundColor: isLight ? '#E3EAE3' : '#242C27',
-                                  opacity: idx === orderedTabs.length - 1 ? 0.25 : 1,
-                                }}
-                                className="p-1.5 rounded-lg"
-                              >
-                                <ArrowDown size={13} color={palette.textPrimary} />
-                              </Pressable>
+                            {/* Customizable Section Accent Color Swatches */}
+                            <View className="flex-row items-center justify-between pt-0.5 pl-6">
+                              <Text style={{ color: palette.textMuted }} className="text-[10px] font-semibold">
+                                Color: <Text style={{ color: accent.fg }}>{accent.label}</Text>
+                              </Text>
+                              <View className="flex-row items-center gap-2">
+                                {HUB_ACCENT_COLOR_IDS.map((cid) => {
+                                  const sw = HUB_ACCENT_PALETTES[cid];
+                                  const selected = normColors[id] === cid;
+                                  return (
+                                    <TouchableOpacity
+                                      key={cid}
+                                      activeOpacity={0.75}
+                                      onPress={() =>
+                                        saveHubNavPrefs({
+                                          hubTabColors: { ...normColors, [id]: cid },
+                                        })
+                                      }
+                                      accessibilityLabel={`Set ${meta.label} color to ${sw.label}`}
+                                      style={{
+                                        width: 22,
+                                        height: 22,
+                                        borderRadius: 11,
+                                        backgroundColor: isLight ? sw.solidLight : sw.hex,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        borderWidth: selected ? 2 : 1,
+                                        borderColor: selected ? palette.textPrimary : 'rgba(255,255,255,0.18)',
+                                      }}
+                                    >
+                                      {selected ? (
+                                        <Check size={11} color={isLight ? sw.onSolidLight : sw.onSolid} strokeWidth={3} />
+                                      ) : null}
+                                    </TouchableOpacity>
+                                  );
+                                })}
+                              </View>
                             </View>
                           </View>
                         );
@@ -993,6 +1069,110 @@ export function SettingsModal({
                 </View>
               </View>
             ) : null}
+
+            {/* App Logo (This Device Only) */}
+            <View
+              style={{ backgroundColor: palette.bgHeader, borderColor: palette.borderSubtle, borderWidth: 1 }}
+              className="rounded-2xl p-3 gap-2.5 mb-4"
+            >
+              <View>
+                <Text style={{ color: palette.textPrimary }} className="text-xs font-bold">
+                  App Logo (This Device Only)
+                </Text>
+                <Text style={{ color: palette.textMuted }} className="text-[10.5px] mt-0.5">
+                  Changes your home screen &amp; app drawer icon. Not synced to cloud.
+                </Text>
+              </View>
+              <View className="flex-row flex-wrap gap-2">
+                {APP_LOGO_PRESETS.map((preset) => {
+                  const active = appIconId === preset.id;
+                  return (
+                    <TouchableOpacity
+                      key={preset.id}
+                      activeOpacity={0.75}
+                      disabled={iconBusy}
+                      onPress={async () => {
+                        setIconBusy(true);
+                        try {
+                          const res = await setAppIconId(preset.id as AppIconId);
+                          if (res.nativeApplied) {
+                            toast(`App logo changed to ${preset.label} (launcher may take a few seconds)`);
+                          } else {
+                            toast(`Logo saved: ${preset.label} (install latest APK to change home screen icon)`);
+                          }
+                        } finally {
+                          setIconBusy(false);
+                        }
+                      }}
+                      style={{
+                        width: '30.5%',
+                        minWidth: 88,
+                        flexGrow: 1,
+                        alignItems: 'center',
+                        paddingVertical: 10,
+                        paddingHorizontal: 6,
+                        borderRadius: 14,
+                        backgroundColor: active ? 'rgba(16,185,129,0.14)' : palette.bgInputField,
+                        borderColor: active ? palette.fgEmerald : palette.borderSubtle,
+                        borderWidth: active ? 1.5 : 1,
+                        opacity: iconBusy ? 0.65 : 1,
+                      }}
+                      accessibilityLabel={`Set ${preset.label} app logo`}
+                    >
+                      <View style={{ position: 'relative', marginBottom: 6 }}>
+                        <Image
+                          source={preset.source}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,255,255,0.12)',
+                          }}
+                          resizeMode="cover"
+                        />
+                        {active ? (
+                          <View
+                            style={{
+                              position: 'absolute',
+                              top: -4,
+                              right: -4,
+                              width: 18,
+                              height: 18,
+                              borderRadius: 9,
+                              backgroundColor: '#10b981',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              borderWidth: 1.5,
+                              borderColor: palette.bgHeader,
+                            }}
+                          >
+                            <Check size={10} color="#06281e" strokeWidth={3} />
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text
+                        style={{ color: active ? palette.fgEmerald : palette.textPrimary }}
+                        className="text-[11px] font-bold"
+                        numberOfLines={1}
+                      >
+                        {preset.label}
+                      </Text>
+                      <Text
+                        style={{ color: palette.textMuted }}
+                        className="text-[9.5px]"
+                        numberOfLines={1}
+                      >
+                        {preset.desc}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={{ color: palette.textMuted }} className="text-[10px]">
+                Android only allows built-in logo presets for launcher icons (gallery photos cannot replace the home screen icon directly).
+              </Text>
+            </View>
 
             {/* Backups & Weekly Auto-Backup */}
             <View

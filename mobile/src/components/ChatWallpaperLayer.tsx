@@ -34,8 +34,10 @@ export function ChatWallpaperLayer({ prefs, isLight }: ChatWallpaperLayerProps) 
     : 'rgba(255, 255, 255, 0.045)';
   const showDoodle = !isCustom && (prefs.kind === 'default' || Boolean(preset.showDoodle));
 
+  const containerBg = !isCustom && prefs.kind === 'default' ? 'transparent' : baseBg;
+
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: baseBg }]}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: containerBg }]}>
       {isCustom ? (
         <Image
           source={{ uri: prefs.customUrl! }}

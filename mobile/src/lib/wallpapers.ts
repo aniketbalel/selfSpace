@@ -5,11 +5,13 @@ import {
   normalizeCustomMoneyCategories,
   normalizeDefaultHubTab,
   normalizeExpenses,
+  normalizeHubTabColors,
   normalizeHubTabOrder,
   normalizeLinkMetaMap,
   normalizeMoneyAccounts,
   normalizeMoneySubcategories,
   normalizeMoneyTags,
+  normalizeSpendDailyNotes,
 } from './superFeatures';
 import type { WallpaperPrefs } from './types';
 
@@ -54,8 +56,10 @@ export const DEFAULT_WALLPAPER_PREFS: WallpaperPrefs = {
   customMoneyCategories: [],
   moneySubcategories: {},
   moneyTags: [],
+  spendDailyNotes: [],
   defaultCurrency: '₹',
   hubTabOrder: ['chats', 'saves', 'spend'],
+  hubTabColors: { chats: 'emerald', saves: 'purple', spend: 'amber' },
   defaultHubTab: 'auto',
   updatedAt: '',
 };
@@ -131,8 +135,10 @@ export function normalizeWallpaperPrefs(raw: unknown): WallpaperPrefs {
     customMoneyCategories: normalizeCustomMoneyCategories(src.customMoneyCategories),
     moneySubcategories: normalizeMoneySubcategories(src.moneySubcategories),
     moneyTags: normalizeMoneyTags(src.moneyTags),
+    spendDailyNotes: normalizeSpendDailyNotes(src.spendDailyNotes),
     defaultCurrency: src.defaultCurrency === '$' || src.defaultCurrency === '€' ? src.defaultCurrency : '₹',
     hubTabOrder: normalizeHubTabOrder(src.hubTabOrder),
+    hubTabColors: normalizeHubTabColors(src.hubTabColors),
     defaultHubTab: normalizeDefaultHubTab(src.defaultHubTab),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
   };
@@ -156,8 +162,10 @@ export function serializeAppPrefsRow(prefs: Partial<WallpaperPrefs>) {
     customMoneyCategories: norm.customMoneyCategories || [],
     moneySubcategories: norm.moneySubcategories || {},
     moneyTags: norm.moneyTags || [],
+    spendDailyNotes: norm.spendDailyNotes || [],
     defaultCurrency: norm.defaultCurrency || '₹',
     hubTabOrder: norm.hubTabOrder,
+    hubTabColors: norm.hubTabColors,
     defaultHubTab: norm.defaultHubTab,
     updatedAt: norm.updatedAt || new Date().toISOString(),
   };
@@ -215,8 +223,10 @@ export async function saveCachedWallpaperPrefs(prefs: Partial<WallpaperPrefs>): 
         customMoneyCategories: norm.customMoneyCategories || [],
         moneySubcategories: norm.moneySubcategories || {},
         moneyTags: norm.moneyTags || [],
+        spendDailyNotes: norm.spendDailyNotes || [],
         defaultCurrency: norm.defaultCurrency || '₹',
         hubTabOrder: norm.hubTabOrder,
+        hubTabColors: norm.hubTabColors,
         defaultHubTab: norm.defaultHubTab,
         updatedAt: norm.updatedAt,
       })

@@ -29,3 +29,54 @@
 - **Verification before reporting done:**
   - Web: `npm test` and `npm run build`
   - Mobile: `npx tsc --noEmit` (and `npx expo export --platform android` when modifying mobile code)
+
+## 6. Known Pitfalls & Anti-Regression Rules (NEVER Repeat)
+Every mistake below actually broke the app in production or on-device testing. **Check this list before writing or modifying any UI, modal, or native code.**
+
+### 6.1 Blank Space Between Android Keyboard & App/Modal (Double Keyboard Padding)
+- **Why it happened:** `KeyboardAvoidingView` had `behavior="height"` (or unconditional `behavior="padding"`) on Android. Because Android (`softwareKeyboardLayoutMode: "resize"` / `adjustResize` + edge-to-edge) **already resizes the window** when the keyboard opens, `KeyboardAvoidingView` shrunk/padded the container a **second time**, creating a giant ~280–340px blank dark gap above the keyboard and pushing modal headers off-screen.
+- **Rule / How to avoid:**
+  - Keep `"softwareKeyboardLayoutMode": "resize"` explicitly in `mobile/app.json` under `android`.
+  - **Every** `<KeyboardAvoidingView>` in `mobile/` MUST use:
+    `behavior={Platform.OS === 'ios' ? 'padding' : undefined}`
+  - **NEVER** use `behavior="height"` or unconditional `behavior="padding"` on Android.
+  - **Form-heavy modals with multiple `TextInput`s (like Add/Edit Transaction):** Use a **full-screen `Modal` (`transparent={false}`, `flex: 1`, `SafeAreaView`)** — **NOT** a floating `transparent` `rounded-t-3xl max-h-[92%]` sheet — because Android transparent modals collapse `<ScrollView style={{ flexShrink: 1 }}>` and push the header off-screen when the keyboard opens.
+  - **Date & Time inputs on Android:** Always use tappable picker buttons opening `CalendarDatePickerModal` / `TimePickerModal` (`mobile/src/components/DateTimePickerModal.tsx`) — never raw `YYYY-MM-DD` / `HH:mm` `TextInput`s.
+
+### 6.2 `Pressable` `style={({ pressed }) => ({ ... })}` Silently Drops Styles
+- **Why it happened:** With **NativeWind v4.2.7 + React Native 0.88.2**, passing a style function `style={({ pressed }) => ...}` to `<Pressable>` silently drops layout/background/border styles (`flex: 1`, `height`, `backgroundColor`, `borderRadius`, `position: 'absolute'`). This made **all 3 floating `+` FABs disappear**, broke the entire **`AmountKeypad`** grid, and broke the **`Unlock SelfSpace`** / ActionSheet buttons.
+- **Rule / How to avoid:**
+  - **NEVER** use `style={({ pressed }) => ...}` anywhere in `mobile/`.
+  - Always use **static plain style objects** (`style={{ ... }}` or `StyleSheet.create`), or `<TouchableOpacity activeOpacity={0.75} style={...}>` for pressed opacity feedback.
+
+### 6.3 `flex-1` Inside Heightless Bottom Sheets Collapses Content to `0px`
+- **Why it happened:** `ThemedBottomSheet` uses `max-h-[90%]` / `max-h-[92%]` with **no explicit `height`**. In React Native Yoga, placing `flex-1` (`flexBasis: 0`) on a direct child inside a `maxHeight`-only parent collapses the child to **`0px` height** (this hid the entire `ShareTargetModal` `"Added to SelfSpace"` body so only the header bar showed).
+- **Rule / How to avoid:**
+  - Inside `ThemedBottomSheet` or any `max-h-[...]` modal without an explicit `height`, use **`style={{ flexShrink: 1 }}`** on inner wrappers/`ScrollView`s — **NEVER `flex-1`**.
+
+### 6.4 Invisible FABs on Android Fabric (`position: 'absolute'` + `transform` + `elevation`)
+- **Why it happened:** Combining `position: 'absolute'`, `transform`, and `elevation` on the same native node triggers Android Fabric / OEM RenderNode clipping.
+- **Rule / How to avoid:**
+  - Always reuse **`mobile/src/components/FloatingActionButton.tsx`** (outer `<View collapsable={false} pointerEvents="box-none">` for positioning/zIndex, inner `<TouchableOpacity>` with solid `backgroundColor`, `elevation`, and zero `transform`).
+  - Render the FAB as the **last painted child** in its screen container so Android always draws it on top.
+  - Keep FABs visible on all primary creation screens (`Notes`, `Saves`, and `Spend` except the `More` settings form).
+
+### 6.5 Never Auto-Save Before Explicit User Confirmation
+- **Why it happened:** `ShareTargetModal` auto-saved transactions & auto-created categories on arrival, so tapping `Cancel`, `X`, or leaving the sheet still saved unwanted entries.
+- **Rule / How to avoid:**
+  - In **Share-to-Spend** (and all review/preview sheets), hold parsed data and any `suggestedCategory` **only in draft state/ref**. Write to `expenses` / `customMoneyCategories` **only** when the user explicitly taps **`Save`**.
+
+### 6.6 Keep Desktop Web Truly Desktop (Never a Narrow Mobile Column)
+- **Why it happened:** `Spend` and `Saves` rendered a narrow centered mobile column with a full-width mobile bottom tab bar on desktop screens.
+- **Rule / How to avoid:**
+  - On desktop (`md+`), `Spend` uses a **2-pane left navigation rail** (`md:flex-row`) and hides the mobile bottom bar & mobile FAB (`md:hidden`).
+  - On desktop (`md+`), `Saves` uses a responsive multi-column grid (`md:grid-cols-2 xl:grid-cols-3`).
+  - On Android modals/sheets, keep responsive `width: '100%', maxWidth: 520–560, alignSelf: 'center'` so tablets and foldables look crisp too.
+
+### 6.7 Android Manifest Merger Conflict (`com.google.mlkit.vision.DEPENDENCIES`)
+- **Why it happened:** `expo-camera` defines `barcode_ui` and our OCR defines `ocr` on the same meta-data key, failing Gradle `:app:processReleaseMainManifest`.
+- **Rule / How to avoid:**
+  - In `mobile/plugins/withTaskChatAndroid.js`, always ensure `xmlns:tools` is set on `<manifest>` and merge ML Kit dependencies as **`barcode_ui,ocr`** with **`tools:replace="android:value"`**.
+
+### 6.8 Calendar-Month Clamping for Billing & EMI Due Dates
+- **Rule / How to avoid:** Always use `daysInMonth`, `clampDayToMonth`, and `buildClampedDateKey` so day `31` automatically adjusts to `28` (Feb non-leap), `29` (Feb leap), `30` (Apr/Jun/Sep/Nov), and `31` (Jan/Mar/May/Jul/Aug/Oct/Dec).

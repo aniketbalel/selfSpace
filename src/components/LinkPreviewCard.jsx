@@ -63,8 +63,8 @@ export default function LinkPreviewCard({
 
   return (
     <div
-      className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-header)]/85 overflow-hidden ${
-        compact ? 'mt-1.5 max-w-sm' : ''
+      className={`rounded-2xl glass-card overflow-hidden ${
+        compact ? 'mt-2 max-w-sm' : ''
       }`}
     >
       <a
@@ -91,7 +91,7 @@ export default function LinkPreviewCard({
             )}
             <span
               style={{ backgroundColor: preview.badgeColor }}
-              className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow"
+              className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-xs font-bold text-white shadow"
             >
               {preview.label}
             </span>
@@ -115,10 +115,10 @@ export default function LinkPreviewCard({
                 )}
               </div>
               <div className="min-w-0">
-                <div className="text-[12px] font-bold text-[var(--text-primary)] truncate">
+                <div className="text-xs font-bold text-[var(--text-primary)] truncate">
                   {preview.label}
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                <div className="text-xs text-[var(--text-muted)] truncate">
                   {preview.domain || 'Web link'}
                 </div>
               </div>
@@ -129,12 +129,12 @@ export default function LinkPreviewCard({
 
         <div className="px-3 pt-2 pb-1.5">
           {preview.title && (
-            <div className="text-[12px] font-semibold text-[var(--text-primary)] line-clamp-2 leading-snug">
+            <div className="text-xs font-semibold text-[var(--text-primary)] line-clamp-2 leading-snug">
               {preview.title}
             </div>
           )}
           <div
-            className={`text-[11px] truncate ${
+            className={`text-xs truncate ${
               preview.title ? 'text-[var(--text-muted)] mt-0.5' : 'text-[var(--fg-emerald)]'
             }`}
           >
@@ -144,7 +144,7 @@ export default function LinkPreviewCard({
       </a>
 
       {noteText ? (
-        <div className="px-3 pb-2 text-[11.5px] text-[var(--text-primary)] whitespace-pre-wrap break-words leading-snug">
+        <div className="px-3 pb-2 text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words leading-snug">
           {noteText}
         </div>
       ) : null}
@@ -162,7 +162,7 @@ export default function LinkPreviewCard({
                     borderColor: activeTag ? activeTag.color : 'var(--border-subtle)',
                     color: activeTag ? activeTag.color : 'var(--text-secondary)',
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs font-semibold cursor-pointer"
                 >
                   <Tag className="w-2.5 h-2.5" />
                   <span>{activeTag ? activeTag.label : 'Tag'}</span>
@@ -184,13 +184,13 @@ export default function LinkPreviewCard({
                   }}
                   placeholder="₹999"
                   autoFocus
-                  className="w-20 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-input-field)] border border-emerald-500 text-[var(--text-primary)] outline-none"
+                  className="w-20 px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--bg-input-field)] border border-emerald-500 text-[var(--text-primary)] outline-none"
                 />
               ) : onChangeMeta ? (
                 <button
                   type="button"
                   onClick={() => setEditingPrice(true)}
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-full border text-xs font-semibold cursor-pointer ${
                     meta?.price
                       ? 'border-emerald-500/45 bg-emerald-500/15 text-[var(--fg-emerald)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-hover)] text-[var(--text-muted)]'
@@ -200,7 +200,7 @@ export default function LinkPreviewCard({
                 </button>
               ) : (
                 meta?.price && (
-                  <span className="text-[10px] font-bold text-[var(--fg-emerald)]">{meta.price}</span>
+                  <span className="text-xs font-bold text-[var(--fg-emerald)]">{meta.price}</span>
                 )
               )}
             </div>
@@ -210,7 +210,7 @@ export default function LinkPreviewCard({
                 <button
                   type="button"
                   onClick={onOpenProject}
-                  className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--fg-emerald)] truncate cursor-pointer"
+                  className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--fg-emerald)] truncate cursor-pointer"
                 >
                   {projectName} ›
                 </button>
@@ -246,7 +246,7 @@ export default function LinkPreviewCard({
                       borderColor: t.color,
                       color: selected ? '#0e1511' : t.color,
                     }}
-                    className="shrink-0 px-2.5 py-1 rounded-full border text-[10px] font-bold cursor-pointer"
+                    className="shrink-0 px-2.5 py-1 rounded-full border text-xs font-bold cursor-pointer"
                   >
                     {t.label}
                   </button>

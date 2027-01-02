@@ -2,8 +2,10 @@ package com.taskchat.app;
 
 import android.app.AlarmManager;
 import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -308,6 +310,87 @@ public class TaskChatNativeModule extends ReactContextBaseJavaModule {
                 } catch (Exception ignored) {}
             }
             promise.resolve("{\"text\":\"\"}");
+        }
+    }
+
+    private static final String[][] APP_ICON_ALIASES = new String[][]{
+        {"emerald", "com.taskchat.app.MainActivityAliasEmerald"},
+        {"midnight", "com.taskchat.app.MainActivityAliasMidnight"},
+        {"ocean", "com.taskchat.app.MainActivityAliasOcean"},
+        {"amber", "com.taskchat.app.MainActivityAliasAmber"},
+        {"light", "com.taskchat.app.MainActivityAliasLight"},
+    };
+
+    @ReactMethod
+    public void getAppIcon(Promise promise) {
+        try {
+            Context ctx = getReactApplicationContext();
+            PackageManager pm = ctx.getPackageManager();
+            for (String[] entry : APP_ICON_ALIASES) {
+                ComponentName cn = new ComponentName(ctx.getPackageName(), entry[1]);
+                int state = pm.getComponentEnabledSetting(cn);
+                if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                    promise.resolve(entry[0]);
+                    return;
+                }
+            }
+            promise.resolve("emerald");
+        } catch (Exception err) {
+            promise.resolve("emerald");
+        }
+    }
+
+    @ReactMethod
+    public void setAppIcon(String presetId, Promise promise) {
+        try {
+            Context ctx = getReactApplicationContext();
+            PackageManager pm = ctx.getPackageManager();
+            String pkg = ctx.getPackageName();
+            String targetId = presetId != null ? presetId.trim().toLowerCase() : "emerald";
+            String targetClass = null;
+            for (String[] entry : APP_ICON_ALIASES) {
+                if (entry[0].equals(targetId)) {
+                    targetClass = entry[1];
+                    break;
+                }
+            }
+            if (targetClass == null) {
+                targetId = "emerald";
+                targetClass = APP_ICON_ALIASES[0][1];
+            }
+
+            // Enable chosen alias FIRST so Android always has at least one active launcher entry
+            ComponentName enableComp = new ComponentName(pkg, targetClass);
+            pm.setComponentEnabledSetting(
+                enableComp,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            );
+
+            for (String[] entry : APP_ICON_ALIASES) {
+                if (!entry[0].equals(targetId)) {
+                    ComponentName disableComp = new ComponentName(pkg, entry[1]);
+                    pm.setComponentEnabledSetting(
+                        disableComp,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    );
+                }
+            }
+
+            JSONObject out = new JSONObject();
+            out.put("ok", true);
+            out.put("id", targetId);
+            promise.resolve(out.toString());
+        } catch (Exception err) {
+            try {
+                JSONObject out = new JSONObject();
+                out.put("ok", false);
+                out.put("reason", err.getMessage() != null ? err.getMessage() : "native_error");
+                promise.resolve(out.toString());
+            } catch (Exception e) {
+                promise.resolve("{\"ok\":false,\"reason\":\"native_error\"}");
+            }
         }
     }
 

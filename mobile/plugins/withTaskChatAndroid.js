@@ -23,6 +23,14 @@ const REQUIRED_PERMISSIONS = [
   'android.permission.CAMERA',
 ];
 
+const APP_ICON_ALIASES = [
+  { id: 'emerald', name: '.MainActivityAliasEmerald', icon: 'ic_logo_emerald', enabled: true },
+  { id: 'midnight', name: '.MainActivityAliasMidnight', icon: 'ic_logo_midnight', enabled: false },
+  { id: 'ocean', name: '.MainActivityAliasOcean', icon: 'ic_logo_ocean', enabled: false },
+  { id: 'amber', name: '.MainActivityAliasAmber', icon: 'ic_logo_amber', enabled: false },
+  { id: 'light', name: '.MainActivityAliasLight', icon: 'ic_logo_light', enabled: false },
+];
+
 function ensureIntentFilter(activity, actionName, mimeType) {
   activity['intent-filter'] = activity['intent-filter'] || [];
   const exists = activity['intent-filter'].some((filter) => {
@@ -103,9 +111,52 @@ function withTaskChatManifest(config) {
       mainActivity.$['android:launchMode'] = 'singleTask';
       mainActivity.$['android:windowSoftInputMode'] = 'adjustResize';
       mainActivity.$['android:exported'] = 'true';
+      // Move LAUNCHER intent-filter onto <activity-alias> entries so switching app icon works
+      // without showing duplicate icons in the Android app drawer.
+      if (Array.isArray(mainActivity['intent-filter'])) {
+        mainActivity['intent-filter'] = mainActivity['intent-filter'].filter((filter) => {
+          const actions = (filter.action || []).map((a) => a.$?.['android:name']);
+          const categories = (filter.category || []).map((c) => c.$?.['android:name']);
+          const isMainLauncher =
+            actions.includes('android.intent.action.MAIN') &&
+            categories.includes('android.intent.category.LAUNCHER');
+          return !isMainLauncher;
+        });
+      }
       ensureIntentFilter(mainActivity, 'android.intent.action.SEND', 'text/plain');
       ensureIntentFilter(mainActivity, 'android.intent.action.SEND', 'image/*');
       ensureIntentFilter(mainActivity, 'android.intent.action.SEND_MULTIPLE', 'image/*');
+    }
+
+    // 2b. Switchable launcher icon aliases (device-only App Logo picker)
+    app['activity-alias'] = app['activity-alias'] || [];
+    const targetName = mainActivity?.$?.['android:name'] || '.MainActivity';
+    for (const preset of APP_ICON_ALIASES) {
+      const existingAlias = app['activity-alias'].find(
+        (al) => al.$?.['android:name'] === preset.name
+      );
+      const aliasEntry = {
+        $: {
+          'android:name': preset.name,
+          'android:enabled': preset.enabled ? 'true' : 'false',
+          'android:exported': 'true',
+          'android:icon': `@mipmap/${preset.icon}`,
+          'android:roundIcon': `@mipmap/${preset.icon}`,
+          'android:label': '@string/app_name',
+          'android:targetActivity': targetName,
+        },
+        'intent-filter': [
+          {
+            action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
+            category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }],
+          },
+        ],
+      };
+      if (existingAlias) {
+        Object.assign(existingAlias, aliasEntry);
+      } else {
+        app['activity-alias'].push(aliasEntry);
+      }
     }
 
     // 3. AlarmActivity (lock-screen full-screen alarm UI)
@@ -169,6 +220,27 @@ function withTaskChatJavaFiles(config) {
       const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.java'));
       for (const file of files) {
         fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
+      }
+
+      // Copy preset launcher icon PNGs into res/mipmap-xxxhdpi for <activity-alias> switcher
+      const iconsSrcDir = path.join(projectRoot, 'assets', 'icons');
+      const mipmapDestDir = path.join(
+        cfg.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'res',
+        'mipmap-xxxhdpi'
+      );
+      if (fs.existsSync(iconsSrcDir)) {
+        fs.mkdirSync(mipmapDestDir, { recursive: true });
+        for (const preset of APP_ICON_ALIASES) {
+          const fileName = `${preset.icon}.png`;
+          const from = path.join(iconsSrcDir, fileName);
+          if (fs.existsSync(from)) {
+            fs.copyFileSync(from, path.join(mipmapDestDir, fileName));
+          }
+        }
       }
 
       // Append R8/ProGuard keep rules for release builds

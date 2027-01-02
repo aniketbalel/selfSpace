@@ -44,6 +44,7 @@ export function buildScopedBackup(scope, state = {}, now = new Date()) {
   const moneySubcategories =
     state.moneySubcategories && typeof state.moneySubcategories === 'object' ? state.moneySubcategories : {};
   const moneyTags = Array.isArray(state.moneyTags) ? state.moneyTags : [];
+  const spendDailyNotes = Array.isArray(state.spendDailyNotes) ? state.spendDailyNotes : [];
   const defaultCurrency = state.defaultCurrency || '₹';
   const linkMeta = state.linkMeta && typeof state.linkMeta === 'object' ? state.linkMeta : {};
   const customStickers = Array.isArray(state.customStickers) ? state.customStickers : [];
@@ -86,6 +87,7 @@ export function buildScopedBackup(scope, state = {}, now = new Date()) {
       customMoneyCategories,
       moneySubcategories,
       moneyTags,
+      spendDailyNotes,
       defaultCurrency,
     };
     counts.transactions = expenses.length;

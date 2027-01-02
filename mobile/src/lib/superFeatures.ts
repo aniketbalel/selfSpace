@@ -75,6 +75,7 @@ export interface ParsedPaymentReceipt {
   time: string;
   matchedAccountId: string;
   paymentApp: string;
+  breakdown?: string;
   suggestedCategory?: { label: string; emoji: string; color: string; kind: 'expense' | 'income' };
 }
 
@@ -1193,31 +1194,63 @@ export function parsePaymentReceipt(
   const hasUrl = /https?:\/\//i.test(text);
   const strongPaymentMarkerRe =
     /\b(paid\s+to|you\s+paid|paid\s+(?:₹|rs\.?|inr|\$|€)?\s*[\d,]+|paid\s+successfully|transaction\s+successful|payment\s+successful|payment\s+complete(?:d)?|money\s+sent|sent\s+(?:₹|rs\.?|inr|\$|€)?\s*[\d,]+|sent\s+via\s+upi|debited\s+(?:from|for|by)|credited\s+(?:to|with|by)|received\s+(?:₹|rs\.?|inr|\$|€)?\s*[\d,]+\s+from|received\s+from|upi\s+(?:transaction\s+id|ref(?:\s*no)?|id)|utr\b|from\s+slice|to\s+[a-z][a-z\s.]{2,}|completed\s+on|a\/c\s*[x*]*\d{3,4}|bank\s+transfer)\b/i;
+  const invoiceMarkerRe =
+    /\b(tax\s*invoice|invoice\s*(?:no|#|date)?|bill\s*(?:no|#)?|cash\s*memo|sub\s*-?\s*total|grand\s*total|net\s*(?:payable|total|amount)|amount\s*(?:due|payable)|total\s*(?:payable|amount|due)|cgst|sgst|igst|gstin|service\s*charge|round\s*off|discount|mrp|qty|receipt\s*(?:no|#)?)\b/i;
   const hasStrongMarker = strongPaymentMarkerRe.test(text);
+  const isInvoiceText = invoiceMarkerRe.test(text);
   const paymentApp = detectPaymentApp(text);
 
-  if (hasUrl && !hasStrongMarker) {
+  if (hasUrl && !hasStrongMarker && !isInvoiceText) {
     return empty;
   }
 
   let amount = 0;
   let currency: CurrencySymbol = defaultCurrency;
-  const symMatch = text.match(
-    /(?:(₹|rs\.?|inr|\$|usd|€|eur)\s*([\d,]+(?:\.\d{1,2})?))|(?:([\d,]+(?:\.\d{1,2})?)\s*(?:\/-|rs\b|inr\b|₹))/i
-  );
-  if (symMatch) {
-    const num = Number((symMatch[2] || symMatch[3] || '').replace(/,/g, ''));
-    if (Number.isFinite(num) && num > 0 && num < 100000000) {
-      amount = Math.round(num * 100) / 100;
-      const sym = (symMatch[1] || '').toLowerCase();
-      if (sym === '$' || sym === 'usd') currency = '$';
-      else if (sym === '€' || sym === 'eur') currency = '€';
-      else if (sym === '₹' || sym.startsWith('rs') || sym === 'inr') currency = '₹';
+  if (/\$|\busd\b/i.test(text)) currency = '$';
+  else if (/€|\beur\b/i.test(text)) currency = '€';
+  else if (/₹|\brs\.?|\binr\b/i.test(text)) currency = '₹';
+
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (isInvoiceText) {
+    const totalRes = [
+      /\b(?:grand\s*total|net\s*(?:payable|amount|total)|total\s*(?:payable|amount|due)|amount\s*(?:payable|due)|balance\s*due|bill\s*amount)\s*[:\-]?\s*(?:₹|rs\.?|inr|\$|€)?\s*([\d,]+(?:\.\d{1,2})?)/i,
+      /^(?:total|payable|amount)\s*[:\-]?\s*(?:₹|rs\.?|inr|\$|€)?\s*([\d,]+(?:\.\d{1,2})?)\s*$/i,
+      /\btotal\b[^\d\n]{0,10}(?:₹|rs\.?|inr|\$|€)?\s*([\d,]+(?:\.\d{1,2})?)\s*$/i,
+    ];
+    for (const re of totalRes) {
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const ln = lines[i];
+        if (/\bsub\s*-?\s*total\b/i.test(ln)) continue;
+        const m = ln.match(re);
+        if (m && m[1]) {
+          const val = Number(m[1].replace(/,/g, ''));
+          if (Number.isFinite(val) && val > 0 && val < 100000000) {
+            amount = Math.round(val * 100) / 100;
+            break;
+          }
+        }
+      }
+      if (amount > 0) break;
+    }
+  }
+
+  if (!amount) {
+    const symMatch = text.match(
+      /(?:(₹|rs\.?|inr|\$|usd|€|eur)\s*([\d,]+(?:\.\d{1,2})?))|(?:([\d,]+(?:\.\d{1,2})?)\s*(?:\/-|rs\b|inr\b|₹))/i
+    );
+    if (symMatch) {
+      const num = Number((symMatch[2] || symMatch[3] || '').replace(/,/g, ''));
+      if (Number.isFinite(num) && num > 0 && num < 100000000) {
+        amount = Math.round(num * 100) / 100;
+        const sym = (symMatch[1] || '').toLowerCase();
+        if (sym === '$' || sym === 'usd') currency = '$';
+        else if (sym === '€' || sym === 'eur') currency = '€';
+        else if (sym === '₹' || sym.startsWith('rs') || sym === 'inr') currency = '₹';
+      }
     }
   }
 
   if (!amount && (hasStrongMarker || paymentApp)) {
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     for (let i = 0; i < lines.length; i += 1) {
       const m = lines[i].match(/^[₹€$¥\?Z?\s]*(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d{1,6}(?:\.\d{1,2})?)$/);
       if (!m) continue;
@@ -1235,7 +1268,7 @@ export function parsePaymentReceipt(
     }
   }
 
-  const isPaymentReceipt = amount > 0 && (hasStrongMarker || Boolean(paymentApp));
+  const isPaymentReceipt = amount > 0 && (hasStrongMarker || isInvoiceText || Boolean(paymentApp));
   if (!isPaymentReceipt) {
     return { ...empty, amount, currency, paymentApp };
   }
@@ -1251,13 +1284,13 @@ export function parsePaymentReceipt(
     ? [
         /\breceived\s+from\s*[:\-]?[ \t]*\n?[ \t]*([^\n\r]+)/i,
         /\breceived\s+(?:₹|rs\.?|inr|\$|€)?[ \t]*[\d,]+(?:\.\d{1,2})?[ \t]+from[ \t]+([^\n\r]+)/i,
-        /\bfrom\s*[:\-]?[ \t]*\n?[ \t]*([A-Za-z][A-Za-z0-9 .&'\t-]{2,40})/i,
+        /\bfrom(?:\s*[:\-][ \t]*|[ \t]+)\n?[ \t]*([A-Za-z][A-Za-z0-9 .&'\t-]{2,40})/i,
       ]
     : [
         /\bpaid\s+to\s*[:\-]?[ \t]*\n?[ \t]*([^\n\r]+)/i,
         /\b(?:paid|sent)[ \t]+(?:₹|rs\.?|inr|\$|€)?[ \t]*[\d,]+(?:\.\d{1,2})?[ \t]+to[ \t]+([^\n\r]+)/i,
         /\bsent\s+(?:via\s+upi\s+)?to\s*[:\-]?[ \t]*\n?[ \t]*([^\n\r]+)/i,
-        /\bto\s*[:\-]?[ \t]*\n?[ \t]*([A-Za-z][A-Za-z0-9 .&'\t-]{2,40})/i,
+        /\bto(?:\s*[:\-][ \t]*|[ \t]+)\n?[ \t]*([A-Za-z][A-Za-z0-9 .&'\t-]{2,40})/i,
       ];
   for (const re of payeePatterns) {
     const m = text.match(re);
@@ -1269,8 +1302,54 @@ export function parsePaymentReceipt(
       }
     }
   }
+  if (!title && isInvoiceText) {
+    for (let i = 0; i < Math.min(lines.length, 5); i += 1) {
+      const ln = lines[i];
+      if (
+        /^(tax\s*invoice|invoice|bill|cash\s*memo|receipt|original|duplicate|welcome|gstin|cin|pan|ph(?:one)?|tel|mob|date|time|table|order)/i.test(
+          ln
+        )
+      ) {
+        continue;
+      }
+      if (ln.replace(/[^A-Za-z]/g, '').length >= 3 && ln.length <= 44 && !/\d{6,}/.test(ln)) {
+        title = ln.replace(/\s{2,}/g, ' ').trim();
+        break;
+      }
+    }
+  }
   if (!title) {
     title = paymentApp ? `${paymentApp} ${type === 'income' ? 'Credit' : 'Payment'}` : type === 'income' ? 'Received Payment' : 'Payment';
+  }
+
+  let breakdown = '';
+  if (isInvoiceText) {
+    const skipLineRe =
+      /^(?:gstin|cin|pan|ph(?:one)?|tel|mob|fssai|hsn|sac|invoice\s*no|bill\s*no|receipt\s*no|date|time|order\s*no|table\s*no|cashier|server|thank\s*you|visit\s*again|terms|qty|item\s+qty|description\s+amount|sr\.?\s*no|payment\s*mode|card\s*no|change|tendered)\b/i;
+    const itemLineRe =
+      /^([A-Za-z0-9][A-Za-z0-9 .,&()/'%xX×-]{1,42}?)\s+(?:₹|rs\.?|inr|\$|€)?\s*(-?\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|-?\d{1,6}(?:\.\d{1,2})?)\s*$/i;
+    const items: string[] = [];
+    for (const ln of lines) {
+      if (skipLineRe.test(ln)) continue;
+      if (/^[-=*_]{3,}$/.test(ln)) continue;
+      const m = ln.match(itemLineRe);
+      if (!m) continue;
+      const label = m[1].replace(/\s{2,}/g, ' ').trim();
+      const rawNum = m[2].replace(/,/g, '');
+      const val = Number(rawNum);
+      if (!label || !Number.isFinite(val) || Math.abs(val) <= 0 || Math.abs(val) >= 10000000) continue;
+      if (val >= 2020 && val <= 2035 && !rawNum.includes('.')) continue;
+      if (!/[A-Za-z]{2,}/.test(label)) continue;
+      const formattedVal = `${val < 0 ? '-' : ''}${currency}${Math.abs(val).toLocaleString('en-IN', {
+        maximumFractionDigits: 2,
+      })}`;
+      items.push(`${label} — ${formattedVal}`);
+      if (items.length >= 25) break;
+    }
+    if (items.length >= 2) {
+      const header = title && !/payment$/i.test(title) ? `${title} — Bill Breakdown:` : 'Bill Breakdown:';
+      breakdown = `${header}\n${items.join('\n')}`;
+    }
   }
 
   const date = parseReceiptDate(text);
@@ -1377,6 +1456,7 @@ export function parsePaymentReceipt(
     time,
     matchedAccountId,
     paymentApp,
+    ...(breakdown ? { breakdown } : {}),
     ...(suggestedCategory ? { suggestedCategory } : {}),
   };
 }
@@ -1483,7 +1563,7 @@ export function normalizeExpenses(raw: unknown): ExpenseEntry[] {
     .slice(-500)
     .map((e: any) => {
       const tags = normalizeMoneyTags(e.tags).slice(0, 8);
-      const note = typeof e.note === 'string' ? e.note.trim().slice(0, 160) : '';
+      const note = typeof e.note === 'string' ? e.note.trim().slice(0, 2000) : '';
       return {
         id: String(e.id),
         type: (e.type === 'income' || e.type === 'transfer' ? e.type : 'expense') as MoneyTxType,
@@ -1715,4 +1795,309 @@ export function reorderHubTabs(hubTabOrder: unknown, fromId: HubTabId, toId: Hub
   const [moved] = next.splice(fromIdx, 1);
   next.splice(toIdx, 0, moved);
   return next;
+}
+
+// ==================== SPEND DAILY NOTES & CALENDAR HELPERS ====================
+
+export type SpendNoteColorId = 'default' | 'emerald' | 'sky' | 'amber' | 'rose';
+
+export interface SpendDailyNote {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  body: string;
+  color?: SpendNoteColorId;
+  pinned?: boolean;
+  updatedAt: string;
+}
+
+export const SPEND_NOTE_COLOR_IDS: SpendNoteColorId[] = ['default', 'emerald', 'sky', 'amber', 'rose'];
+
+export const SPEND_NOTE_COLOR_MAP: Record<
+  SpendNoteColorId,
+  { label: string; dot: string; tint: string; border: string }
+> = {
+  default: { label: 'Default', dot: '#fb7185', tint: 'rgba(148,163,184,0.12)', border: 'rgba(148,163,184,0.28)' },
+  emerald: { label: 'Green', dot: '#10b981', tint: 'rgba(16,185,129,0.14)', border: 'rgba(16,185,129,0.35)' },
+  sky: { label: 'Blue', dot: '#38bdf8', tint: 'rgba(56,189,248,0.14)', border: 'rgba(56,189,248,0.35)' },
+  amber: { label: 'Amber', dot: '#f59e0b', tint: 'rgba(245,158,11,0.14)', border: 'rgba(245,158,11,0.35)' },
+  rose: { label: 'Rose', dot: '#f43f5e', tint: 'rgba(244,63,94,0.14)', border: 'rgba(244,63,94,0.35)' },
+};
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_KEY_RE = /^\d{4}-\d{2}$/;
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export function normalizeSpendDailyNotes(raw: unknown): SpendDailyNote[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SpendDailyNote[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, any>;
+    const id = String(obj.id || '').trim();
+    const date = String(obj.date || '').trim();
+    const title = String(obj.title || '').trim().slice(0, 120);
+    const body = String(obj.body || '').trim().slice(0, 4000);
+    if (!id || !DATE_KEY_RE.test(date) || (!title && !body)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const color: SpendNoteColorId = SPEND_NOTE_COLOR_IDS.includes(obj.color)
+      ? (obj.color as SpendNoteColorId)
+      : 'default';
+    out.push({
+      id,
+      date,
+      title,
+      body,
+      color,
+      pinned: Boolean(obj.pinned),
+      updatedAt:
+        typeof obj.updatedAt === 'string' && obj.updatedAt ? obj.updatedAt : `${date}T00:00:00.000Z`,
+    });
+  }
+  out.sort((a, b) => {
+    const dateCmp = String(b.date).localeCompare(String(a.date));
+    if (dateCmp !== 0) return dateCmp;
+    if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+    return String(b.updatedAt).localeCompare(String(a.updatedAt));
+  });
+  return out.slice(0, 600);
+}
+
+export interface CalendarDayCell {
+  dateKey: string;
+  day: number;
+  inMonth: boolean;
+  isSunday: boolean;
+  isSaturday: boolean;
+  isToday: boolean;
+  isFirstOfMonth: boolean;
+  monthShort: number;
+}
+
+export function buildMonthCalendarWeeks(monthKey: string, todayKey = ''): CalendarDayCell[][] {
+  const safeMonth = MONTH_KEY_RE.test(String(monthKey || ''))
+    ? String(monthKey)
+    : todayDateKey().slice(0, 7);
+  const [yr, mo] = safeMonth.split('-').map(Number);
+  const firstDate = new Date(yr, mo - 1, 1);
+  const startDow = firstDate.getDay();
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const totalCells = Math.ceil((startDow + daysInMonth) / 7) * 7;
+
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  const weeks: CalendarDayCell[][] = [];
+  for (let i = 0; i < totalCells; i += 7) {
+    const week: CalendarDayCell[] = [];
+    for (let j = 0; j < 7; j++) {
+      const idx = i + j;
+      const cellDate = new Date(yr, mo - 1, idx - startDow + 1);
+      const dateKey = fmt(cellDate);
+      const inMonth = cellDate.getMonth() === mo - 1 && cellDate.getFullYear() === yr;
+      week.push({
+        dateKey,
+        day: cellDate.getDate(),
+        inMonth,
+        isSunday: j === 0,
+        isSaturday: j === 6,
+        isToday: Boolean(todayKey) && dateKey === todayKey,
+        isFirstOfMonth: cellDate.getDate() === 1,
+        monthShort: cellDate.getMonth() + 1,
+      });
+    }
+    weeks.push(week);
+  }
+  return weeks;
+}
+
+export function formatDayHeaderParts(dateKey: string) {
+  const safe = DATE_KEY_RE.test(String(dateKey || '')) ? String(dateKey) : todayDateKey();
+  const [y, m, d] = safe.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dow = dt.getDay();
+  return {
+    dayStr: String(d).padStart(2, '0'),
+    weekday: WEEKDAY_SHORT[dow] || '',
+    monthYear: `${String(m).padStart(2, '0')}.${y}`,
+    shortLabel: `${d}.${m} (${WEEKDAY_SHORT[dow] || ''})`,
+    isSunday: dow === 0,
+    isSaturday: dow === 6,
+  };
+}
+
+export function formatCompactCalendarAmount(amount: number): string {
+  const n = Math.abs(Number(amount) || 0);
+  if (n <= 0) return '';
+  if (n >= 10000000) return `${(n / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+  if (n >= 100000) return `${(n / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (n >= 10000) return `${Math.round(n / 1000)}k`;
+  const hasDec = Math.abs(n - Math.round(n)) >= 0.005;
+  return hasDec
+    ? n.toLocaleString('en-IN', { maximumFractionDigits: 1 })
+    : Math.round(n).toLocaleString('en-IN');
+}
+
+// ==================== CUSTOMIZABLE HUB SECTION COLORS ====================
+
+export type HubAccentColorId = 'emerald' | 'purple' | 'sky' | 'amber' | 'rose' | 'teal';
+
+export interface HubTabColors {
+  chats: HubAccentColorId;
+  saves: HubAccentColorId;
+  spend: HubAccentColorId;
+}
+
+export interface HubAccentResolved {
+  id: HubAccentColorId;
+  label: string;
+  hex: string;
+  solidBg: string;
+  fg: string;
+  soft: string;
+  border: string;
+  onSolid: string;
+  dot: string;
+}
+
+export const HUB_ACCENT_COLOR_IDS: HubAccentColorId[] = [
+  'emerald',
+  'purple',
+  'sky',
+  'amber',
+  'rose',
+  'teal',
+];
+
+export const HUB_ACCENT_PALETTES: Record<
+  HubAccentColorId,
+  {
+    id: HubAccentColorId;
+    label: string;
+    hex: string;
+    solidLight: string;
+    darkFg: string;
+    lightFg: string;
+    soft: string;
+    border: string;
+    onSolid: string;
+    onSolidLight: string;
+  }
+> = {
+  emerald: {
+    id: 'emerald',
+    label: 'Green',
+    hex: '#10b981',
+    solidLight: '#059669',
+    darkFg: '#34d399',
+    lightFg: '#059669',
+    soft: 'rgba(16,185,129,0.18)',
+    border: 'rgba(16,185,129,0.58)',
+    onSolid: '#052e16',
+    onSolidLight: '#ffffff',
+  },
+  purple: {
+    id: 'purple',
+    label: 'Purple',
+    hex: '#a855f7',
+    solidLight: '#7e22ce',
+    darkFg: '#c084fc',
+    lightFg: '#7e22ce',
+    soft: 'rgba(168,85,247,0.18)',
+    border: 'rgba(168,85,247,0.58)',
+    onSolid: '#ffffff',
+    onSolidLight: '#ffffff',
+  },
+  sky: {
+    id: 'sky',
+    label: 'Blue',
+    hex: '#0ea5e9',
+    solidLight: '#0284c7',
+    darkFg: '#38bdf8',
+    lightFg: '#0284c7',
+    soft: 'rgba(14,165,233,0.18)',
+    border: 'rgba(14,165,233,0.58)',
+    onSolid: '#082f49',
+    onSolidLight: '#ffffff',
+  },
+  amber: {
+    id: 'amber',
+    label: 'Amber',
+    hex: '#f59e0b',
+    solidLight: '#d97706',
+    darkFg: '#fbbf24',
+    lightFg: '#b45309',
+    soft: 'rgba(245,158,11,0.18)',
+    border: 'rgba(245,158,11,0.58)',
+    onSolid: '#1c1917',
+    onSolidLight: '#ffffff',
+  },
+  rose: {
+    id: 'rose',
+    label: 'Rose',
+    hex: '#f43f5e',
+    solidLight: '#e11d48',
+    darkFg: '#fb7185',
+    lightFg: '#be123c',
+    soft: 'rgba(244,63,94,0.18)',
+    border: 'rgba(244,63,94,0.58)',
+    onSolid: '#ffffff',
+    onSolidLight: '#ffffff',
+  },
+  teal: {
+    id: 'teal',
+    label: 'Teal',
+    hex: '#14b8a6',
+    solidLight: '#0d9488',
+    darkFg: '#2dd4bf',
+    lightFg: '#0f766e',
+    soft: 'rgba(20,184,166,0.18)',
+    border: 'rgba(20,184,166,0.58)',
+    onSolid: '#042f2e',
+    onSolidLight: '#ffffff',
+  },
+};
+
+export const DEFAULT_HUB_TAB_COLORS: HubTabColors = {
+  chats: 'emerald',
+  saves: 'purple',
+  spend: 'amber',
+};
+
+export function normalizeHubTabColors(raw: unknown): HubTabColors {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, any>) : {};
+  return {
+    chats: HUB_ACCENT_COLOR_IDS.includes(src.chats)
+      ? (src.chats as HubAccentColorId)
+      : DEFAULT_HUB_TAB_COLORS.chats,
+    saves: HUB_ACCENT_COLOR_IDS.includes(src.saves)
+      ? (src.saves as HubAccentColorId)
+      : DEFAULT_HUB_TAB_COLORS.saves,
+    spend: HUB_ACCENT_COLOR_IDS.includes(src.spend)
+      ? (src.spend as HubAccentColorId)
+      : DEFAULT_HUB_TAB_COLORS.spend,
+  };
+}
+
+export function getHubTabAccent(
+  tabId: HubTabId,
+  hubTabColors: Partial<HubTabColors> | undefined | null,
+  isLight = false
+): HubAccentResolved {
+  const norm = normalizeHubTabColors(hubTabColors);
+  const colorId = norm[tabId] || DEFAULT_HUB_TAB_COLORS[tabId] || 'emerald';
+  const p = HUB_ACCENT_PALETTES[colorId] || HUB_ACCENT_PALETTES.emerald;
+  return {
+    id: p.id,
+    label: p.label,
+    hex: isLight ? p.solidLight : p.hex,
+    solidBg: isLight ? p.solidLight : p.hex,
+    fg: isLight ? p.lightFg : p.darkFg,
+    soft: p.soft,
+    border: p.border,
+    onSolid: isLight ? p.onSolidLight : p.onSolid,
+    dot: p.hex,
+  };
 }
